@@ -27,7 +27,6 @@ type RunConfig struct {
 	Sources          []Source
 	DisableCache     bool
 	ComputeDelay     time.Duration
-	SourceIndexCellM float64
 	DeterminismTag   string
 
 	// StandardKey names the resolved standard whose kernel produced the
