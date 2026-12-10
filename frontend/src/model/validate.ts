@@ -131,7 +131,21 @@ function validateFeature(
           },
         });
       }
-      validateRLS19SourceAcoustics(feature, errors, warnings);
+      for (const field of reviewFieldProblems(feature.properties ?? {})) {
+        errors.push({
+          level: "error",
+          code: "source.review.invalid",
+          featureId: id,
+          params: { field },
+        });
+      }
+      // A rejected source is not computed: the run leaves it out
+      // (`sourcereview.Review`) before any standard reads its acoustics, as
+      // `aconiq run` does, so its run inputs are not checked either. Its
+      // review fields and its structure still are.
+      if (feature.properties?.["review_status"] !== "rejected") {
+        validateRLS19SourceAcoustics(feature, errors, warnings);
+      }
       break;
     }
     case "building": {
@@ -372,8 +386,40 @@ function validateGroundZone(
   }
 }
 
-// The review states a window, like a facade receiver, can be in.
-const WINDOW_REVIEW_STATUSES = ["proposed", "confirmed", "rejected"];
+// The review states a window, a facade receiver or a source mapped from
+// imagery can be in.
+const REVIEW_STATUSES = ["proposed", "confirmed", "rejected"];
+
+/**
+ * The malformed review fields of a window or a source, in the shapes
+ * `modelgeojson.reviewProblems` requires: `review_status` one of the three
+ * states, `evidence` a list of objects. Both are optional. The evidence
+ * entries' own fields — a content hash, a photo transform — are the Go
+ * validator's to check: a browser-mode run asks the kernel's `reviewSources`,
+ * which refuses a source whose evidence `aconiq run` would refuse, in its
+ * words, rather than a second homography solver here.
+ */
+function reviewFieldProblems(props: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+
+  const status = props["review_status"];
+  if (
+    status != null &&
+    !(typeof status === "string" && REVIEW_STATUSES.includes(status))
+  ) {
+    problems.push("review_status");
+  }
+
+  const evidence = props["evidence"];
+  if (
+    evidence != null &&
+    !(Array.isArray(evidence) && evidence.every(isPlainObject))
+  ) {
+    problems.push("evidence");
+  }
+
+  return problems;
+}
 
 // The id citygmlimport mints for a building without a gml:id: an index into
 // the file, which a facade key must not name (`modelgeojson.parseFacadeKey`).
@@ -416,20 +462,8 @@ function validateWindow(
     invalid("sensitive");
   }
 
-  const status = props["review_status"];
-  if (
-    status != null &&
-    !(typeof status === "string" && WINDOW_REVIEW_STATUSES.includes(status))
-  ) {
-    invalid("review_status");
-  }
-
-  const evidence = props["evidence"];
-  if (
-    evidence != null &&
-    !(Array.isArray(evidence) && evidence.every(isPlainObject))
-  ) {
-    invalid("evidence");
+  for (const field of reviewFieldProblems(props)) {
+    invalid(field);
   }
 
   if (!isWindowFrame(props["window"])) {
