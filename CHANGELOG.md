@@ -19,9 +19,9 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Added
 
-- The map splits a two-way road into one line per direction group (`POST
-  /api/v1/sources/split-road`, the WASM kernel's `splitRoad`), and the feature editor carries a
-  road's `lane_count`.
+- The map splits a two-way road into one line per direction group
+  (`POST /api/v1/sources/split-road`, the WASM kernel's `splitRoad`), and the feature editor carries
+  a road's `lane_count`.
 - A run-time estimate before the run: `aconiq run --estimate` (`--json` for the structured form),
   `POST /api/v1/runs/estimate` and the WASM kernel's `estimate`, all three the same Go probe.
   It prepares the run's scene, times a deterministic, spatially stratified sample of at most 16
