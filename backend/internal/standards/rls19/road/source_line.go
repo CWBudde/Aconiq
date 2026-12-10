@@ -6,7 +6,10 @@ import (
 	"github.com/aconiq/backend/internal/geo"
 )
 
-const automaticSourceLineLaneWidthM = 3.5
+// AutomaticSourceLineLaneWidthM is the lane width the automatic source line
+// offset assumes. roadsplit offsets a direction group's carriageway centre by
+// it too, so a split road and the run place a lane the same way.
+const AutomaticSourceLineLaneWidthM = 3.5
 
 // SourceLineOffsetM returns the automatic lateral offset implied by LaneCount.
 // The offset is applied to the right of travel relative to the source line
@@ -16,11 +19,11 @@ func (s RoadSource) SourceLineOffsetM() float64 {
 	case s.LaneCount <= 1:
 		return 0
 	case s.LaneCount == 2:
-		return 0.5 * automaticSourceLineLaneWidthM
+		return 0.5 * AutomaticSourceLineLaneWidthM
 	case s.LaneCount <= 4:
-		return 0.5 * float64(s.LaneCount-2) * automaticSourceLineLaneWidthM
+		return 0.5 * float64(s.LaneCount-2) * AutomaticSourceLineLaneWidthM
 	default:
-		return 0.5 * float64(s.LaneCount-3) * automaticSourceLineLaneWidthM
+		return 0.5 * float64(s.LaneCount-3) * AutomaticSourceLineLaneWidthM
 	}
 }
 
@@ -32,10 +35,17 @@ func (s RoadSource) EffectiveCenterline() []geo.Point2D {
 		return s.Centerline
 	}
 
-	return offsetPolylineRight(s.Centerline, offsetM)
+	return OffsetPolylineRight(s.Centerline, offsetM)
 }
 
-func offsetPolylineRight(line []geo.Point2D, offsetM float64) []geo.Point2D {
+// OffsetPolylineRight moves every vertex of line offsetM to the right of the
+// line's direction, along the unit bisector of its adjacent segments' right
+// normals (no mitre: a vertex at a bend moves offsetM from where it was, and
+// so stands offsetM·cos(θ/2) off each adjacent segment). EffectiveCenterline
+// offsets a source by it, and roadsplit splits a road by it, so the two
+// cannot place a line differently. A line of fewer than two vertices, or an
+// offset of zero, comes back as it is.
+func OffsetPolylineRight(line []geo.Point2D, offsetM float64) []geo.Point2D {
 	if len(line) < 2 || offsetM == 0 {
 		return line
 	}

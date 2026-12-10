@@ -91,6 +91,7 @@ func openapiPathItems() map[string]any {
 		openapiModelPathItems(),
 		openapiTransformPathItems(),
 		openapiFacadePathItems(),
+		openapiSourcePathItems(),
 	} {
 		maps.Copy(items, group)
 	}
@@ -138,6 +139,7 @@ func openapiSchemas() map[string]any {
 		openapiTransformSchemas(),
 		openapiContourSchemas(),
 		openapiFacadeSchemas(),
+		openapiSourceSchemas(),
 	} {
 		maps.Copy(schemas, group)
 	}
