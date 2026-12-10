@@ -2873,7 +2873,14 @@ rejects it; the map dashes proposed sources and fades rejected ones. `internal/s
 on both targets which sources a run computes (the kernel's `reviewSources`): a rejected one is left
 out, and a normative run over a proposed one is refused without `--allow-unconfirmed`, with
 `source_proposed_count` / `source_rejected_count` in provenance, the run summary and the report
-(E2, #147).
+(E2, #147). The feature editor carries a road's `lane_count`, which browser runs now apply as the CLI
+does, and splits a two-way road into one LineString per direction group: `roadsplit.Split` (the
+kernel's `splitRoad`, `POST /api/v1/sources/split-road`) moves each to the centre of its own
+carriageway, divides the `traffic_*` totals by share, turns the gradient round for the backward one,
+and marks both `proposed`. With the orthophoto shown, a split or a moved or re-laned road offers the
+same traced tick as a drawn one. The OSM import no longer turns `lanes=`, which counts both
+directions, into a lane shift: the raw tags stay as `osm_*`, a one-way road alone gets
+`lane_count`, and a stored `lanes` is ignored with a `source.lanes.ignored` warning (E1, #150).
 LGLN LoD2 carries building `gml:id`s but no
 openings, and Lower Saxony does not publish LoD3. The footprint mask
 (`geo.MaskPointsInFootprints`) is strict-interior, so a point 5 cm in front of a facade is kept,
@@ -2950,15 +2957,13 @@ Live constraint (#147): which sources a run computes is `sourcereview.Review`'s 
 never the frontend's, and a source traced from imagery is `proposed` until a person confirms it.
 The orthophoto reaches the map from LGLN's WMS only; a feature references it by the GetMap request
 and the response's SHA-256, never by a copy (`data-handling.md`).
+`roadsplit.Split` is the only offset of a road into its directions; the frontend grows none (E1).
 
-- [ ] **E1 Road sources**: overlay OSM road lines on an orthophoto in the map, and let the user
+- [x] **E1 Road sources**: overlay OSM road lines on an orthophoto in the map, and let the user
       split roads into Fahrstreifen and correct lane count and position, with evidence recorded
-      as in the data model. RLS-19 computes per Fahrstreifen, and OSM's `lanes=` is often missing in Linden.
-      The overlay, the traced-source evidence and the review gate exist (E2); a split or corrected
-      road is a traced source like any other. Found on the way, not fixed: the OSM import copies
-      `lanes=`, which counts both directions, into `lanes`, and `resolveRLS19LaneCount` reads it as
-      `lane_count`, which is per direction group, so `SourceLineOffsetM` shifts a two-way `lanes=2`
-      way 1.75 m to the right. Correcting it moves normative levels, so it is breaking (P5).
+      as in the data model. (2026-12-10) — split per direction group, not per single lane: RLS-19's
+      lane count belongs to the group and sets the source line's offset. The OSM `lanes` defect
+      found on the way is fixed, and breaking (#150).
 
 ### Phase F — Pilot: a Linden-Mitte row house
 
