@@ -66,6 +66,30 @@ func TestReviewSourcesAnswersAsTheRunDoes(t *testing.T) {
 	}
 }
 
+// An evidence entry `aconiq run` refuses to load — here a content hash that is
+// not one — is refused by the browser's run too, in the same words, rather
+// than computed over because its shape passed the frontend's validator.
+func TestReviewSourcesRefusesMalformedEvidence(t *testing.T) {
+	t.Parallel()
+
+	model := `{"type":"FeatureCollection","features":[
+  {"type":"Feature","properties":{"id":"traced","kind":"source","source_type":"line","review_status":"confirmed",
+   "evidence":[{"kind":"orthophoto","content_sha256":"ABC"}]},
+   "geometry":{"type":"LineString","coordinates":[[0,0],[100,0]]}}]}`
+
+	request, err := json.Marshal(wasmkernel.ReviewSourcesRequest{
+		CRS: "EPSG:25832", Model: json.RawMessage(model), StandardID: "rls19-road",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = wasmkernel.ReviewSources(request)
+	if err == nil || !strings.Contains(err.Error(), "source.review.invalid") || !strings.Contains(err.Error(), "content_sha256") {
+		t.Fatalf("err = %v, want the run's source.review.invalid refusal of the content hash", err)
+	}
+}
+
 func TestReviewSourcesNeedsItsRequest(t *testing.T) {
 	t.Parallel()
 

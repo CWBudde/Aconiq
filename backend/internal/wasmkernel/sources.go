@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/sourcereview"
@@ -53,6 +54,11 @@ func ReviewSources(input []byte) ([]byte, error) {
 		return nil, fmt.Errorf("model: %w", err)
 	}
 
+	err = refuseMalformedReview(model)
+	if err != nil {
+		return nil, err
+	}
+
 	standard, err := resolveStandard(req.StandardID)
 	if err != nil {
 		return nil, err
@@ -97,3 +103,26 @@ const (
 	allowUnconfirmedKey = "allow_unconfirmed"
 	metadataTrue        = "true"
 )
+
+// refuseMalformedReview refuses the sources whose review fields
+// modelgeojson.Validate refuses — an evidence entry's content hash or photo
+// transform included — in the words `aconiq run` reports them with. The
+// browser's own validator checks only the fields' shapes: a second
+// implementation of the evidence checks there is what this boundary exists to
+// prevent, and without this a browser-mode run would compute over a source
+// the CLI refuses to load.
+func refuseMalformedReview(model modelgeojson.Model) error {
+	var messages []string
+
+	for _, issue := range modelgeojson.Validate(model).Errors {
+		if issue.Code == modelgeojson.CodeSourceReviewInvalid {
+			messages = append(messages, issue.Code+": "+issue.Message)
+		}
+	}
+
+	if len(messages) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("sources: %s", strings.Join(messages, "; "))
+}

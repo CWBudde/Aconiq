@@ -374,6 +374,33 @@ describe("RLS-19 Parkplatz validation", () => {
     expect(codes).toContain("source.rls19.parking.movements.missing");
   });
 
+  // The run leaves a rejected source out before any standard reads it
+  // (`sourcereview.Review`), so a half-filled one must not block the run.
+  it("does not check the run inputs of a rejected source", () => {
+    const report = validateProjectModel(
+      [
+        areaFeature({
+          rls19_parking_num_spaces: 200,
+          review_status: "rejected",
+        }),
+      ],
+      [],
+    );
+
+    expect(report.errors).toEqual([]);
+  });
+
+  it("still checks the review fields of a rejected source", () => {
+    const report = validateProjectModel(
+      [areaFeature({ review_status: "rejected", evidence: "orthophoto" })],
+      [],
+    );
+
+    expect(report.errors.map((issue) => issue.code)).toEqual([
+      "source.review.invalid",
+    ]);
+  });
+
   it("accepts a Tabelle 7 facility type in place of explicit rates", () => {
     const report = validateProjectModel(
       [

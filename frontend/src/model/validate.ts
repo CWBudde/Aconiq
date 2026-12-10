@@ -139,7 +139,13 @@ function validateFeature(
           params: { field },
         });
       }
-      validateRLS19SourceAcoustics(feature, errors, warnings);
+      // A rejected source is not computed: the run leaves it out
+      // (`sourcereview.Review`) before any standard reads its acoustics, as
+      // `aconiq run` does, so its run inputs are not checked either. Its
+      // review fields and its structure still are.
+      if (feature.properties?.["review_status"] !== "rejected") {
+        validateRLS19SourceAcoustics(feature, errors, warnings);
+      }
       break;
     }
     case "building": {
@@ -389,7 +395,9 @@ const REVIEW_STATUSES = ["proposed", "confirmed", "rejected"];
  * `modelgeojson.reviewProblems` requires: `review_status` one of the three
  * states, `evidence` a list of objects. Both are optional. The evidence
  * entries' own fields — a content hash, a photo transform — are the Go
- * validator's to check.
+ * validator's to check: a browser-mode run asks the kernel's `reviewSources`,
+ * which refuses a source whose evidence `aconiq run` would refuse, in its
+ * words, rather than a second homography solver here.
  */
 function reviewFieldProblems(props: Record<string, unknown>): string[] {
   const problems: string[] = [];
