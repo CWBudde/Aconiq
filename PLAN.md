@@ -2306,15 +2306,20 @@ before the pages they protect are cut apart.
       the reflection search running from the receiver's side and the barrier fan in place, a
       fixed-mode Linden receiver spends ~70 % of its CPU shielding mirrored paths and ~30 % in
       the remaining search. The fan's candidates are already the crossed buildings. The edge test
-      itself is now branch-free and reads the scene's `geo.RayEdges` layout; it is still ~14 % of
-      the synthetic city benchmark's CPU on arm64 (`geo.nearestEdgeCrossing`). Two exact levers
-      are left. Fewer facade edges tested per candidate: any prune there must keep
-      `LineStringIntersectsSegment`'s nearest-crossing answer, edge index included. Or a NEON/AVX2
-      kernel over the `RayEdges` arrays: NEON's two float64 lanes cap it at ~5–8 % of an arm64
-      run, so measure what AVX2 buys on amd64 before writing either. It must not fuse
-      multiply-adds, which moves arm64 to amd64's bits and keeps amd64's (what fusion is worth
-      elsewhere is measured under "Decide whether arm64 release binaries fuse"), and the pure-Go loop
-      stays as the wasm path and as the reference it is fuzzed against. One
+      itself is now branch-free and reads the scene's `geo.RayEdges` layout, and on arm64 it runs
+      a NEON kernel (#PRNUM): two edges per instruction, no fused instruction, held to the pure-Go
+      loop bit for bit by `FuzzNearestEdgeCrossingMatchesReference`. On the small synthetic city
+      that cut `geo.nearestEdgeCrossing` from 16.9 % to 12.5 % of the CPU and the run's user time
+      by 5.4 % (pprof and user time over ten alternating rounds on an M5 Pro; wall time was not
+      measurable under the machine's load). Two exact levers are left. Fewer facade edges tested
+      per candidate: any prune there must keep `LineStringIntersectsSegment`'s nearest-crossing
+      answer, edge index included. Or an AVX2 kernel on amd64, measured before it is written.
+      Two constraints from the NEON kernel stay live. **`rayEdgeT`, `SegmentIntersection` and
+      `SegmentCrossingWithin` round every product on its own** (`float64(...)`), on every
+      architecture: `LineStringIntersectsSegment` and `SegmentCrossingWithin` promise
+      `SegmentIntersection`'s bits, and a kernel that must not fuse holds all three to that
+      (`TestRayCrossingsRoundEachProduct`). **The pure-Go loop, `nearestEdgeCrossingGo`, stays**
+      as the amd64 and wasm path and as the reference a kernel is fuzzed against. One more
       constraint stays live: the receiver-side search is bit-identical to the source-side one on
       every scene compared, but it can _add_ a second-order path the old search's fixed-margin
       source-side prune dropped by rounding (source millimetres off a facade's line, second wall
@@ -2731,13 +2736,12 @@ Three things it leaves live:
 
 ## Priority 15 — Performance and scaling
 
-- [ ] Optimize the tiled compute pipeline: spatial index tuning and candidate pruning. Note
-      `engine/runner.go:161-169` currently builds a spatial index and **discards it**
-      (`_, err := buildSourceIndex(cfg)`), and `computeOrLoadChunk` iterates all sources per
-      receiver — the `prepare` progress stage is theatre.
-- [ ] Throttle `writeRunState`: `runner.go:411` does a `MarshalIndent` + `MkdirAll` + `WriteFile`
-      per completed chunk with the error discarded — ~7 800 synchronous writes on a 1 M-receiver
-      raster.
+Live constraint (#PRNUM): `internal/engine` runs only `dummy-freefield`, which sums every source
+into every receiver with no cutoff, so a source index has nothing to prune there without moving
+levels; one returns only with a kernel that has a range. `run-state.json` is rewritten at most
+every 250 ms while chunks complete, and always for the last chunk and every terminal state, whose
+write error is returned.
+
 - [ ] Compare numeric drift across worker and topology variants inside the benchmark flow.
 - [ ] Optional, non-normative: `algo-fft` / `algo-dsp` post-processing pipelines; `algo-pde` for
       research-only wave and low-frequency experiments; WebAssembly delivery for interactive demos.
