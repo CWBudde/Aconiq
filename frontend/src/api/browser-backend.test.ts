@@ -416,6 +416,55 @@ describe("buildRoadSources", () => {
     expect(sources[1]?.speeds.pkw_kph).toBe(100);
     expect(sources[1]?.traffic_day.pkw_per_hour).toBe(300);
   });
+
+  /*
+   * `lane_count` is read as `resolveRLS19LaneCount` reads it: the feature's
+   * own `lane_count` and nothing else, an integer >= 1, refused in the CLI's
+   * words otherwise. The kernel offsets the source line by it, so a value the
+   * CLI would refuse must not reach a browser run either.
+   */
+  describe("lane_count", () => {
+    const road = (properties: Record<string, unknown>): ModelFeature => ({
+      id: "road-l",
+      kind: "source",
+      sourceType: "line",
+      properties,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
+    });
+
+    it("sends the feature's lane_count to the kernel", () => {
+      const [source] = buildRoadSources([road({ lane_count: 2 })], {});
+      expect(source?.lane_count).toBe(2);
+    });
+
+    it("accepts a lane_count written as text, as the CLI does", () => {
+      const [source] = buildRoadSources([road({ lane_count: "3" })], {});
+      expect(source?.lane_count).toBe(3);
+    });
+
+    it("omits lane_count when the feature carries none", () => {
+      const [source] = buildRoadSources([road({})], {});
+      expect(source).toBeDefined();
+      expect(source && "lane_count" in source).toBe(false);
+    });
+
+    it("does not read lanes as a lane count", () => {
+      const [source] = buildRoadSources([road({ lanes: 2, osm_lanes: 2 })], {});
+      expect(source && "lane_count" in source).toBe(false);
+    });
+
+    it.each([1.5, 0, -1, "two"])("refuses lane_count %s", (value) => {
+      expect(() => buildRoadSources([road({ lane_count: value })], {})).toThrow(
+        'feature "road-l": lane_count must be an integer >= 1',
+      );
+    });
+  });
 });
 
 describe("overpassWayToFeature", () => {

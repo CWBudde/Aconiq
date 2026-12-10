@@ -82,6 +82,11 @@ export interface RoadSource {
   junction_type?: JunctionType;
   junction_distance_m?: number;
   reflection_surcharge_db?: number;
+  /**
+   * The lanes of the line's direction group (`lane_count`); the kernel offsets
+   * the source line by it (Bild 6). Omitted: the line is the source line.
+   */
+  lane_count?: number;
   traffic_day: TrafficInput;
   traffic_night: TrafficInput;
 }
@@ -456,6 +461,30 @@ export interface PlaceWindowRequest {
   crs: string;
   model: unknown;
   window: WindowPlacement;
+}
+
+/**
+ * `roadsplit.Request`, and the body of `POST /api/v1/sources/split-road`: one
+ * line road source in `crs` — a projected CRS, where a lane is metres wide —
+ * and the lanes of each direction group.
+ */
+export interface SplitRoadRequest {
+  crs: string;
+  feature: unknown;
+  forward_lanes: number;
+  backward_lanes: number;
+  /** The share of every `traffic_*` count the forward group carries; 0.5 when omitted. */
+  forward_share?: number;
+}
+
+/** The forward and the backward road, in the request's CRS. */
+export interface SplitRoadResponse {
+  features: {
+    type: "Feature";
+    id?: string;
+    properties: Record<string, unknown>;
+    geometry: { type: "LineString"; coordinates: number[][] };
+  }[];
 }
 
 /** The window feature the model stores, in the request's CRS. */

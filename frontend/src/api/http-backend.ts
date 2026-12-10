@@ -31,6 +31,7 @@ import type { GeoJSONFeatureCollection } from "@/model/types";
 import type {
   FacadeElevationResponse,
   PlaceWindowResponse,
+  SplitRoadResponse,
   Rectification,
   TransformResponse,
 } from "@/wasm/types";
@@ -360,6 +361,10 @@ export const httpBackend: Backend = {
 
   placeWindow(req) {
     return postJSON<PlaceWindowResponse>("/api/v1/facades/window", req);
+  },
+
+  splitRoad(req) {
+    return postJSON<SplitRoadResponse>("/api/v1/sources/split-road", req);
   },
 
   rectifyFacade(req) {

@@ -3,7 +3,6 @@ import {
   useEffect,
   useId,
   useMemo,
-  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
@@ -44,13 +43,9 @@ import {
 import type { ModelReceiver } from "@/model/types";
 import { useModelStore } from "@/model/model-store";
 import { featureBBox, tracedFromImagery } from "@/model/source-review";
-import { Checkbox } from "@/ui/components/checkbox";
 import { m } from "@/i18n/messages";
-import { useMapStore } from "./map-store";
-import { ORTHOPHOTO_GROUP_ID, orthophotoEvidence } from "./orthophoto";
-
-/** How long saving a traced source waits for LGLN before saving without a hash. */
-const EVIDENCE_FETCH_TIMEOUT_MS = 15_000;
+import { TracedFromOrthophotoField } from "./traced-evidence";
+import { useOrthophotoShown, useTracedEvidence } from "./use-traced-evidence";
 
 interface NewFeatureDialogProps {
   open: boolean;
@@ -251,25 +246,21 @@ export function NewFeatureDialog({
   const [vertices, setVertices] = useState<VertexInput[]>([blankVertex()]);
   // Whether a source was traced from the orthophoto (P18 E2). Asked, not
   // inferred: the overlay being open does not mean the source came from it.
-  const orthophotoShown = useMapStore(
-    (s) => s.layerVisibility[ORTHOPHOTO_GROUP_ID] === true,
-  );
+  const orthophotoShown = useOrthophotoShown();
   const [traced, setTraced] = useState(true);
-  const [saving, setSaving] = useState(false);
 
   // The evidence fetch of a traced save, while it is in flight. It belongs to
   // the dialog it was started in: closing, cancelling or unmounting aborts it,
   // and its continuation then neither adds the source nor closes the dialog —
   // a reopened one included.
-  const pendingSave = useRef<AbortController | null>(null);
-  const abortPendingSave = useCallback(() => {
-    pendingSave.current?.abort();
-    pendingSave.current = null;
-  }, []);
+  const {
+    recording: saving,
+    record: recordEvidence,
+    abort: abortPendingSave,
+  } = useTracedEvidence();
   useEffect(() => {
     if (!open) abortPendingSave();
   }, [open, abortPendingSave]);
-  useEffect(() => abortPendingSave, [abortPendingSave]);
   const close = useCallback(() => {
     abortPendingSave();
     onClose();
@@ -279,7 +270,6 @@ export function NewFeatureDialog({
   useEffect(() => {
     if (!open) return;
     setTraced(true);
-    setSaving(false);
     if (geometry) {
       setKind(inferKind(geometry.type));
       setSourceType(inferSourceType(geometry.type));
@@ -385,28 +375,14 @@ export function NewFeatureDialog({
       // answered for it, so it is fetched before the feature exists. A
       // failure still saves the source as traced, with the reason in place
       // of the hash (`orthophotoEvidence`).
-      abortPendingSave();
-      const controller = new AbortController();
-      pendingSave.current = controller;
-      setSaving(true);
-      void orthophotoEvidence(crs, featureBBox(saved), {
-        fetch: (input) =>
-          fetch(input, {
-            signal: AbortSignal.any([
-              controller.signal,
-              AbortSignal.timeout(EVIDENCE_FETCH_TIMEOUT_MS),
-            ]),
-          }),
-      }).then((evidence) => {
+      void recordEvidence(crs, featureBBox(saved)).then((evidence) => {
         // Cancelled while LGLN answered: the person no longer wants the
         // source, and this dialog may already be another one.
-        if (controller.signal.aborted) return;
-        pendingSave.current = null;
+        if (evidence === null) return;
         addFeature({
           ...feature,
           properties: tracedFromImagery({}, evidence),
         });
-        setSaving(false);
         onClose();
       });
       return;
@@ -428,7 +404,7 @@ export function NewFeatureDialog({
     addFeature,
     addReceiver,
     onClose,
-    abortPendingSave,
+    recordEvidence,
   ]);
 
   const atMinimum = vertices.length <= MINIMUM_VERTICES[targetType];
@@ -522,24 +498,11 @@ export function NewFeatureDialog({
           ) : null}
 
           {traceOffered ? (
-            <div className="flex items-start gap-2.5">
-              <Checkbox
-                id={`${fieldId}-traced`}
-                className="mt-0.5"
-                checked={traced}
-                onCheckedChange={(value) => {
-                  setTraced(value === true);
-                }}
-              />
-              <div className="space-y-1">
-                <Label htmlFor={`${fieldId}-traced`} className="text-xs">
-                  {m.label_traced_from_orthophoto()}
-                </Label>
-                <p className="text-2xs leading-relaxed text-muted-foreground">
-                  {m.msg_traced_from_orthophoto_help()}
-                </p>
-              </div>
-            </div>
+            <TracedFromOrthophotoField
+              id={`${fieldId}-traced`}
+              checked={traced}
+              onCheckedChange={setTraced}
+            />
           ) : null}
 
           {typing ? (

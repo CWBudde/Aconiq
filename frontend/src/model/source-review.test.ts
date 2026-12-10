@@ -3,6 +3,7 @@ import type { ModelFeature } from "./types";
 import {
   featureBBox,
   proposedSourceCount,
+  retracedFromImagery,
   sourceEvidence,
   sourceOptInMissing,
   sourceReviewStatus,
@@ -63,6 +64,28 @@ describe("source review", () => {
       review_status: "proposed",
       evidence: [EVIDENCE],
     });
+  });
+
+  // An existing road corrected over the orthophoto (P18 E1): proposed again,
+  // and the new image joins what it was read from before rather than
+  // replacing it.
+  it("re-proposes an edited source and appends the new evidence", () => {
+    const earlier = { kind: "plan", source_id: "plan-7" };
+    const edited = retracedFromImagery(
+      source("a", {
+        lane_count: 2,
+        review_status: "confirmed",
+        evidence: [earlier],
+      }),
+      EVIDENCE,
+    );
+
+    expect(sourceReviewStatus(edited)).toBe("proposed");
+    expect(sourceEvidence(edited)).toEqual([earlier, EVIDENCE]);
+    expect(edited.properties?.["lane_count"]).toBe(2);
+    expect(sourceEvidence(retracedFromImagery(source("b"), EVIDENCE))).toEqual([
+      EVIDENCE,
+    ]);
   });
 
   it("changes the status and keeps the evidence it was read from", () => {

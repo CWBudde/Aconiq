@@ -34,6 +34,8 @@ import {
   type FacadeReceiversResponse,
   type PlaceWindowRequest,
   type PlaceWindowResponse,
+  type SplitRoadRequest,
+  type SplitRoadResponse,
   type PhotoTransform,
   type Rectification,
   type CustomReceiversRequest,
@@ -527,6 +529,16 @@ export class KernelClient implements AconiqKernel {
     return JSON.parse(
       KernelClient.json(value, "placeWindow"),
     ) as PlaceWindowResponse;
+  }
+
+  async splitRoad(req: SplitRoadRequest): Promise<SplitRoadResponse> {
+    const value = await this.call(
+      (id) => ({ id, method: "splitRoad", json: JSON.stringify(req) }),
+      [],
+    );
+    return JSON.parse(
+      KernelClient.json(value, "splitRoad"),
+    ) as SplitRoadResponse;
   }
 
   async rectifyFacade(req: PhotoTransform): Promise<Rectification> {

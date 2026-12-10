@@ -30,6 +30,8 @@ import { validationIssueText } from "@/model/validation-message";
 import { MAIN_CONTENT_ID } from "@/ui/main-content";
 import { getLocale, overwriteGetLocale, type Locale } from "@/i18n/runtime";
 import { m } from "@/i18n/messages";
+import { useMapStore } from "./map-store";
+import { ORTHOPHOTO_GROUP_ID } from "./orthophoto";
 
 /**
  * The one hook the editor reaches for, and only when it is handed a run: the
@@ -74,6 +76,29 @@ vi.mock("@/facade/facade-elevation-dialog", () => ({
         }}
       >
         close elevation
+      </button>
+    </div>
+  ),
+}));
+
+// The split dialog splits through the backend; here it only has to open for
+// the road the editor holds, and hand a result back through `onSplit`.
+vi.mock("./split-road-dialog", () => ({
+  default: ({
+    featureId,
+    onSplit,
+  }: {
+    featureId: string;
+    onSplit?: (id: string) => void;
+  }) => (
+    <div role="dialog" aria-label={`split ${featureId}`}>
+      <button
+        type="button"
+        onClick={() => {
+          onSplit?.(`${featureId}-forward`);
+        }}
+      >
+        finish split
       </button>
     </div>
   ),
@@ -1842,5 +1867,153 @@ describe("FeatureEditor source review", () => {
     expect(
       screen.queryByRole("group", { name: m.label_source_review() }),
     ).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * RLS-19 computes per Fahrstreifen (P18 E1): a line road carries the lanes of
+ * its own direction group in `lane_count`, can be split into its two
+ * direction groups, and a lane or line correction made over the orthophoto
+ * can be recorded as traced from it — asked, never assumed.
+ */
+describe("FeatureEditor road lanes", () => {
+  const utmRoad: ModelFeature = {
+    id: "road-u",
+    kind: "source",
+    sourceType: "line",
+    properties: { lane_count: 1, review_status: "confirmed" },
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [550000, 5800000],
+        [550100, 5800000],
+      ],
+    },
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useMapStore.setState({ layerVisibility: {} });
+  });
+
+  it("edits lane_count as a whole number >= 1, empty for unset", () => {
+    edit(lineSource);
+    const field = numberField("road-1", "lane_count");
+    expect(field.labels?.[0]).toHaveTextContent(m.label_lane_count());
+
+    type(field, "2");
+    expect(storedProperties("road-1")["lane_count"]).toBe(2);
+
+    type(field, "1.5");
+    expect(storedProperties("road-1")["lane_count"]).toBe(2);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      m.msg_field_integer_only(),
+    );
+
+    type(field, "0");
+    expect(storedProperties("road-1")["lane_count"]).toBe(2);
+
+    type(field, "");
+    expect(storedProperties("road-1")).not.toHaveProperty("lane_count");
+  });
+
+  it("has no lane field on a point source", () => {
+    edit(source);
+    expect(document.getElementById("src-1-lane_count")).toBeNull();
+  });
+
+  it("opens the split for the road and selects what it answers", async () => {
+    useModelStore.getState().addFeature(lineSource);
+    const onSelect = vi.fn();
+    render(
+      <FeatureEditor
+        featureId="road-1"
+        onClose={vi.fn()}
+        onSelect={onSelect}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: m.action_split_road() }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "split road-1" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "finish split" }),
+    );
+    expect(onSelect).toHaveBeenCalledWith("road-1-forward");
+  });
+
+  it("offers nothing for a lane edit without the orthophoto shown", () => {
+    edit(utmRoad);
+    type(numberField("road-u", "lane_count"), "2");
+    expect(
+      screen.queryByRole("checkbox", {
+        name: m.label_traced_from_orthophoto(),
+      }),
+    ).not.toBeInTheDocument();
+    expect(storedProperties("road-u")["review_status"]).toBe("confirmed");
+  });
+
+  it("offers the tick after a lane edit over the orthophoto, and marks nothing unasked", async () => {
+    useMapStore.setState({ layerVisibility: { [ORTHOPHOTO_GROUP_ID]: true } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(new Response(new TextEncoder().encode("abc"))),
+      ),
+    );
+    useModelStore.setState({ crs: "EPSG:25832" });
+    edit(utmRoad);
+    const tick = () =>
+      screen.queryByRole("checkbox", {
+        name: m.label_traced_from_orthophoto(),
+      });
+
+    // Opened, not yet edited: nothing to ask about.
+    expect(tick()).not.toBeInTheDocument();
+
+    type(numberField("road-u", "lane_count"), "2");
+    expect(tick()).not.toBeChecked();
+    expect(storedProperties("road-u")["review_status"]).toBe("confirmed");
+
+    fireEvent.click(tick() as HTMLElement);
+    await waitFor(() => {
+      expect(storedProperties("road-u")["review_status"]).toBe("proposed");
+    });
+    expect(storedProperties("road-u")["lane_count"]).toBe(2);
+    expect(storedProperties("road-u")["evidence"]).toEqual([
+      expect.objectContaining({
+        kind: "orthophoto",
+        content_sha256:
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      }),
+    ]);
+    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toEqual(
+      expect.stringContaining("CRS=EPSG:25832"),
+    );
+    // Recorded: the offer is spent until the next edit.
+    await waitFor(() => {
+      expect(tick()).not.toBeInTheDocument();
+    });
+  });
+
+  it("offers the tick after the road's line is moved over the orthophoto", () => {
+    useMapStore.setState({ layerVisibility: { [ORTHOPHOTO_GROUP_ID]: true } });
+    edit(utmRoad);
+
+    act(() => {
+      useModelStore.getState().updateFeatureGeometry("road-u", {
+        type: "LineString",
+        coordinates: [
+          [550000, 5800002],
+          [550100, 5800002],
+        ],
+      });
+    });
+
+    expect(
+      screen.getByRole("checkbox", { name: m.label_traced_from_orthophoto() }),
+    ).not.toBeChecked();
+    expect(storedProperties("road-u")["review_status"]).toBe("confirmed");
   });
 });

@@ -1009,5 +1009,18 @@
   "label_photo_captured": "Taken on",
   "action_rectify_photo": "Draw onto the facade",
   "action_reset_corners": "Reset corners",
-  "label_window_evidence": "Evidence"
+  "label_window_evidence": "Evidence",
+  "label_lane_count": "Lanes (this direction)",
+  "msg_lane_count_helper": "The lanes this line's traffic runs in. Unset or 1: the line is the source line; 2 or more moves it to the right of the line's direction (RLS-19 Bild 6).",
+  "action_split_road": "Split into directions",
+  "title_split_road": "Split road into directions",
+  "msg_split_road_desc": "The road becomes two sources, one per direction group, each moved onto its own carriageway and offset by its lanes. Each traffic count is divided by the share below. Both are saved as proposed.",
+  "label_forward_lanes": "Lanes forward (drawn direction)",
+  "label_backward_lanes": "Lanes backward",
+  "label_forward_share": "Forward share of traffic",
+  "msg_split_road_oneway": "OpenStreetMap tags this road one-way ({oneway}). A split gives both directions traffic.",
+  "action_split": "Split",
+  "status_splitting_road": "Splitting…",
+  "msg_split_road_failed": "The road could not be split: {error}",
+  "msg_road_edit_traced_offer": "You changed this road's lanes or line while the orthophoto is shown. Was the change read from it?"
 }

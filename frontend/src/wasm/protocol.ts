@@ -24,6 +24,7 @@ export type KernelMethod =
   | "reviewSources"
   | "facadeElevation"
   | "placeWindow"
+  | "splitRoad"
   | "rectifyFacade"
   | "contours"
   | "loadTerrain"
@@ -86,6 +87,7 @@ export type KernelCall =
   | { id: number; method: "reviewSources"; json: string }
   | { id: number; method: "facadeElevation"; json: string }
   | { id: number; method: "placeWindow"; json: string }
+  | { id: number; method: "splitRoad"; json: string }
   | { id: number; method: "rectifyFacade"; json: string }
   | {
       id: number;

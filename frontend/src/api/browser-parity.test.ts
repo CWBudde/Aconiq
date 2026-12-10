@@ -440,6 +440,131 @@ describe.skipIf(skipReason !== null)("browser run path vs. CLI goldens", () => {
       [...cliOrder].sort((a, b) => a.localeCompare(b)),
     );
   });
+
+  // `lane_count` moves the source line, and the move is the kernel's
+  // (`RoadSource.EffectiveCenterline`, Bild 6): two lanes put it 1.75 m to the
+  // right of the line's direction, as `aconiq run` does. A road along +x with
+  // `lane_count` 2 must therefore compute what the same road drawn 1.75 m
+  // further south computes without one — at every receiver, on both sides.
+  it("offsets a two-lane road by 1.75 m, as the CLI does", async () => {
+    const levelsFor = async (
+      y: number,
+      laneCount: number | undefined,
+    ): Promise<ReceiverTable["records"]> => {
+      await clearPersistedState();
+      resetBrowserBackendForTests();
+      useModelStore.setState({
+        features: [
+          {
+            id: "road",
+            kind: "source",
+            sourceType: "line",
+            properties:
+              laneCount === undefined ? {} : { lane_count: laneCount },
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [-200, y],
+                [200, y],
+              ],
+            },
+          },
+        ],
+        receivers: [
+          {
+            id: "north",
+            heightM: 4,
+            geometry: { type: "Point", coordinates: [10, 25] },
+          },
+          {
+            id: "south",
+            heightM: 4,
+            geometry: { type: "Point", coordinates: [-10, -25] },
+          },
+        ],
+        calcArea: null,
+        crs: "EPSG:25832",
+      });
+      const run = await browserBackend.startRun({
+        standardId: "rls19-road",
+        version: "2019",
+        profile: "default",
+        params: RUN_PARAMS,
+        receiverMode: "custom",
+      });
+      expect(run.status).toBe("completed");
+      const artifact = run.artifacts.find(
+        (entry) => entry.kind === "run.result.receiver_table_json",
+      );
+      const table = await browserBackend.getArtifactContent<ReceiverTable>(
+        artifact?.id ?? "",
+      );
+      return table.records;
+    };
+
+    const laned = await levelsFor(0, 2);
+    const shifted = await levelsFor(-1.75, undefined);
+    const axis = await levelsFor(0, undefined);
+
+    expect(laned).toHaveLength(2);
+    for (const [index, record] of laned.entries()) {
+      const want = shifted[index];
+      for (const key of ["LrDay", "LrNight"]) {
+        expect(
+          Math.abs((record.values[key] ?? NaN) - (want?.values[key] ?? NaN)),
+          `${record.id} ${key}`,
+        ).toBeLessThanOrEqual(1e-9);
+      }
+    }
+    // And the offset really moved something: the south receiver is nearer.
+    expect(laned[1]?.values["LrDay"]).toBeGreaterThan(
+      axis[1]?.values["LrDay"] ?? Infinity,
+    );
+    expect(laned[0]?.values["LrDay"]).toBeLessThan(
+      axis[0]?.values["LrDay"] ?? -Infinity,
+    );
+  });
+
+  // The CLI refuses a fractional lane count before it computes anything
+  // (`resolveRLS19LaneCount`); so does the browser, in the same words.
+  it("refuses a lane_count the CLI refuses", async () => {
+    useModelStore.setState({
+      features: [
+        {
+          id: "road",
+          kind: "source",
+          sourceType: "line",
+          properties: { lane_count: 1.5 },
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [-200, 0],
+              [200, 0],
+            ],
+          },
+        },
+      ],
+      receivers: [
+        {
+          id: "R1",
+          heightM: 4,
+          geometry: { type: "Point", coordinates: [0, 25] },
+        },
+      ],
+      calcArea: null,
+      crs: "EPSG:25832",
+    });
+
+    await expect(
+      browserBackend.startRun({
+        standardId: "rls19-road",
+        version: "2019",
+        profile: "default",
+        params: RUN_PARAMS,
+        receiverMode: "custom",
+      }),
+    ).rejects.toThrow("lane_count must be an integer >= 1");
+  });
 });
 
 // The CLI's TestGridReceiversInsideABuildingAreNoDataInTheRaster, on the

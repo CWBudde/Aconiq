@@ -64,6 +64,13 @@ interface ModelState {
    */
   updateFeatureGeometry: (id: string, geometry: Geometry) => void;
   removeFeature: (id: string) => void;
+  /**
+   * Replaces one feature by `replacements`, in its place in the list, as
+   * **one** undo step — a road split into its direction groups (P18 E1) is
+   * one edit to the reader, and one Ctrl+Z brings the road back. An id the
+   * store does not hold is ignored.
+   */
+  replaceFeature: (id: string, replacements: ModelFeature[]) => void;
   reset: () => void;
   markClean: () => void;
 
@@ -460,6 +467,32 @@ export const useModelStore = create<ModelState>((set, get) => {
           set((s) => {
             const next = [...s.features];
             next.splice(index, 0, feature);
+            return { features: next, dirty: true };
+          });
+        },
+      });
+    },
+
+    // By position, as `removeFeature`'s undo is: the stack is linear, so
+    // when this is undone the array is the shape `execute` left.
+    replaceFeature: (id, replacements) => {
+      const held = get().features;
+      const index = held.findIndex((f) => f.id === id);
+      const feature = held[index];
+      if (feature === undefined) return;
+      commandStack.execute({
+        description: `Replace ${feature.kind} ${feature.id} with ${String(replacements.length)} features`,
+        execute: () => {
+          set((s) => {
+            const next = [...s.features];
+            next.splice(index, 1, ...replacements);
+            return { features: next, dirty: true };
+          });
+        },
+        undo: () => {
+          set((s) => {
+            const next = [...s.features];
+            next.splice(index, replacements.length, feature);
             return { features: next, dirty: true };
           });
         },

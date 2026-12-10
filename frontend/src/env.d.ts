@@ -83,6 +83,8 @@ interface Window {
     facadeElevation: (json: string) => Promise<string>;
     /** See `AconiqKernel.placeWindow`. */
     placeWindow: (json: string) => Promise<string>;
+    /** See `AconiqKernel.splitRoad`. */
+    splitRoad: (json: string) => Promise<string>;
     /** See `AconiqKernel.rectifyFacade`. */
     rectifyFacade: (json: string) => Promise<string>;
     /**

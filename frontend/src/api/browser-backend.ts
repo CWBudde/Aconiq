@@ -61,6 +61,8 @@ import type {
   FootprintMaskRequest,
   PlaceWindowRequest,
   PlaceWindowResponse,
+  SplitRoadRequest,
+  SplitRoadResponse,
   PhotoTransform,
   Rectification,
   PointReceiver,
@@ -1014,6 +1016,7 @@ export function buildRoadSources(
       feature,
       "reflection_surcharge_db",
     );
+    const laneCount = resolveLaneCount(feature);
     centerlines.forEach((centerline, index) => {
       if (centerline.length < 2) return;
       sources.push({
@@ -1069,6 +1072,7 @@ export function buildRoadSources(
         ...(reflectionSurchargeDb !== undefined && {
           reflection_surcharge_db: reflectionSurchargeDb,
         }),
+        ...(laneCount !== undefined && { lane_count: laneCount }),
         traffic_day: {
           pkw_per_hour: resolveFeatureNumber(
             feature,
@@ -1125,6 +1129,31 @@ export function buildRoadSources(
     });
   }
   return sources;
+}
+
+/**
+ * The feature's `lane_count` as `resolveRLS19LaneCount` reads it: that key
+ * alone (`lanes` is not an alias — OSM's counts both directions), unset when
+ * absent or blank, and refused in the CLI's words unless it is an integer
+ * >= 1, before the kernel offsets a source line by it.
+ */
+function resolveLaneCount(feature: ModelFeature): number | undefined {
+  const raw = feature.properties?.["lane_count"];
+  if (raw == null || (typeof raw === "string" && raw.trim() === "")) {
+    return undefined;
+  }
+  const value =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string"
+        ? Number(raw.trim())
+        : Number.NaN;
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(
+      `feature "${feature.id}": lane_count must be an integer >= 1`,
+    );
+  }
+  return value;
 }
 
 function resolveFeatureNumber(
@@ -2296,6 +2325,11 @@ export const browserBackend = {
   async placeWindow(req: PlaceWindowRequest): Promise<PlaceWindowResponse> {
     const kernel = await getKernel();
     return kernel.placeWindow(req);
+  },
+
+  async splitRoad(req: SplitRoadRequest): Promise<SplitRoadResponse> {
+    const kernel = await getKernel();
+    return kernel.splitRoad(req);
   },
 
   async rectifyFacade(req: PhotoTransform): Promise<Rectification> {
