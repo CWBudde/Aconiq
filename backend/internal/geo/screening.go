@@ -479,10 +479,13 @@ func AppendRayEdgeCrossings(
 	return dst
 }
 
-// nearestEdgeCrossing is LineStringIntersectsSegment's loop over one
+// nearestEdgeCrossingGo is LineStringIntersectsSegment's loop over one
 // obstacle's edges in the RayEdges layout. It returns the ray parameter of the
 // nearest crossing and the crossed edge, or -1 for none.
-func nearestEdgeCrossing(x, y, dx, dy []float64, p1 Point2D, dx1, dy1 float64) (float64, int) {
+//
+// It is what nearestEdgeCrossing runs where there is no vector kernel, wasm
+// included, and the reference the arm64 kernel is fuzzed against to the bit.
+func nearestEdgeCrossingGo(x, y, dx, dy []float64, p1 Point2D, dx1, dy1 float64) (float64, int) {
 	y = y[:len(x)]
 	dx = dx[:len(x)]
 	dy = dy[:len(x)]

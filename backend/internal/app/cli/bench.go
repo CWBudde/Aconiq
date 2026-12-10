@@ -66,12 +66,11 @@ type benchNumericDrift struct {
 }
 
 type benchScenarioResult struct {
-	Scenario         benchScenarioSpec `json:"scenario"`
-	SourceIndexCellM float64           `json:"source_index_cell_m"`
-	Reference        benchRunMetrics   `json:"reference"`
-	ColdCache        benchRunMetrics   `json:"cold_cache"`
-	WarmCache        benchRunMetrics   `json:"warm_cache"`
-	NumericDrift     benchNumericDrift `json:"numeric_drift"`
+	Scenario     benchScenarioSpec `json:"scenario"`
+	Reference    benchRunMetrics   `json:"reference"`
+	ColdCache    benchRunMetrics   `json:"cold_cache"`
+	WarmCache    benchRunMetrics   `json:"warm_cache"`
+	NumericDrift benchNumericDrift `json:"numeric_drift"`
 }
 
 type benchSummary struct {
@@ -117,38 +116,32 @@ var defaultBenchScenarios = []benchScenarioSpec{
 
 func newBenchCommand() *cobra.Command {
 	var (
-		scenarioNames    []string
-		workers          int
-		chunkSize        int
-		sourceIndexCellM float64
-		keepLast         int
+		scenarioNames []string
+		workers       int
+		chunkSize     int
+		keepLast      int
 	)
 
 	cmd := &cobra.Command{
 		Use:   commandNameBench,
 		Short: "Run synthetic benchmark scenarios for engine runtime, memory, cache IO, and drift",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBenchCommand(cmd, scenarioNames, workers, chunkSize, sourceIndexCellM, keepLast)
+			return runBenchCommand(cmd, scenarioNames, workers, chunkSize, keepLast)
 		},
 	}
 
 	cmd.Flags().StringSliceVar(&scenarioNames, "scenario", []string{"micro", "corridor", "district"}, "Benchmark scenario(s) to run")
 	cmd.Flags().IntVar(&workers, "workers", 0, "Worker count for cold/warm cache runs (0=auto)")
 	cmd.Flags().IntVar(&chunkSize, "chunk-size", 128, "Receiver chunk size")
-	cmd.Flags().Float64Var(&sourceIndexCellM, "source-index-cell-m", 100, "Source index cell size in meters")
 	cmd.Flags().IntVar(&keepLast, "keep-last", 5, "Keep at most this many benchmark suites under the bench cache root")
 
 	return cmd
 }
 
 // validateBenchFlags rejects benchmark flag combinations that cannot produce a run.
-func validateBenchFlags(chunkSize int, sourceIndexCellM float64, keepLast int) error {
+func validateBenchFlags(chunkSize int, keepLast int) error {
 	if chunkSize <= 0 {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.bench", "--chunk-size must be > 0", nil)
-	}
-
-	if sourceIndexCellM <= 0 || math.IsNaN(sourceIndexCellM) || math.IsInf(sourceIndexCellM, 0) {
-		return domainerrors.New(domainerrors.KindUserInput, "cli.bench", "--source-index-cell-m must be finite and > 0", nil)
 	}
 
 	if keepLast < 1 {
@@ -158,13 +151,13 @@ func validateBenchFlags(chunkSize int, sourceIndexCellM float64, keepLast int) e
 	return nil
 }
 
-func runBenchCommand(cmd *cobra.Command, scenarioNames []string, workers int, chunkSize int, sourceIndexCellM float64, keepLast int) error {
+func runBenchCommand(cmd *cobra.Command, scenarioNames []string, workers int, chunkSize int, keepLast int) error {
 	state, ok := stateFromCommand(cmd)
 	if !ok {
 		return domainerrors.New(domainerrors.KindInternal, "cli.bench", "command state unavailable", nil)
 	}
 
-	err := validateBenchFlags(chunkSize, sourceIndexCellM, keepLast)
+	err := validateBenchFlags(chunkSize, keepLast)
 	if err != nil {
 		return err
 	}
@@ -191,7 +184,7 @@ func runBenchCommand(cmd *cobra.Command, scenarioNames []string, workers int, ch
 	}
 
 	for _, scenario := range scenarios {
-		result, err := runBenchScenario(cmd.Context(), suiteDir, scenario, workers, chunkSize, sourceIndexCellM)
+		result, err := runBenchScenario(cmd.Context(), suiteDir, scenario, workers, chunkSize)
 		if err != nil {
 			return err
 		}
@@ -287,7 +280,6 @@ func runBenchScenario(
 	spec benchScenarioSpec,
 	workers int,
 	chunkSize int,
-	sourceIndexCellM float64,
 ) (benchScenarioResult, error) {
 	receivers, sources := buildBenchScenario(spec)
 	scenarioDir := filepath.Join(suiteDir, spec.Name)
@@ -301,48 +293,45 @@ func runBenchScenario(
 	runner := engine.NewRunner(nil)
 
 	reference, referenceOut, err := measureBenchRun(ctx, runner, scenarioDir, "reference", engine.RunConfig{
-		RunID:            "reference",
-		Workers:          1,
-		ChunkSize:        chunkSize,
-		CacheDir:         scenarioDir,
-		Receivers:        receivers,
-		Sources:          sources,
-		DisableCache:     true,
-		SourceIndexCellM: sourceIndexCellM,
-		DeterminismTag:   "bench-reference",
-		StandardKey:      benchStandard,
+		RunID:          "reference",
+		Workers:        1,
+		ChunkSize:      chunkSize,
+		CacheDir:       scenarioDir,
+		Receivers:      receivers,
+		Sources:        sources,
+		DisableCache:   true,
+		DeterminismTag: "bench-reference",
+		StandardKey:    benchStandard,
 	})
 	if err != nil {
 		return benchScenarioResult{}, domainerrors.New(domainerrors.KindInternal, "cli.bench", "run reference benchmark scenario "+spec.Name, err)
 	}
 
 	cold, coldOut, err := measureBenchRun(ctx, runner, scenarioDir, benchRunID, engine.RunConfig{
-		RunID:            benchRunID,
-		Workers:          workers,
-		ChunkSize:        chunkSize,
-		CacheDir:         scenarioDir,
-		Receivers:        receivers,
-		Sources:          sources,
-		DisableCache:     false,
-		SourceIndexCellM: sourceIndexCellM,
-		DeterminismTag:   "bench-cold",
-		StandardKey:      benchStandard,
+		RunID:          benchRunID,
+		Workers:        workers,
+		ChunkSize:      chunkSize,
+		CacheDir:       scenarioDir,
+		Receivers:      receivers,
+		Sources:        sources,
+		DisableCache:   false,
+		DeterminismTag: "bench-cold",
+		StandardKey:    benchStandard,
 	})
 	if err != nil {
 		return benchScenarioResult{}, domainerrors.New(domainerrors.KindInternal, "cli.bench", "run cold benchmark scenario "+spec.Name, err)
 	}
 
 	warm, warmOut, err := measureBenchRun(ctx, runner, scenarioDir, benchRunID, engine.RunConfig{
-		RunID:            benchRunID,
-		Workers:          workers,
-		ChunkSize:        chunkSize,
-		CacheDir:         scenarioDir,
-		Receivers:        receivers,
-		Sources:          sources,
-		DisableCache:     false,
-		SourceIndexCellM: sourceIndexCellM,
-		DeterminismTag:   "bench-warm",
-		StandardKey:      benchStandard,
+		RunID:          benchRunID,
+		Workers:        workers,
+		ChunkSize:      chunkSize,
+		CacheDir:       scenarioDir,
+		Receivers:      receivers,
+		Sources:        sources,
+		DisableCache:   false,
+		DeterminismTag: "bench-warm",
+		StandardKey:    benchStandard,
 	})
 	if err != nil {
 		return benchScenarioResult{}, domainerrors.New(domainerrors.KindInternal, "cli.bench", "run warm benchmark scenario "+spec.Name, err)
@@ -358,12 +347,11 @@ func runBenchScenario(
 	}
 
 	return benchScenarioResult{
-		Scenario:         spec,
-		SourceIndexCellM: sourceIndexCellM,
-		Reference:        reference,
-		ColdCache:        cold,
-		WarmCache:        warm,
-		NumericDrift:     drift,
+		Scenario:     spec,
+		Reference:    reference,
+		ColdCache:    cold,
+		WarmCache:    warm,
+		NumericDrift: drift,
 	}, nil
 }
 

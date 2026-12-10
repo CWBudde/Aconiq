@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/aconiq/backend/internal/atomicfile"
-	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/jsonio"
 	"github.com/aconiq/backend/internal/standards/dummy/freefield"
 )
@@ -25,12 +24,30 @@ import (
 // Runner executes chunked compute runs.
 type Runner struct {
 	progress ProgressSink
+
+	// now, stateWriteInterval and writeState are seams for tests: a nil or
+	// zero value selects time.Now, defaultRunStateWriteInterval and
+	// writeRunState. They let a test freeze the clock that throttles the
+	// run-state.json progress writes, and count or fail those writes, without
+	// sleeping.
+	now                func() time.Time
+	stateWriteInterval time.Duration
+	writeState         func(path string, state RunState) error
 }
 
-// Bumped to v3 when the resolved standard entered the key. Adding the field
-// already changes every hash, so the bump buys no invalidation - it buys a
-// greppable reason why every existing shared-chunks entry went cold.
-const chunkCacheFormatVersion = "engine-chunk-v3"
+// defaultRunStateWriteInterval bounds how often run-state.json is rewritten
+// while chunks complete. Every rewrite is an encode plus an atomic file
+// replacement; on a 1 M-receiver raster at the default chunk size that was
+// ~7 800 synchronous writes. A reader polling the file for progress loses
+// nothing it could see at a quarter-second resolution.
+const defaultRunStateWriteInterval = 250 * time.Millisecond
+
+// Bumped to v3 when the resolved standard entered the key, and to v4 when the
+// source-index cell size left it (the index it sized was built and thrown
+// away). Changing the payload already changes every hash, so a bump buys no
+// invalidation - it buys a greppable reason why every existing shared-chunks
+// entry went cold.
+const chunkCacheFormatVersion = "engine-chunk-v4"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}
@@ -97,7 +114,7 @@ func (r *Runner) executeRun(ctx context.Context, cfg RunConfig) (RunOutput, erro
 		return RunOutput{}, err
 	}
 
-	err = writeRunState(statePath, RunState{
+	err = r.persistRunState(statePath, RunState{
 		RunID:           cfg.RunID,
 		Status:          RunStateCompleted,
 		UpdatedAt:       finishedAt,
@@ -149,10 +166,10 @@ func (r *Runner) prepareRunExecution(ctx context.Context, cfg RunConfig) (runExe
 
 	r.emit(cfg.RunID, "load", "start", -1, 0, 0)
 
-	err = writeRunState(statePath, RunState{
+	err = r.persistRunState(statePath, RunState{
 		RunID:           cfg.RunID,
 		Status:          RunStateRunning,
-		UpdatedAt:       time.Now().UTC(),
+		UpdatedAt:       r.clock(),
 		TotalChunks:     0,
 		CompletedChunks: 0,
 		Message:         "load",
@@ -163,24 +180,23 @@ func (r *Runner) prepareRunExecution(ctx context.Context, cfg RunConfig) (runExe
 
 	r.emit(cfg.RunID, "load", "done", -1, 0, 0)
 
+	// prepare converts the sources into the kernel's own model, once for the
+	// whole run. It used to build a source spatial index here and discard it:
+	// the freefield kernel sums every source into every receiver with no
+	// distance cutoff, so there is nothing an index could prune without
+	// moving levels.
 	r.emit(cfg.RunID, "prepare", "start", -1, 0, 0)
-	{
-		_, err := buildSourceIndex(cfg)
-		if err != nil {
-			return runExecution{}, err
-		}
-	}
-
+	ffSources := convertSourcesToFreefield(cfg.Sources)
 	r.emit(cfg.RunID, "prepare", "done", -1, 0, 0)
 
 	r.emit(cfg.RunID, "chunk", "start", -1, 0, 0)
 	chunks := chunkReceivers(cfg.Receivers, cfg.ChunkSize)
 	totalChunks := len(chunks)
 
-	err = writeRunState(statePath, RunState{
+	err = r.persistRunState(statePath, RunState{
 		RunID:           cfg.RunID,
 		Status:          RunStateRunning,
-		UpdatedAt:       time.Now().UTC(),
+		UpdatedAt:       r.clock(),
 		TotalChunks:     totalChunks,
 		CompletedChunks: 0,
 		Message:         "chunk",
@@ -192,7 +208,6 @@ func (r *Runner) prepareRunExecution(ctx context.Context, cfg RunConfig) (runExe
 	r.emit(cfg.RunID, "chunk", "done", -1, 0, totalChunks)
 
 	r.emit(cfg.RunID, "compute", "start", -1, 0, totalChunks)
-	ffSources := convertSourcesToFreefield(cfg.Sources)
 
 	received, usedCached, err := r.computeChunks(ctx, cfg, chunks, ffSources, runChunksDir, sharedChunksDir, statePath)
 	if err != nil {
@@ -220,32 +235,36 @@ func (r *Runner) handleRunComputeError(
 	totalChunks int,
 	err error,
 ) error {
+	// The terminal state write is not best-effort: a run-state.json left at
+	// "running" misreports the run to every reader. Its error is joined to
+	// the one the run already returns, which stays first so errors.Is on
+	// context.Canceled keeps working for callers.
 	if errors.Is(err, context.Canceled) {
 		_ = cleanupTmpFiles(runChunksDir)
-		_ = writeRunState(statePath, RunState{
+		stateErr := r.persistRunState(statePath, RunState{
 			RunID:           cfg.RunID,
 			Status:          RunStateCanceled,
-			UpdatedAt:       time.Now().UTC(),
+			UpdatedAt:       r.clock(),
 			TotalChunks:     totalChunks,
 			CompletedChunks: len(received),
 			Message:         "canceled",
 		})
 		r.emit(cfg.RunID, "compute", "canceled", -1, len(received), totalChunks)
 
-		return context.Canceled
+		return errors.Join(context.Canceled, stateErr)
 	}
 
 	_ = cleanupTmpFiles(runChunksDir)
-	_ = writeRunState(statePath, RunState{
+	stateErr := r.persistRunState(statePath, RunState{
 		RunID:           cfg.RunID,
 		Status:          RunStateFailed,
-		UpdatedAt:       time.Now().UTC(),
+		UpdatedAt:       r.clock(),
 		TotalChunks:     totalChunks,
 		CompletedChunks: len(received),
 		Message:         err.Error(),
 	})
 
-	return err
+	return errors.Join(err, stateErr)
 }
 
 func normalizeConfig(cfg RunConfig) RunConfig {
@@ -255,10 +274,6 @@ func normalizeConfig(cfg RunConfig) RunConfig {
 
 	if cfg.ChunkSize <= 0 {
 		cfg.ChunkSize = 128
-	}
-
-	if cfg.SourceIndexCellM <= 0 {
-		cfg.SourceIndexCellM = 100
 	}
 
 	if cfg.RunCacheKeepLast <= 0 {
@@ -298,30 +313,6 @@ func validateConfig(cfg RunConfig) error {
 	}
 
 	return nil
-}
-
-func buildSourceIndex(cfg RunConfig) (geo.SpatialIndex, error) {
-	index, err := geo.NewGridSpatialIndex(cfg.SourceIndexCellM)
-	if err != nil {
-		return nil, fmt.Errorf("build source spatial index: %w", err)
-	}
-
-	for _, source := range cfg.Sources {
-		err := index.Insert(geo.IndexedItem{
-			ID: source.ID,
-			BBox: geo.BBox{
-				MinX: source.Point.X,
-				MinY: source.Point.Y,
-				MaxX: source.Point.X,
-				MaxY: source.Point.Y,
-			},
-		})
-		if err != nil {
-			return nil, fmt.Errorf("index source %s: %w", source.ID, err)
-		}
-	}
-
-	return index, nil
 }
 
 type receiverChunk struct {
@@ -436,6 +427,8 @@ func (r *Runner) collectChunkResults(
 	received := make(map[int][]ReceiverResult, totalChunks)
 	usedCached := 0
 	completed := 0
+	interval := r.runStateWriteInterval()
+	lastStateWrite := r.clock()
 
 	var firstErr error
 
@@ -463,14 +456,24 @@ func (r *Runner) collectChunkResults(
 
 		completed++
 		r.emit(cfg.RunID, "compute", "chunk_done", result.chunkIndex, completed, totalChunks)
-		_ = writeRunState(statePath, RunState{
-			RunID:           cfg.RunID,
-			Status:          RunStateRunning,
-			UpdatedAt:       time.Now().UTC(),
-			TotalChunks:     totalChunks,
-			CompletedChunks: completed,
-			Message:         "compute",
-		})
+
+		// run-state.json is rewritten at most once per interval while chunks
+		// complete, and always for the last one so a reader sees the compute
+		// stage reach its total. These progress writes stay best-effort: a
+		// failed one is superseded by the next, and the terminal write that
+		// every path ends with is checked.
+		now := r.clock()
+		if completed == totalChunks || now.Sub(lastStateWrite) >= interval {
+			lastStateWrite = now
+			_ = r.persistRunState(statePath, RunState{
+				RunID:           cfg.RunID,
+				Status:          RunStateRunning,
+				UpdatedAt:       now,
+				TotalChunks:     totalChunks,
+				CompletedChunks: completed,
+				Message:         "compute",
+			})
+		}
 	}
 
 	return received, usedCached, firstErr
@@ -634,20 +637,18 @@ func hashResults(results []ReceiverResult) (string, error) {
 }
 
 type chunkCacheKeyPayload struct {
-	Version          string      `json:"version"`
-	Standard         StandardKey `json:"standard"`
-	Receivers        []Receiver  `json:"receivers"`
-	Sources          []Source    `json:"sources"`
-	SourceIndexCellM float64     `json:"source_index_cell_m"`
+	Version   string      `json:"version"`
+	Standard  StandardKey `json:"standard"`
+	Receivers []Receiver  `json:"receivers"`
+	Sources   []Source    `json:"sources"`
 }
 
 func sharedChunkCachePath(sharedChunksDir string, cfg RunConfig, chunk receiverChunk) (string, error) {
 	keyPayload := chunkCacheKeyPayload{
-		Version:          chunkCacheFormatVersion,
-		Standard:         cfg.StandardKey,
-		Receivers:        chunk.Receivers,
-		Sources:          cfg.Sources,
-		SourceIndexCellM: cfg.SourceIndexCellM,
+		Version:   chunkCacheFormatVersion,
+		Standard:  cfg.StandardKey,
+		Receivers: chunk.Receivers,
+		Sources:   cfg.Sources,
 	}
 
 	encoded, err := json.Marshal(keyPayload)
@@ -796,6 +797,30 @@ func pruneRunCacheDirs(cacheRoot string, currentRunID string, keepLast int) erro
 	}
 
 	return nil
+}
+
+func (r *Runner) clock() time.Time {
+	if r != nil && r.now != nil {
+		return r.now().UTC()
+	}
+
+	return time.Now().UTC()
+}
+
+func (r *Runner) runStateWriteInterval() time.Duration {
+	if r != nil && r.stateWriteInterval > 0 {
+		return r.stateWriteInterval
+	}
+
+	return defaultRunStateWriteInterval
+}
+
+func (r *Runner) persistRunState(path string, state RunState) error {
+	if r != nil && r.writeState != nil {
+		return r.writeState(path, state)
+	}
+
+	return writeRunState(path, state)
 }
 
 func (r *Runner) emit(runID string, stage string, message string, chunkIndex int, completedChunks int, totalChunks int) {

@@ -7,9 +7,9 @@ import (
 	"github.com/aconiq/backend/internal/geo"
 )
 
-// The shared chunk cache is keyed on the format version, the chunk's
+// The shared chunk cache was keyed on the format version, the chunk's
 // receivers, the sources and the source-index cell size - and on nothing that
-// says which standard computed the levels inside. Two runs of different
+// said which standard computed the levels inside. Two runs of different
 // standards over the same model therefore hashed to the same path, and the
 // second read the first's answers back.
 //
@@ -28,8 +28,7 @@ func TestSharedChunkCacheKeySeparatesStandards(t *testing.T) {
 	}
 
 	base := RunConfig{
-		Sources:          []Source{{ID: "s1", Point: geo.Point2D{X: 10, Y: 10}, Emission: 91.2}},
-		SourceIndexCellM: 50,
+		Sources: []Source{{ID: "s1", Point: geo.Point2D{X: 10, Y: 10}, Emission: 91.2}},
 		StandardKey: StandardKey{
 			StandardID: "rls19-road",
 			Version:    "2019",
@@ -68,9 +67,8 @@ func TestSharedChunkCacheKeySeparatesVersionsAndProfiles(t *testing.T) {
 	}
 
 	base := RunConfig{
-		Sources:          []Source{{ID: "s1", Point: geo.Point2D{X: 10, Y: 10}, Emission: 91.2}},
-		SourceIndexCellM: 50,
-		StandardKey:      StandardKey{StandardID: "schall03", Version: "2014-anlage2", Profile: "default"},
+		Sources:     []Source{{ID: "s1", Point: geo.Point2D{X: 10, Y: 10}, Emission: 91.2}},
+		StandardKey: StandardKey{StandardID: "schall03", Version: "2014-anlage2", Profile: "default"},
 	}
 
 	dir := t.TempDir()
@@ -125,10 +123,9 @@ func TestSharedChunkCacheKeyIgnoresTheDeterminismTag(t *testing.T) {
 	}
 
 	cold := RunConfig{
-		Sources:          []Source{{ID: "s1", Point: geo.Point2D{X: 10, Y: 10}, Emission: 91.2}},
-		SourceIndexCellM: 50,
-		StandardKey:      StandardKey{StandardID: "dummy-freefield", Version: "v1", Profile: "default"},
-		DeterminismTag:   "bench-cold",
+		Sources:        []Source{{ID: "s1", Point: geo.Point2D{X: 10, Y: 10}, Emission: 91.2}},
+		StandardKey:    StandardKey{StandardID: "dummy-freefield", Version: "v1", Profile: "default"},
+		DeterminismTag: "bench-cold",
 	}
 
 	warm := cold

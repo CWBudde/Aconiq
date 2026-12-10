@@ -2,6 +2,7 @@ package geo
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -73,6 +74,69 @@ func BenchmarkSortRayCrossings(b *testing.B) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// BenchmarkNearestEdgeCrossing runs nearestEdgeCrossing, the NEON kernel on
+// arm64, and nearestEdgeCrossingGo over the same building rings at UTM
+// magnitudes, at edge counts around a perimeter-block building's: an odd
+// count runs the scalar tail as well. Each iteration tests one ray against
+// one ring, cycling through 1 024 of each so that neither arm sees one
+// branch-predictable input.
+func BenchmarkNearestEdgeCrossing(b *testing.B) {
+	impls := []struct {
+		name string
+		run  func(x, y, dx, dy []float64, p1 Point2D, dx1, dy1 float64) (float64, int)
+	}{
+		{name: "impl=dispatch", run: nearestEdgeCrossing},
+		{name: "impl=go", run: nearestEdgeCrossingGo},
+	}
+
+	const (
+		baseX, baseY = 550_000.0, 5_800_000.0
+		inputs       = 1024
+	)
+
+	for _, edges := range []int{4, 5, 8, 12, 16, 33} {
+		rng := rand.New(rand.NewPCG(uint64(edges), 2026))
+		rings := make([]edgeSet, inputs)
+		starts := make([]Point2D, inputs)
+		dirs := make([]Point2D, inputs)
+
+		for i := range inputs {
+			cx := baseX + rng.Float64()*100
+			cy := baseY + rng.Float64()*100
+
+			for k := range edges {
+				a0 := 2 * math.Pi * float64(k) / float64(edges)
+				a1 := 2 * math.Pi * float64(k+1) / float64(edges)
+				r := 10 + rng.Float64()*5
+				x, y := cx+r*math.Cos(a0), cy+r*math.Sin(a0)
+				rings[i].add(x, y, cx+r*math.Cos(a1)-x, cy+r*math.Sin(a1)-y)
+			}
+
+			starts[i] = Point2D{X: baseX + rng.Float64()*100, Y: baseY + rng.Float64()*100}
+			end := Point2D{X: baseX + rng.Float64()*100, Y: baseY + rng.Float64()*100}
+			dirs[i] = Point2D{X: end.X - starts[i].X, Y: end.Y - starts[i].Y}
+		}
+
+		for _, impl := range impls {
+			b.Run(fmt.Sprintf("edges=%d/%s", edges, impl.name), func(b *testing.B) {
+				var sink int
+
+				i := 0
+				for b.Loop() {
+					e := &rings[i]
+					_, edge := impl.run(e.x, e.y, e.dx, e.dy, starts[i], dirs[i].X, dirs[i].Y)
+					sink += edge
+					i = (i + 1) % inputs
+				}
+
+				if sink == math.MinInt {
+					b.Log(sink)
+				}
+			})
 		}
 	}
 }
