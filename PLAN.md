@@ -2307,7 +2307,7 @@ before the pages they protect are cut apart.
       fixed-mode Linden receiver spends ~70 % of its CPU shielding mirrored paths and ~30 % in
       the remaining search. The fan's candidates are already the crossed buildings. The edge test
       itself is now branch-free and reads the scene's `geo.RayEdges` layout, and on arm64 it runs
-      a NEON kernel (#PRNUM): two edges per instruction, no fused instruction, held to the pure-Go
+      a NEON kernel (#148): two edges per instruction, no fused instruction, held to the pure-Go
       loop bit for bit by `FuzzNearestEdgeCrossingMatchesReference`. On the small synthetic city
       that cut `geo.nearestEdgeCrossing` from 16.9 % to 12.5 % of the CPU and the run's user time
       by 5.4 % (pprof and user time over ten alternating rounds on an M5 Pro; wall time was not
@@ -2736,7 +2736,7 @@ Three things it leaves live:
 
 ## Priority 15 — Performance and scaling
 
-Live constraint (#PRNUM): `internal/engine` runs only `dummy-freefield`, which sums every source
+Live constraint (#148): `internal/engine` runs only `dummy-freefield`, which sums every source
 into every receiver with no cutoff, so a source index has nothing to prune there without moving
 levels; one returns only with a kernel that has a range. `run-state.json` is rewritten at most
 every 250 ms while chunks complete, and always for the last chunk and every terminal state, whose
