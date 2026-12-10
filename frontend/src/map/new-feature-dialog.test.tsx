@@ -609,6 +609,38 @@ describe("NewFeatureDialog over the orthophoto", () => {
     expect(String(evidence[0]?.["source_id"])).toContain("CRS=EPSG:25832");
   });
 
+  it("drops a traced save cancelled while the image is still being fetched", async () => {
+    // A fetch that only ends when its signal aborts, as a slow WMS would.
+    let fetchSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            fetchSignal = init?.signal ?? undefined;
+            fetchSignal?.addEventListener("abort", () => {
+              reject(new DOMException("aborted", "AbortError"));
+            });
+          }),
+      ),
+    );
+    const onClose = renderDialog(utmPoint);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: m.action_add_feature() }),
+    );
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledOnce();
+    });
+    fireEvent.click(screen.getByRole("button", { name: m.action_cancel() }));
+
+    expect(fetchSignal?.aborted).toBe(true);
+    // The aborted fetch settles the evidence; its continuation must not run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useModelStore.getState().features).toHaveLength(0);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("saves an ordinary source when the tick is taken off", () => {
     renderDialog(utmPoint);
     fireEvent.click(

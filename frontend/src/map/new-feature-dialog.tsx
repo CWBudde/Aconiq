@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
@@ -256,6 +257,24 @@ export function NewFeatureDialog({
   const [traced, setTraced] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // The evidence fetch of a traced save, while it is in flight. It belongs to
+  // the dialog it was started in: closing, cancelling or unmounting aborts it,
+  // and its continuation then neither adds the source nor closes the dialog —
+  // a reopened one included.
+  const pendingSave = useRef<AbortController | null>(null);
+  const abortPendingSave = useCallback(() => {
+    pendingSave.current?.abort();
+    pendingSave.current = null;
+  }, []);
+  useEffect(() => {
+    if (!open) abortPendingSave();
+  }, [open, abortPendingSave]);
+  useEffect(() => abortPendingSave, [abortPendingSave]);
+  const close = useCallback(() => {
+    abortPendingSave();
+    onClose();
+  }, [abortPendingSave, onClose]);
+
   // Reset the form whenever the dialog is (re)opened, for either path.
   useEffect(() => {
     if (!open) return;
@@ -366,13 +385,23 @@ export function NewFeatureDialog({
       // answered for it, so it is fetched before the feature exists. A
       // failure still saves the source as traced, with the reason in place
       // of the hash (`orthophotoEvidence`).
+      abortPendingSave();
+      const controller = new AbortController();
+      pendingSave.current = controller;
       setSaving(true);
       void orthophotoEvidence(crs, featureBBox(saved), {
         fetch: (input) =>
           fetch(input, {
-            signal: AbortSignal.timeout(EVIDENCE_FETCH_TIMEOUT_MS),
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(EVIDENCE_FETCH_TIMEOUT_MS),
+            ]),
           }),
       }).then((evidence) => {
+        // Cancelled while LGLN answered: the person no longer wants the
+        // source, and this dialog may already be another one.
+        if (controller.signal.aborted) return;
+        pendingSave.current = null;
         addFeature({
           ...feature,
           properties: tracedFromImagery({}, evidence),
@@ -399,6 +428,7 @@ export function NewFeatureDialog({
     addFeature,
     addReceiver,
     onClose,
+    abortPendingSave,
   ]);
 
   const atMinimum = vertices.length <= MINIMUM_VERTICES[targetType];
@@ -415,7 +445,7 @@ export function NewFeatureDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o) onClose();
+        if (!o) close();
       }}
     >
       <DialogContent className="max-w-sm">
@@ -588,7 +618,7 @@ export function NewFeatureDialog({
           )}
         </div>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" onClick={close}>
             {m.action_cancel()}
           </Button>
           <Button
