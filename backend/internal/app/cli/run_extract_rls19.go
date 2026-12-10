@@ -57,8 +57,14 @@ func resolveRLS19SurfaceType(properties map[string]any, defaultSurface string) (
 	return surfaceType, nil
 }
 
+// resolveRLS19LaneCount reads lane_count, the lanes of one direction group.
+//
+// lanes is deliberately not an alias: the OSM import used to write it from
+// OSM's lanes=, which counts both directions, and reading that as a lane
+// count moved a two-way lanes=2 road 1.75 m off its axis. Model validation
+// warns about a source that carries lanes without lane_count.
 func resolveRLS19LaneCount(properties map[string]any) (int, error) {
-	value, ok, err := propertyFloat(properties, "lane_count", "lanes")
+	value, ok, err := propertyFloat(properties, "lane_count")
 	if err != nil {
 		return 0, err
 	}
@@ -68,7 +74,7 @@ func resolveRLS19LaneCount(properties map[string]any) (int, error) {
 	}
 
 	if value < 1 || math.Trunc(value) != value {
-		return 0, errors.New("lane_count/lanes must be an integer >= 1")
+		return 0, errors.New("lane_count must be an integer >= 1")
 	}
 
 	return int(value), nil

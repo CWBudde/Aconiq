@@ -535,6 +535,135 @@ describe("overpassWayToFeature", () => {
     expect(feature?.properties["height_m"]).toBe(7.5);
     expect(feature?.properties["height_source"]).toBeUndefined();
   });
+
+  /*
+   * OSM's `lanes=` counts both directions of a two-way road; `lane_count` is
+   * per direction group, and RLS-19 offsets the source line by it. So only a
+   * one-way way gets `lanes` as its `lane_count`, a `oneway=-1` way is reversed
+   * to run with its traffic, and the raw tags are kept under `osm_*`. The
+   * cases and the expected keys are `TestFetch_HighwayLaneCount`'s, so the two
+   * imports write the same lane keys for the same tags.
+   */
+  describe("lane tags", () => {
+    const forward = [
+      [8.2, 51.5],
+      [8.201, 51.501],
+      [8.203, 51.502],
+    ];
+    const reversed = [...forward].reverse();
+    const laneKeys = [
+      "lane_count",
+      "lanes",
+      "osm_lanes",
+      "osm_lanes_forward",
+      "osm_lanes_backward",
+      "osm_oneway",
+    ];
+
+    const cases: {
+      name: string;
+      tags: Record<string, string>;
+      want: Record<string, unknown>;
+      coords: number[][];
+    }[] = [
+      {
+        name: "two-way lanes=2",
+        tags: { lanes: "2" },
+        want: { osm_lanes: 2 },
+        coords: forward,
+      },
+      {
+        name: "explicit oneway=no",
+        tags: {
+          lanes: "4",
+          oneway: "no",
+          "lanes:forward": "2",
+          "lanes:backward": "2",
+        },
+        want: {
+          osm_lanes: 4,
+          osm_oneway: "no",
+          osm_lanes_forward: 2,
+          osm_lanes_backward: 2,
+        },
+        coords: forward,
+      },
+      {
+        name: "oneway=yes",
+        tags: { lanes: "2", oneway: "yes" },
+        want: { lane_count: 2, osm_lanes: 2, osm_oneway: "yes" },
+        coords: forward,
+      },
+      {
+        name: "oneway=true",
+        tags: { lanes: "3", oneway: "true" },
+        want: { lane_count: 3, osm_lanes: 3, osm_oneway: "true" },
+        coords: forward,
+      },
+      {
+        name: "oneway=1",
+        tags: { lanes: "1", oneway: "1" },
+        want: { lane_count: 1, osm_lanes: 1, osm_oneway: "1" },
+        coords: forward,
+      },
+      {
+        name: "oneway=-1 is reversed",
+        tags: { lanes: "2", oneway: "-1" },
+        want: { lane_count: 2, osm_lanes: 2, osm_oneway: "-1" },
+        coords: reversed,
+      },
+      {
+        name: "oneway=-1 without lanes is still reversed",
+        tags: { oneway: "-1" },
+        want: { osm_oneway: "-1" },
+        coords: reversed,
+      },
+      {
+        name: "oneway with fractional lanes",
+        tags: { lanes: "1.5", oneway: "yes" },
+        want: { osm_lanes: 1.5, osm_oneway: "yes" },
+        coords: forward,
+      },
+      {
+        name: "oneway with zero lanes",
+        tags: { lanes: "0", oneway: "yes" },
+        want: { osm_lanes: 0, osm_oneway: "yes" },
+        coords: forward,
+      },
+      {
+        name: "oneway with NaN lanes",
+        tags: { lanes: "NaN", oneway: "yes" },
+        want: { osm_oneway: "yes" },
+        coords: forward,
+      },
+      {
+        name: "oneway with unparseable lanes",
+        tags: { lanes: "2;3", oneway: "yes" },
+        want: { osm_oneway: "yes" },
+        coords: forward,
+      },
+    ];
+
+    it.each(cases)("$name", ({ tags, want, coords }) => {
+      const feature = overpassWayToFeature({
+        type: "way",
+        id: 110,
+        tags: { highway: "primary", ...tags },
+        geometry: forward.map(([lon = NaN, lat = NaN]) => ({ lon, lat })),
+      });
+
+      const got = Object.fromEntries(
+        laneKeys
+          .filter((key) => key in (feature?.properties ?? {}))
+          .map((key) => [key, feature?.properties[key]]),
+      );
+      expect(got).toEqual(want);
+      expect(feature?.geometry).toEqual({
+        type: "LineString",
+        coordinates: coords,
+      });
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------

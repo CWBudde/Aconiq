@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/aconiq/backend/internal/buildinfo"
+	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	overpass "github.com/cwbudde/go-overpass"
 )
 
@@ -601,5 +603,155 @@ func TestFetch_UpstreamStatusSurvives(t *testing.T) {
 
 	if serverErr.StatusCode != http.StatusNotAcceptable {
 		t.Errorf("expected status 406, got %d", serverErr.StatusCode)
+	}
+}
+
+// fetchOneHighway runs Fetch on one highway way carrying tags, and returns the
+// feature it became.
+func fetchOneHighway(t *testing.T, tags string) modelgeojson.GeoJSONFeature {
+	t.Helper()
+
+	body := `{"version": 0.6, "elements": [{"type": "way", "id": 110,
+	  "geometry": [{"lat": 51.500, "lon": 8.200}, {"lat": 51.501, "lon": 8.201}, {"lat": 51.502, "lon": 8.203}],
+	  "tags": ` + tags + `}]}`
+
+	fc, err := Fetch(context.Background(), Config{
+		BBox:             BBox{South: 51.5, West: 8.2, North: 51.6, East: 8.3},
+		OverpassEndpoint: "http://mock",
+		HTTPClient:       &mockHTTP{body: body},
+	})
+	if err != nil {
+		t.Fatalf("Fetch returned error: %v", err)
+	}
+
+	if len(fc.Features) != 1 {
+		t.Fatalf("expected 1 feature, got %d", len(fc.Features))
+	}
+
+	return fc.Features[0]
+}
+
+// OSM's lanes= counts both directions of a two-way road, while lane_count is
+// per direction group (RLS-19 places the source line by it). So a two-way or
+// untagged way gets no lane_count at all, a one-way way gets lanes as its
+// lane_count, and the raw tags are kept under osm_* for a person to read.
+func TestFetch_HighwayLaneCount(t *testing.T) {
+	t.Parallel()
+
+	forward := []any{
+		[]any{8.200, 51.500},
+		[]any{8.201, 51.501},
+		[]any{8.203, 51.502},
+	}
+	reversed := []any{forward[2], forward[1], forward[0]}
+
+	for _, tc := range []struct {
+		name      string
+		tags      string
+		laneCount any // nil: none written
+		want      map[string]any
+		coords    []any
+	}{
+		{
+			name:   "two-way lanes=2",
+			tags:   `{"highway": "primary", "lanes": "2"}`,
+			want:   map[string]any{"osm_lanes": 2.0},
+			coords: forward,
+		},
+		{
+			name:   "explicit oneway=no",
+			tags:   `{"highway": "primary", "lanes": "4", "oneway": "no", "lanes:forward": "2", "lanes:backward": "2"}`,
+			want:   map[string]any{"osm_lanes": 4.0, "osm_oneway": "no", "osm_lanes_forward": 2.0, "osm_lanes_backward": 2.0},
+			coords: forward,
+		},
+		{
+			name:      "oneway=yes",
+			tags:      `{"highway": "primary", "lanes": "2", "oneway": "yes"}`,
+			laneCount: 2.0,
+			want:      map[string]any{"osm_lanes": 2.0, "osm_oneway": "yes"},
+			coords:    forward,
+		},
+		{
+			name:      "oneway=true",
+			tags:      `{"highway": "primary", "lanes": "3", "oneway": "true"}`,
+			laneCount: 3.0,
+			want:      map[string]any{"osm_lanes": 3.0, "osm_oneway": "true"},
+			coords:    forward,
+		},
+		{
+			name:      "oneway=1",
+			tags:      `{"highway": "primary", "lanes": "1", "oneway": "1"}`,
+			laneCount: 1.0,
+			want:      map[string]any{"osm_lanes": 1.0, "osm_oneway": "1"},
+			coords:    forward,
+		},
+		{
+			name:      "oneway=-1 is reversed",
+			tags:      `{"highway": "primary", "lanes": "2", "oneway": "-1"}`,
+			laneCount: 2.0,
+			want:      map[string]any{"osm_lanes": 2.0, "osm_oneway": "-1"},
+			coords:    reversed,
+		},
+		{
+			name:   "oneway=-1 without lanes is still reversed",
+			tags:   `{"highway": "primary", "oneway": "-1"}`,
+			want:   map[string]any{"osm_oneway": "-1"},
+			coords: reversed,
+		},
+		{
+			name:   "oneway with fractional lanes",
+			tags:   `{"highway": "primary", "lanes": "1.5", "oneway": "yes"}`,
+			want:   map[string]any{"osm_lanes": 1.5, "osm_oneway": "yes"},
+			coords: forward,
+		},
+		{
+			name:   "oneway with zero lanes",
+			tags:   `{"highway": "primary", "lanes": "0", "oneway": "yes"}`,
+			want:   map[string]any{"osm_lanes": 0.0, "osm_oneway": "yes"},
+			coords: forward,
+		},
+		{
+			name:   "oneway with NaN lanes",
+			tags:   `{"highway": "primary", "lanes": "NaN", "oneway": "yes"}`,
+			want:   map[string]any{"osm_oneway": "yes"},
+			coords: forward,
+		},
+		{
+			name:   "oneway with unparseable lanes",
+			tags:   `{"highway": "primary", "lanes": "2;3", "oneway": "yes"}`,
+			want:   map[string]any{"osm_oneway": "yes"},
+			coords: forward,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			feat := fetchOneHighway(t, tc.tags)
+
+			if _, ok := feat.Properties["lanes"]; ok {
+				t.Errorf("lanes must no longer be written, got %v", feat.Properties["lanes"])
+			}
+
+			got, ok := feat.Properties["lane_count"]
+			switch {
+			case tc.laneCount == nil && ok:
+				t.Errorf("want no lane_count, got %v", got)
+			case tc.laneCount != nil && got != tc.laneCount:
+				t.Errorf("want lane_count %v, got %v (present=%v)", tc.laneCount, got, ok)
+			}
+
+			for _, key := range []string{"osm_lanes", "osm_lanes_forward", "osm_lanes_backward", "osm_oneway"} {
+				want, wantOK := tc.want[key]
+				have, haveOK := feat.Properties[key]
+
+				if wantOK != haveOK || have != want {
+					t.Errorf("%s: want %v (present=%v), got %v (present=%v)", key, want, wantOK, have, haveOK)
+				}
+			}
+
+			if !reflect.DeepEqual(feat.Geometry.Coordinates, tc.coords) {
+				t.Errorf("coordinates: want %v, got %v", tc.coords, feat.Geometry.Coordinates)
+			}
+		})
 	}
 }

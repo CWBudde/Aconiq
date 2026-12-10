@@ -196,7 +196,31 @@ func validateSourceKind(feature Feature, geomType string, report *ValidationRepo
 	for _, problem := range reviewProblems(feature.Properties) {
 		addError(report, CodeSourceReviewInvalid, id, fmt.Sprintf("source %q: %s", id, problem))
 	}
+
+	_, hasLanes := feature.Properties[PropertyLanes]
+	_, hasLaneCount := feature.Properties[PropertyLaneCount]
+
+	if hasLanes && !hasLaneCount {
+		addWarning(report, CodeSourceLanesIgnored, id, fmt.Sprintf(
+			"source %q: lanes is no longer read as a per-direction lane count and is ignored; set lane_count (the lanes of one direction group) if the source line should be offset",
+			id,
+		))
+	}
 }
+
+// PropertyLanes and PropertyLaneCount are a road source's lane properties.
+// lane_count is the lanes of one direction group, which RLS-19 places the
+// source line by; lanes is what the OSM import used to write from OSM's
+// lanes=, which counts both directions, and the run no longer reads it.
+const (
+	PropertyLanes     = "lanes"
+	PropertyLaneCount = "lane_count"
+)
+
+// CodeSourceLanesIgnored is a source that carries lanes but no lane_count: a
+// warning, because the run computes without a lane offset where it once read
+// lanes as one.
+const CodeSourceLanesIgnored = "source.lanes.ignored"
 
 // CodeSourceReviewInvalid is a source whose review_status or evidence is
 // malformed. Both are optional on a source: a source mapped from imagery

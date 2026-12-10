@@ -2828,13 +2828,16 @@ export function overpassWayToFeature(
     }
     properties["source_acoustics_review_required"] =
       speed == null || surfaceType == null;
+    applyOSMHighwayLanes(tags, properties);
+    const line = geometry.map((point) => [point.lon, point.lat]);
+    if (tags["oneway"] === "-1") line.reverse();
     return {
       type: "Feature",
       id: featureId,
       properties,
       geometry: {
         type: "LineString",
-        coordinates: geometry.map((point) => [point.lon, point.lat]),
+        coordinates: line,
       },
     };
   }
@@ -2941,6 +2944,49 @@ type OSMHeightSource = "levels" | "assumed";
 interface OSMHeight {
   meters: number;
   source?: OSMHeightSource;
+}
+
+/**
+ * Keeps a highway's lane tags as tagged and derives `lane_count` where the
+ * tags say what it is — `osmimport.applyHighwayLanes`, key for key.
+ *
+ * OSM's `lanes=` counts the lanes of both directions together; `lane_count` is
+ * per direction group, and RLS-19 offsets the source line by it. Reading one
+ * as the other moved a two-way `lanes=2` road 1.75 m off its axis. So only a
+ * one-way way gets `lanes` as its `lane_count`; a two-way or untagged way gets
+ * none. A `oneway=-1` way is reversed by the caller so the source runs with
+ * its traffic.
+ */
+function applyOSMHighwayLanes(
+  tags: Record<string, string>,
+  properties: Record<string, unknown>,
+): void {
+  const lanes = parseOSMTagNumber(tags["lanes"]);
+  if (lanes != null) properties["osm_lanes"] = lanes;
+  const forward = parseOSMTagNumber(tags["lanes:forward"]);
+  if (forward != null) properties["osm_lanes_forward"] = forward;
+  const backward = parseOSMTagNumber(tags["lanes:backward"]);
+  if (backward != null) properties["osm_lanes_backward"] = backward;
+  const oneway = tags["oneway"];
+  if (oneway) properties["osm_oneway"] = oneway;
+
+  const isOneway =
+    oneway === "yes" || oneway === "true" || oneway === "1" || oneway === "-1";
+  if (isOneway && lanes != null && lanes >= 1 && Number.isInteger(lanes)) {
+    properties["lane_count"] = lanes;
+  }
+}
+
+/**
+ * A tag read as a plain decimal number, or null — the subset of Go's
+ * `strconv.ParseFloat` that `osmimport.parseLaneTag` accepts. Stricter than
+ * `Number.parseFloat`, which would read `2;3` as 2.
+ */
+function parseOSMTagNumber(value: string | undefined): number | null {
+  const trimmed = (value ?? "").trim();
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function osmBuildingHeight(tags: Record<string, string>): OSMHeight {

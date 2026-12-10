@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -627,6 +628,10 @@ func TestExtractRLS19RoadSourcesUsesFeatureProperties(t *testing.T) {
 	}
 }
 
+// lane_count is per direction group, and is the only property the run reads
+// as one. lanes is what the OSM import used to write from lanes=, which counts
+// both directions: read as a lane_count it moved a two-way road 1.75 m off its
+// axis, so a source carrying lanes alone has no lane count.
 func TestExtractRLS19RoadSourcesParsesLaneCount(t *testing.T) {
 	t.Parallel()
 
@@ -636,17 +641,66 @@ func TestExtractRLS19RoadSourcesParsesLaneCount(t *testing.T) {
     {
       "type": "Feature",
       "properties": {
+        "id": "rls19-rd-lane-count",
+        "kind": "source",
+        "source_type": "line",
+        "lane_count": 2
+      },
+      "geometry": {"type": "LineString", "coordinates": [[0,0],[100,0]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
         "id": "rls19-rd-lanes",
         "kind": "source",
         "source_type": "line",
         "lanes": 2
       },
+      "geometry": {"type": "LineString", "coordinates": [[0,10],[100,10]]}
+    }
+  ]
+}`)
+
+	sources, _, err := extractRLS19RoadSources(model, laneCountTestOptions(), []string{"line"})
+	if err != nil {
+		t.Fatalf("extract rls19 road sources: %v", err)
+	}
+
+	if len(sources) != 2 {
+		t.Fatalf("expected 2 sources, got %d", len(sources))
+	}
+
+	if sources[0].LaneCount != 2 {
+		t.Fatalf("expected lane_count=2 to be honoured, got %d", sources[0].LaneCount)
+	}
+
+	if sources[1].LaneCount != 0 {
+		t.Fatalf("expected lanes alone to be ignored, got lane count %d", sources[1].LaneCount)
+	}
+}
+
+func TestExtractRLS19RoadSourcesRefusesFractionalLaneCount(t *testing.T) {
+	t.Parallel()
+
+	model := mustNormalizeModel(t, `{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"id": "rd", "kind": "source", "source_type": "line", "lane_count": 1.5},
       "geometry": {"type": "LineString", "coordinates": [[0,0],[100,0]]}
     }
   ]
 }`)
 
-	sources, _, err := extractRLS19RoadSources(model, rls19RoadRunOptions{
+	_, _, err := extractRLS19RoadSources(model, laneCountTestOptions(), []string{"line"})
+	if err == nil || !strings.Contains(err.Error(), "lane_count must be an integer >= 1") {
+		t.Fatalf("expected a lane_count refusal, got %v", err)
+	}
+}
+
+func laneCountTestOptions() rls19RoadRunOptions {
+	return rls19RoadRunOptions{
 		SurfaceType:      string(rls19road.SurfaceSMA),
 		SpeedPkwKPH:      100,
 		SpeedLkw1KPH:     100,
@@ -662,17 +716,6 @@ func TestExtractRLS19RoadSourcesParsesLaneCount(t *testing.T) {
 		TrafficNightKrad: 2,
 		SegmentLengthM:   1,
 		MinDistanceM:     3,
-	}, []string{"line"})
-	if err != nil {
-		t.Fatalf("extract rls19 road sources: %v", err)
-	}
-
-	if len(sources) != 1 {
-		t.Fatalf("expected 1 source, got %d", len(sources))
-	}
-
-	if sources[0].LaneCount != 2 {
-		t.Fatalf("expected lane_count=2, got %d", sources[0].LaneCount)
 	}
 }
 

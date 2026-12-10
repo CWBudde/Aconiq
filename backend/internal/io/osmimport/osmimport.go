@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -186,7 +187,12 @@ func classifyWay(way *overpass.Way, tags map[string]string, props map[string]any
 	case tags["highway"] != "":
 		applyHighwayProps(tags, props)
 
-		return modelgeojson.GeometryTypeLineString, lineCoords(way.Geometry), true
+		line := lineCoords(way.Geometry)
+		if osmOnewayReversed(tags) {
+			slices.Reverse(line)
+		}
+
+		return modelgeojson.GeometryTypeLineString, line, true
 
 	case tags["railway"] != "":
 		applyRailwayProps(tags, props)
@@ -223,13 +229,80 @@ func applyHighwayProps(tags map[string]string, props map[string]any) {
 		props["maxspeed_kmh"] = v
 	}
 
-	if v, ok := parseTagFloat(tags["lanes"]); ok {
-		props["lanes"] = v
-	}
+	applyHighwayLanes(tags, props)
 
 	if s := tags["surface"]; s != "" {
 		props["surface"] = s
 	}
+}
+
+// applyHighwayLanes keeps the lane tags as tagged and derives lane_count where
+// the tags say what it is.
+//
+// OSM's lanes= counts the lanes of both directions together; lane_count is per
+// direction group, and RLS-19 places the source line by it. Reading one as the
+// other moved a two-way lanes=2 road 1.75 m off its axis. So only a one-way way
+// — whose lanes all run one way — gets lanes as its lane_count; a two-way or
+// untagged way gets none, and the run falls back to the axis. The raw tags stay
+// under osm_* for a person to read and, if they know better, to turn into a
+// lane_count of their own. A oneway=-1 way runs against its node order, and
+// classifyWay reverses its line so the source runs the way the traffic does.
+//
+// The browser import's overpassWayToFeature applies the same rule and writes the same
+// keys.
+func applyHighwayLanes(tags map[string]string, props map[string]any) {
+	lanes, lanesOK := parseLaneTag(tags["lanes"])
+	if lanesOK {
+		props["osm_lanes"] = lanes
+	}
+
+	if v, ok := parseLaneTag(tags["lanes:forward"]); ok {
+		props["osm_lanes_forward"] = v
+	}
+
+	if v, ok := parseLaneTag(tags["lanes:backward"]); ok {
+		props["osm_lanes_backward"] = v
+	}
+
+	oneway := tags["oneway"]
+	if oneway != "" {
+		props["osm_oneway"] = oneway
+	}
+
+	if !osmOneway(tags) || !lanesOK || lanes < 1 || lanes != math.Trunc(lanes) {
+		return
+	}
+
+	props["lane_count"] = lanes
+}
+
+// parseLaneTag parses a lane tag as a finite number. parseTagFloat alone
+// would let "NaN" or "Inf" through, which no lane count is and which the
+// feature could not be encoded with.
+func parseLaneTag(s string) (float64, bool) {
+	v, ok := parseTagFloat(s)
+	if !ok || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+
+	return v, true
+}
+
+// osmOneway reports whether a way's traffic runs in one direction only, along
+// its node order or against it.
+func osmOneway(tags map[string]string) bool {
+	switch tags["oneway"] {
+	case "yes", "true", "1", "-1":
+		return true
+	default:
+		return false
+	}
+}
+
+// osmOnewayReversed reports whether a one-way way runs against its node
+// order (oneway=-1).
+func osmOnewayReversed(tags map[string]string) bool {
+	return tags["oneway"] == "-1"
 }
 
 // applyRailwayProps sets props for a railway (rail source) way.

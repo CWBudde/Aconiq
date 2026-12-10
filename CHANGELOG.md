@@ -152,6 +152,19 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19 road: a two-way OpenStreetMap road was computed 1.75 m off its
+  axis. The OSM import copied OSM's `lanes=`, which counts the lanes of both directions, into
+  `lanes`, and the run read `lanes` as `lane_count`, which is the lanes of one direction group and
+  places the source line by Bild 6 — so a two-way `lanes=2` way had its source line moved 1.75 m to
+  the right, as if it were a two-lane one-way carriageway. The run now reads `lane_count` alone and
+  no longer reads `lanes`; both OSM imports (CLI and browser) write `lane_count` only for a one-way
+  way (`oneway` = `yes`, `true`, `1` or `-1`), reverse a `oneway=-1` way so it runs with its
+  traffic, and keep the raw tags as `osm_lanes`, `osm_lanes_forward`, `osm_lanes_backward` and
+  `osm_oneway`. A source still carrying `lanes` without `lane_count` gets the validation warning
+  `source.lanes.ignored`; set `lane_count` on it to keep an offset. `rls19-road` is a
+  normative-tier module, so per `docs/policies/releases.md` this is a **breaking** change: levels
+  near a previously imported two-way road move, and results from before it are not comparable with
+  results from after it. No golden snapshot carries `lanes`, so none moves.
 - Log records go to stderr, as the `--json` flag's help always said, and no longer to stdout.
   Under `--json` a command's stdout is now exactly one JSON document — its result — rather than
   that document interleaved with JSON log lines, so `aconiq --json status | jq` works without
