@@ -156,13 +156,15 @@ func pointInRing(p Point2D, ring []Point2D) bool {
 // Returns the intersection point, the parameter t along segment a (0..1), and true
 // if the segments intersect. Returns zero values and false if they are parallel or
 // do not intersect within their extents.
+//
+// Each product is rounded on its own, on every architecture; rayEdgeT says why.
 func SegmentIntersection(a1, a2, b1, b2 Point2D) (Point2D, float64, bool) {
 	dx1 := a2.X - a1.X
 	dy1 := a2.Y - a1.Y
 	dx2 := b2.X - b1.X
 	dy2 := b2.Y - b1.Y
 
-	denom := dx1*dy2 - dy1*dx2
+	denom := float64(dx1*dy2) - float64(dy1*dx2)
 	if math.Abs(denom) < 1e-12 {
 		return Point2D{}, 0, false // parallel or coincident
 	}
@@ -170,8 +172,8 @@ func SegmentIntersection(a1, a2, b1, b2 Point2D) (Point2D, float64, bool) {
 	dx3 := b1.X - a1.X
 	dy3 := b1.Y - a1.Y
 
-	t := (dx3*dy2 - dy3*dx2) / denom
-	u := (dx3*dy1 - dy3*dx1) / denom
+	t := (float64(dx3*dy2) - float64(dy3*dx2)) / denom
+	u := (float64(dx3*dy1) - float64(dy3*dx1)) / denom
 
 	if t < 0 || t > 1 || u < 0 || u > 1 {
 		return Point2D{}, 0, false // intersection outside segment extents
@@ -243,17 +245,25 @@ func LineStringIntersectsSegment(line []Point2D, p1, p2 Point2D) (Point2D, int, 
 //
 // The divisions run for a parallel edge too. Their result is then discarded,
 // as SegmentIntersection discards it by not computing it.
+//
+// Each product is rounded on its own: the float64 conversions stop an arm64
+// compiler from fusing a*b - c*d into one multiply-subtract, which amd64 and
+// wasm never do. That keeps t to the same bits on every architecture, and
+// lets the arm64 kernel behind nearestEdgeCrossing, which must not fuse
+// either, answer to the bit what this function answers. SegmentIntersection
+// and SegmentCrossingWithin round the same products the same way, because
+// LineStringIntersectsSegment and SegmentCrossingWithin promise their bits.
 func rayEdgeT(dx1, dy1, dx2, dy2, dx3, dy3 float64) (float64, bool) {
-	denom := dx1*dy2 - dy1*dx2
-	t := (dx3*dy2 - dy3*dx2) / denom
-	u := (dx3*dy1 - dy3*dx1) / denom
+	denom := float64(dx1*dy2) - float64(dy1*dx2)
+	t := (float64(dx3*dy2) - float64(dy3*dx2)) / denom
+	u := (float64(dx3*dy1) - float64(dy3*dx1)) / denom
 
-	uScore := u * (1 - u)
+	uScore := float64(u * (1 - u))
 	if uScore != uScore {
 		uScore = 0
 	}
 
-	return t, min(t*(1-t), uScore, math.Abs(denom)-1e-12) >= 0
+	return t, min(float64(t*(1-t)), uScore, math.Abs(denom)-1e-12) >= 0
 }
 
 // SegmentCrossingWithin returns where the segment p1→p2 crosses the edge a→b,
@@ -265,14 +275,15 @@ func rayEdgeT(dx1, dy1, dx2, dy2, dx3, dy3 float64) (float64, bool) {
 // same bits. The lengthening is for a caller whose geometry puts crossings
 // exactly on an edge's end — a ray through a building corner — where the
 // verdict otherwise hangs on which way the last rounding of an input fell.
-// Unlike SegmentIntersection it rejects a NaN parameter.
+// Unlike SegmentIntersection it rejects a NaN parameter. Its products are
+// rounded on their own, as SegmentIntersection's are.
 func SegmentCrossingWithin(a, b, p1, p2 Point2D, tolM float64) (Point2D, bool) {
 	dx1 := p2.X - p1.X
 	dy1 := p2.Y - p1.Y
 	dx2 := b.X - a.X
 	dy2 := b.Y - a.Y
 
-	denom := dx1*dy2 - dy1*dx2
+	denom := float64(dx1*dy2) - float64(dy1*dx2)
 	if math.Abs(denom) < 1e-12 {
 		return Point2D{}, false // parallel or coincident
 	}
@@ -280,8 +291,8 @@ func SegmentCrossingWithin(a, b, p1, p2 Point2D, tolM float64) (Point2D, bool) {
 	dx3 := a.X - p1.X
 	dy3 := a.Y - p1.Y
 
-	t := (dx3*dy2 - dy3*dx2) / denom
-	u := (dx3*dy1 - dy3*dx1) / denom
+	t := (float64(dx3*dy2) - float64(dy3*dx2)) / denom
+	u := (float64(dx3*dy1) - float64(dy3*dx1)) / denom
 	slack := tolM / math.Hypot(dx2, dy2)
 
 	if !(t >= 0 && t <= 1 && u >= -slack && u <= 1+slack) {
