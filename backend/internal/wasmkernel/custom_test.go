@@ -3,6 +3,7 @@ package wasmkernel_test
 import (
 	"encoding/json"
 	"maps"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -132,7 +133,7 @@ func TestCustomReceiversAnswersWhatTheCLIAnswers(t *testing.T) {
 	}
 
 	for i, got := range resp.Receivers {
-		if got.PointReceiver != want.Receivers[i] {
+		if !reflect.DeepEqual(got.PointReceiver, want.Receivers[i]) {
 			t.Fatalf("receiver %d = %+v, want %+v", i, got.PointReceiver, want.Receivers[i])
 		}
 

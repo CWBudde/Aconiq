@@ -49,6 +49,11 @@ type BarrierSegment struct {
 	// scene built before obstacle identity existed keeps its exact previous
 	// behaviour: both endpoints are free ends.
 	ObstacleID string `json:"obstacle_id,omitempty"`
+	// BuildingRef is the building feature this panel is part of, as a receiver's
+	// facade link names it (geo.FacadeKey.BuildingRef), and empty on anything
+	// that is not a building. ObstacleID cannot serve: it is one part of one
+	// feature, and internal.
+	BuildingRef string `json:"building_ref,omitempty"`
 }
 
 // Validate checks the barrier segment for geometric and physical validity.

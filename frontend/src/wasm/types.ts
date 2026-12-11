@@ -18,6 +18,12 @@ export interface PointReceiver {
   id: string;
   point: Point2D;
   height_m: number;
+  /**
+   * The facade the receiver stands at, as the kernel's `facadeReceivers` and
+   * `customReceivers` answer it: pass it back to the compute, which leaves out
+   * the receiver's own facade by it.
+   */
+  own_facade?: KernelReceiverFacade;
 }
 
 export interface TrafficInput {
@@ -96,6 +102,8 @@ export interface Building {
   footprint: Point2D[];
   height_m: number;
   reflection_loss_db?: number;
+  /** The feature a MultiPolygon's part belongs to, where that is not `id`. */
+  building_ref?: string;
 }
 
 export interface Point3D {

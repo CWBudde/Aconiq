@@ -577,6 +577,10 @@ type ReceiverInput struct {
 	// never mentions terrain gets — and for such a scene elevation_m is itself
 	// a height above ground, so the two readings agree.
 	TerrainZ float64 `json:"terrain_z_m,omitempty"`
+
+	// OwnFacade names the facade the receiver stands at, or is nil; see
+	// geo.PointReceiver.
+	OwnFacade *geo.FacadeKey `json:"own_facade,omitempty"`
 }
 
 // Validate checks one receiver payload.

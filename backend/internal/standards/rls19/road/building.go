@@ -24,6 +24,11 @@ type Building struct {
 	// When zero or unset it falls back to the RLS-19 Tabelle 8 facade row,
 	// 0.5 dB — see Reflector.effectiveLoss.
 	ReflectionLossDB float64 `json:"reflection_loss_db,omitempty"`
+
+	// BuildingRef is the model feature this footprint is a part of, where
+	// that is not ID: the parts of a MultiPolygon have IDs of their own. A
+	// receiver's facade link names the feature (geo.FacadeKey.BuildingRef).
+	BuildingRef string `json:"building_ref,omitempty"`
 }
 
 // Validate checks a building definition.

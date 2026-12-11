@@ -309,10 +309,11 @@ func schall03ReceiverInputs(receivers []geo.PointReceiver, terrainModel terrain.
 	inputs := make([]schall03.ReceiverInput, len(receivers))
 	for i, receiver := range receivers {
 		inputs[i] = schall03.ReceiverInput{
-			ID:       receiver.ID,
-			Point:    receiver.Point,
-			HeightM:  receiver.HeightM,
-			TerrainZ: groundZ[i],
+			ID:        receiver.ID,
+			Point:     receiver.Point,
+			HeightM:   receiver.HeightM,
+			TerrainZ:  groundZ[i],
+			OwnFacade: receiver.OwnFacade,
 		}
 	}
 

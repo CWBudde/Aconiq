@@ -55,6 +55,14 @@ type ReflectingWall struct {
 	// a scene built before obstacle identity existed keeps its exact previous
 	// behaviour: nothing is excluded from its reflected paths.
 	ObstacleID string `json:"obstacle_id,omitempty"`
+	// BuildingRef is the building feature this wall is part of, as a receiver's
+	// facade link names it (geo.FacadeKey.BuildingRef), and empty on anything
+	// that is not a building. ObstacleID cannot serve: it is one part of one
+	// feature, and internal.
+	BuildingRef string `json:"building_ref,omitempty"`
+	// InteriorSide is the side of A→B the building's interior lies on, and
+	// none for a free-standing wall or an unstated one.
+	InteriorSide geo.LineSide `json:"interior_side,omitempty"`
 }
 
 // Validate checks the wall for geometric and physical validity.

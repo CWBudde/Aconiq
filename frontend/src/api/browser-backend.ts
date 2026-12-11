@@ -1341,11 +1341,25 @@ export function buildBuildings(features: ModelFeature[]): Building[] {
         footprint,
         height_m: heightM,
         reflection_loss_db: reflectionLossDb,
+        ...(parts.length > 1 ? { building_ref: feature.id } : {}),
       });
     });
   }
 
   return buildings;
+}
+
+/**
+ * A listed receiver as the compute takes it: the point, and the facade it
+ * stands at, without the attributes only the receiver table carries.
+ */
+function computeReceiver(receiver: PointReceiver): PointReceiver {
+  return {
+    id: receiver.id,
+    point: receiver.point,
+    height_m: receiver.height_m,
+    ...(receiver.own_facade ? { own_facade: receiver.own_facade } : {}),
+  };
 }
 
 /**
@@ -2126,11 +2140,7 @@ async function prepareRLS19Request(
       receivers: placed,
       ...(spec.allowUnconfirmed === true ? { allow_unconfirmed: true } : {}),
     });
-    listedReceivers = listed.receivers.map((receiver) => ({
-      id: receiver.id,
-      point: receiver.point,
-      height_m: receiver.height_m,
-    }));
+    listedReceivers = listed.receivers.map(computeReceiver);
     // Not a grid, and the layout says so: explicit receivers are points the
     // user placed, and no cell size describes where they sit. The shape still
     // describes the raster truthfully — one column, one row per receiver.
@@ -2165,11 +2175,7 @@ async function prepareRLS19Request(
       ...(spec.allowUnconfirmed === true ? { allow_unconfirmed: true } : {}),
     });
     listed = facade;
-    listedReceivers = facade.receivers.map((receiver) => ({
-      id: receiver.id,
-      point: receiver.point,
-      height_m: receiver.height_m,
-    }));
+    listedReceivers = facade.receivers.map(computeReceiver);
     // A list of points, like custom receivers: no cell size describes them.
     layout = { width: 1, height: listedReceivers.length };
   } else {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/standards/schall03"
 )
@@ -311,6 +312,12 @@ func TestExtractSchall03NormativeSceneShieldsBuildingsAndReflectsOnOptIn(t *test
 	for i, wall := range scene.Walls {
 		if wall.ObstacleID == "" || wall.ObstacleID != scene.Barriers[i].ObstacleID {
 			t.Fatalf("facade %d must carry its footprint's obstacle id: %+v vs %+v", i, wall, scene.Barriers[i])
+		}
+
+		// A receiver's facade link names the building feature, and the ring
+		// above runs counter-clockwise, so its interior is on the left.
+		if wall.BuildingRef != "house-1" || scene.Barriers[i].BuildingRef != "house-1" || wall.InteriorSide != geo.LineSideLeft {
+			t.Fatalf("facade %d must name its building and its interior: %+v, %+v", i, wall, scene.Barriers[i])
 		}
 	}
 }
