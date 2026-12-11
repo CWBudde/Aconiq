@@ -152,6 +152,20 @@ func pointInRing(p Point2D, ring []Point2D) bool {
 	return inside || onEdge
 }
 
+// PointInOrNearRing reports whether p is inside a closed ring or within tolM of
+// one of its edges.
+func PointInOrNearRing(p Point2D, ring []Point2D, tolM float64) bool {
+	for i := range len(ring) - 1 {
+		if DistancePointToSegment(p, ring[i], ring[i+1]) <= tolM {
+			return true
+		}
+	}
+
+	inside, _ := pointInRingStrict(p, ring)
+
+	return inside
+}
+
 // SegmentIntersection computes the intersection point of segments (a1,a2) and (b1,b2).
 // Returns the intersection point, the parameter t along segment a (0..1), and true
 // if the segments intersect. Returns zero values and false if they are parallel or

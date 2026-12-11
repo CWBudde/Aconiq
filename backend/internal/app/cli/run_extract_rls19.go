@@ -476,6 +476,7 @@ func extractRLS19Buildings(model modelgeojson.Model) ([]rls19road.Building, erro
 			building := rls19road.Building{
 				ID:               buildingID,
 				Footprint:        polygon[0],
+				Holes:            polygon[1:],
 				HeightM:          heightM,
 				ReflectionLossDB: reflectionLossDB,
 			}

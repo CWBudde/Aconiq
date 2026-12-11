@@ -1339,6 +1339,7 @@ export function buildBuildings(features: ModelFeature[]): Building[] {
             ? feature.id
             : `${feature.id}-${String(index + 1).padStart(2, "0")}`,
         footprint,
+        ...(rings.length > 1 ? { holes: rings.slice(1) } : {}),
         height_m: heightM,
         reflection_loss_db: reflectionLossDb,
         ...(parts.length > 1 ? { building_ref: feature.id } : {}),
@@ -1366,9 +1367,8 @@ function computeReceiver(receiver: PointReceiver): PointReceiver {
  * The footprints a grid run's raster is masked with, holes and all — the
  * browser half of `cli.buildingNoDataCells`.
  *
- * Not {@link buildBuildings}: the kernel's `Building` is an extruded exterior
- * ring, so that function keeps `rings[0]` and drops the courtyards, and
- * masking with it would blank the open air inside a block. A feature whose
+ * Not {@link buildBuildings}: the mask takes plain polygons, not the kernel's
+ * `Building`s, and needs no height or reflection loss. A feature whose
  * geometry is not a polygon is skipped rather than refused, because
  * `buildBuildings` has already refused it by the time this runs.
  */

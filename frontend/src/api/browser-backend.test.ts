@@ -2704,7 +2704,7 @@ describe("persisted state", () => {
 });
 
 describe("buildingFootprints", () => {
-  it("keeps the courtyards buildBuildings drops, and splits a MultiPolygon", () => {
+  it("keeps the courtyards, and splits a MultiPolygon", () => {
     const exterior: [number, number][] = [
       [0, 0],
       [10, 0],
@@ -2745,14 +2745,19 @@ describe("buildingFootprints", () => {
       },
     ];
 
-    // A courtyard masked as building would blank open air, so the mask needs
-    // the holes the kernel's extruded Building has no use for.
+    // A courtyard masked as building would blank open air.
     expect(buildingFootprints(features)).toEqual([
       [exterior, courtyard],
       [exterior],
     ]);
     expect(buildBuildings(features).map((b) => b.footprint.length)).toEqual([
       5, 5,
+    ]);
+    // Its walls shield and reflect, so the kernel gets it too, and only for
+    // the part that has one.
+    expect(buildBuildings(features).map((b) => b.holes)).toEqual([
+      [courtyard.map(([x, y]) => ({ x, y }))],
+      undefined,
     ]);
   });
 });

@@ -20,6 +20,10 @@ type Building struct {
 	Footprint []geo.Point2D `json:"footprint"` // polygon vertices (auto-closed)
 	HeightM   float64       `json:"height_m"`  // top of building above ground [m]
 
+	// Holes are the courtyards cut out of the footprint. Their walls shield and
+	// reflect as the footprint's do; see yard.go.
+	Holes [][]geo.Point2D `json:"holes,omitempty"`
+
 	// ReflectionLossDB is the energy loss per reflection [dB].
 	// When zero or unset it falls back to the RLS-19 Tabelle 8 facade row,
 	// 0.5 dB — see Reflector.effectiveLoss.
@@ -44,6 +48,18 @@ func (b Building) Validate() error {
 	for i, pt := range b.Footprint {
 		if !pt.IsFinite() {
 			return fmt.Errorf("building %q footprint point[%d] is not finite", b.ID, i)
+		}
+	}
+
+	for i, hole := range b.Holes {
+		if len(hole) < 3 {
+			return fmt.Errorf("building %q hole[%d] must contain at least 3 vertices", b.ID, i)
+		}
+
+		for j, pt := range hole {
+			if !pt.IsFinite() {
+				return fmt.Errorf("building %q hole[%d] point[%d] is not finite", b.ID, i, j)
+			}
 		}
 	}
 
