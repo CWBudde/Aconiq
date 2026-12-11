@@ -9,6 +9,8 @@
 // preview data pack, and an editor that offered both would let a model declare
 // two disagreeing track descriptions. See docs/geojson-schema-v1.md.
 
+import type { ModelFeature } from "./types";
+
 /** On a `source` feature with `source_type: line`. */
 export const PROP_SCHALL03_OPERATIONS = "schall03_operations";
 export const PROP_SCHALL03_STRECKE_MAX_KPH = "schall03_strecke_max_kph";
@@ -96,4 +98,21 @@ export function arrayPropertyLength(
 ): number | null {
   const value = properties?.[key];
   return Array.isArray(value) ? value.length : null;
+}
+
+/**
+ * Whether a line source is a rail line. Road and rail share `kind` and
+ * `source_type`, so it is told by what the imports and the rail modules write;
+ * `roadsplit` refuses to split the same lines.
+ */
+export function isRailSource(feature: ModelFeature): boolean {
+  return Object.entries(feature.properties ?? {}).some(
+    ([key, value]) =>
+      value != null &&
+      value !== "" &&
+      (key === "railway" ||
+        key.startsWith("rail_") ||
+        key.startsWith("schall03_") ||
+        key.endsWith("_trains_per_hour")),
+  );
 }

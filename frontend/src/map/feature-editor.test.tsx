@@ -1922,6 +1922,57 @@ describe("FeatureEditor road lanes", () => {
     expect(document.getElementById("src-1-lane_count")).toBeNull();
   });
 
+  it.each([
+    { railway: "tram" },
+    { schall03_operations: [] },
+    { rail_train_class: "mixed" },
+    { traffic_day_trains_per_hour: 4 },
+  ])("offers no lanes and no split on a rail line: %o", (properties) => {
+    edit({ ...lineSource, properties });
+    expect(document.getElementById("road-1-lane_count")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: m.action_split_road() }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("drops an image asked for before the road moved again", async () => {
+    useMapStore.setState({ layerVisibility: { [ORTHOPHOTO_GROUP_ID]: true } });
+    let answer: ((response: Response) => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    );
+    useModelStore.setState({ crs: "EPSG:25832" });
+    edit(utmRoad);
+    type(numberField("road-u", "lane_count"), "2");
+    const tick = () =>
+      screen.getByRole("checkbox", { name: m.label_traced_from_orthophoto() });
+    fireEvent.click(tick());
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledOnce();
+    });
+
+    type(numberField("road-u", "lane_count"), "3");
+    await act(async () => {
+      answer?.(new Response(new TextEncoder().encode("abc")));
+      await Promise.resolve();
+    });
+
+    // Still offered, for the road as it now is; nothing written.
+    await waitFor(() => {
+      expect(tick()).toBeEnabled();
+    });
+    expect(tick()).not.toBeChecked();
+    expect(storedProperties("road-u")["lane_count"]).toBe(3);
+    expect(storedProperties("road-u")).not.toHaveProperty("evidence");
+    expect(storedProperties("road-u")["review_status"]).toBe("confirmed");
+  });
+
   it("opens the split for the road and selects what it answers", async () => {
     useModelStore.getState().addFeature(lineSource);
     const onSelect = vi.fn();

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { backend } from "@/api/backend";
 import {
   Dialog,
@@ -60,8 +60,20 @@ export default function SplitRoadDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The split a person is still waiting for. Closing the dialog, by any route,
+  // aborts it: neither the projection nor the kernel can be interrupted, so
+  // what they answer later is dropped instead.
+  const pending = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (!open) abortEvidence();
+    if (open) {
+      return () => {
+        pending.current?.abort();
+        pending.current = null;
+      };
+    }
+    abortEvidence();
+    setBusy(false);
+    return undefined;
   }, [open, abortEvidence]);
 
   const forwardLanes = Number(forward);
@@ -80,6 +92,9 @@ export default function SplitRoadDialog({
 
   async function split() {
     if (!valid || working || feature === undefined) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal } = controller;
     setBusy(true);
     setError(null);
     const s = useModelStore.getState();
@@ -95,12 +110,13 @@ export default function SplitRoadDialog({
         feature.id,
         { forwardLanes, backwardLanes, forwardShare: share },
       );
+      if (signal.aborted) return;
       if (orthophotoShown && traced) {
         const entry = await evidence.record(
           s.crs,
           featureBBox(feature.geometry),
         );
-        // Closed while LGLN answered: the person no longer wants the split.
+        // Closed while LGLN answered: `useTracedEvidence` cancelled it.
         if (entry === null) return;
         roads = roads.map((road) => ({
           ...road,
@@ -119,6 +135,7 @@ export default function SplitRoadDialog({
       const first = roads[0];
       if (first !== undefined) onSplit?.(first.id);
     } catch (caught) {
+      if (signal.aborted) return;
       setBusy(false);
       setError(caught instanceof Error ? caught.message : String(caught));
     }

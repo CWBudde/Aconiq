@@ -98,6 +98,7 @@ import {
   SCHALL03_S_FAHRBAHN_TYPES,
   SCHALL03_SURFACE_TYPES,
   SCHALL03_WALL_SURFACES,
+  isRailSource,
 } from "@/model/schall03";
 import {
   featureBBox,
@@ -1040,9 +1041,14 @@ function RLS19RoadFields({ feature, onSelect }: FeatureFieldsProps) {
         imported ? <AcousticsReviewNotice feature={feature} /> : undefined
       }
     >
-      <PropertyNumberField feature={feature} spec={ROAD_LANE_COUNT_FIELD} />
-      <SplitRoadButton featureId={feature.id} onSelect={onSelect} />
-      <RoadTraceOffer key={feature.id} feature={feature} />
+      {/* A rail line is a line source too, and has no road's lanes. */}
+      {isRailSource(feature) ? null : (
+        <>
+          <PropertyNumberField feature={feature} spec={ROAD_LANE_COUNT_FIELD} />
+          <SplitRoadButton featureId={feature.id} onSelect={onSelect} />
+          <RoadTraceOffer key={feature.id} feature={feature} />
+        </>
+      )}
       <FeatureSelectField feature={feature} spec={ROAD_SURFACE_FIELD} />
       <PropertyNumberField feature={feature} spec={ROAD_UNIFORM_SPEED_FIELD} />
       <NumberFieldGrid feature={feature} fields={SPEED_FIELDS} columns={2} />
@@ -1869,10 +1875,14 @@ function RoadTraceOffer({ feature }: { feature: ModelFeature }) {
   if (!shown || !(edited || recording)) return null;
 
   const trace = async () => {
+    const asked = roadEditKey(feature);
     const entry = await record(crs, featureBBox(feature.geometry));
     if (entry === null) return;
     const current = useModelStore.getState().getFeatureById(feature.id);
     if (current === undefined) return;
+    // Edited again while LGLN answered: the image shows where the road was,
+    // so it is evidence of nothing now, and the offer stands for the new line.
+    if (roadEditKey(current) !== asked) return;
     const traced = retracedFromImagery(current, entry);
     updateFeature(traced);
     setBaseline(roadEditKey(traced));

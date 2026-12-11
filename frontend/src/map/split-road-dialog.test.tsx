@@ -23,13 +23,16 @@ import SplitRoadDialog from "./split-road-dialog";
 const fake = vi.hoisted(() => ({
   requests: [] as unknown[],
   refusal: null as string | null,
+  /** Set to hold the split's answer back until it resolves. */
+  gate: null as Promise<void> | null,
 }));
 
 vi.mock("@/api/backend", () => ({
   backend: {
-    splitRoad: (req: SplitRoadRequest): Promise<SplitRoadResponse> => {
+    splitRoad: async (req: SplitRoadRequest): Promise<SplitRoadResponse> => {
       fake.requests.push(req);
-      if (fake.refusal !== null) return Promise.reject(new Error(fake.refusal));
+      if (fake.gate !== null) await fake.gate;
+      if (fake.refusal !== null) throw new Error(fake.refusal);
       const id = (req.feature as { id: string }).id;
       const half = (suffix: string, y: number, lanes: number) => ({
         type: "Feature" as const,
@@ -50,12 +53,12 @@ vi.mock("@/api/backend", () => ({
           ],
         },
       });
-      return Promise.resolve({
+      return {
         features: [
           half("forward", -1750, req.forward_lanes),
           half("backward", 1750, req.backward_lanes),
         ],
-      });
+      };
     },
     transformCoordinates: (
       req: TransformRequest,
@@ -111,15 +114,23 @@ function open(feature: ModelFeature) {
   useModelStore.getState().addFeature(other);
   const onOpenChange = vi.fn();
   const onSplit = vi.fn();
-  render(
+  const dialog = (shown: boolean) => (
     <SplitRoadDialog
       featureId={feature.id}
-      open
+      open={shown}
       onOpenChange={onOpenChange}
       onSplit={onSplit}
-    />,
+    />
   );
-  return { onOpenChange, onSplit };
+  const { rerender, unmount } = render(dialog(true));
+  return {
+    onOpenChange,
+    onSplit,
+    unmount,
+    close: () => {
+      rerender(dialog(false));
+    },
+  };
 }
 
 function input(name: string): HTMLInputElement {
@@ -132,6 +143,7 @@ beforeEach(() => {
   resetComputeModelCacheForTests();
   fake.requests = [];
   fake.refusal = null;
+  fake.gate = null;
 });
 
 afterEach(() => {
@@ -217,6 +229,38 @@ describe("SplitRoadDialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("roadsplit");
     expect(useModelStore.getState().getFeatureById("road-1")).toBeDefined();
   });
+
+  it.each(["unmounted", "closed"] as const)(
+    "drops a split answered after the dialog is %s, and fetches no image",
+    async (how) => {
+      useMapStore.setState({
+        layerVisibility: { [ORTHOPHOTO_GROUP_ID]: true },
+      });
+      vi.stubGlobal("fetch", vi.fn());
+      let release = (): void => undefined;
+      fake.gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const { close, unmount, onSplit } = open(road());
+      fireEvent.click(screen.getByRole("button", { name: m.action_split() }));
+      await waitFor(() => {
+        expect(fake.requests).toHaveLength(1);
+      });
+
+      if (how === "closed") close();
+      else unmount();
+      release();
+      // Long enough for the answer to travel through every await.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(fetch).not.toHaveBeenCalled();
+      expect(onSplit).not.toHaveBeenCalled();
+      expect(useModelStore.getState().features.map((f) => f.id)).toEqual([
+        "road-1",
+        "bld-1",
+      ]);
+    },
+  );
 
   it("refuses a lane count below one before asking", () => {
     open(road());
