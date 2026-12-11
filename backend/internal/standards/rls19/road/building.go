@@ -24,6 +24,11 @@ type Building struct {
 	// When zero or unset it falls back to the RLS-19 Tabelle 8 facade row,
 	// 0.5 dB — see Reflector.effectiveLoss.
 	ReflectionLossDB float64 `json:"reflection_loss_db,omitempty"`
+
+	// BuildingRef is the model feature this footprint is a part of, where
+	// that is not ID: the parts of a MultiPolygon have IDs of their own. A
+	// receiver's facade link names the feature (geo.FacadeKey.BuildingRef).
+	BuildingRef string `json:"building_ref,omitempty"`
 }
 
 // Validate checks a building definition.
@@ -71,7 +76,19 @@ func (b Building) asReflector() Reflector {
 		Geometry:         closedPolygon(b.Footprint),
 		HeightM:          b.HeightM,
 		ReflectionLossDB: b.ReflectionLossDB,
+		buildingRef:      b.featureRef(),
+		interior:         geo.RingInteriorSide(b.Footprint),
 	}
+}
+
+// featureRef is the model feature the building is or is a part of, which is
+// what a receiver's facade link names.
+func (b Building) featureRef() string {
+	if b.BuildingRef != "" {
+		return b.BuildingRef
+	}
+
+	return b.ID
 }
 
 // closedPolygon returns pts with the first vertex appended at the end when

@@ -345,7 +345,10 @@ func listGenerated(generated []geo.FacadeReceiver) (Listed, int, string) {
 		key := receiver.Facade
 		storey := receiver.Storey
 
-		listed.Receivers = append(listed.Receivers, receiver.PointReceiver)
+		point := receiver.PointReceiver
+		point.OwnFacade = &key
+
+		listed.Receivers = append(listed.Receivers, point)
 		listed.Facade[receiver.ID] = Attributes{
 			PlacementRule:    receiver.PlacementRule,
 			Facade:           &key,

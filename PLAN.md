@@ -137,9 +137,6 @@ levels breaking, so these belong together, ideally before or with the first tag:
 
 **Behaviour and API**
 
-- The extent of the own facade a facade Immissionsort excludes: its footprint edge, the
-  building's coplanar edges, or the coplanar plane across party walls (P1 §1.9).
-
 - Whether a deleted run's export bundle keeps addressable artifact refs (P8, Phase D).
 - An uncovered DTM query reads 0 m in RLS-19 on both targets; keep it or refuse like Schall 03
   (P2). Either way both targets move in one commit.
@@ -641,56 +638,33 @@ Cost: a DTM-attached run is ~28 % slower on the propagation path (25 m nominal s
 64 intervals). Only projects that import a DTM pay it; a geographic project pays more, because every
 sample goes through `terrainInComputeCRS`.
 
-### 1.9 Facade Immissionsorte count their own facade, and Schall 03's is shielded by it — open
+### 1.9 Facade Immissionsorte and their own facade — fixed, three follow-ups open
 
-Measured 2026-10-22 (#126) and pinned by `own_facade_reflection_test.go` in `rls19/road` and
-`schall03`: tests that assert today's state, each within a tolerance below the smallest effect
-it pins, and must flip when this is fixed. Both rules exclude reflections at the receiver's own
-facade — RLS-19 the paths whose last reflection lies on it (Section 1, Immissionsort,
-Anmerkung), Schall 03 every path that touches it (16. BImSchV Anl. 2 Nr. 2.2.10). Neither
-module knows which facade a receiver belongs to, so neither excludes anything. On a 10 m facade
-20 m from the source:
+A receiver's facade link now reaches the compute (`geo.PointReceiver.OwnFacade`): RLS-19 leaves out
+the paths whose last reflection is on the own facade, Schall 03 every path touching it, and a
+Schall 03 point is not shielded by the facade it stands on (#151). A lone house reads free field,
+end to end (`TestFacadePilotAloneReadsFreeField`). Three constraints stay live:
 
-- **RLS-19, 0.05 m out: +3.29 dB** over free field as a building, which is what every CLI run
-  builds. +2.75 dB is the own facade's image; the rest is the back wall's image reaching the
-  receiver through the building, because the shielding exclusion is per reflector (conformance
-  declaration, Nr. 3.6). Every hand-placed and SoundPLAN-imported facade point is affected.
-- **Schall 03, 0.05 m out: +3.24 dB** (+2.52 dB from the own facade's image), but only for a
-  building with `schall03_reflecting_wall = true`: the CLI always emits the footprint as a
-  shield and the walls as reflectors only under that opt-in. Without it the level is free
-  field's.
-- **Schall 03, on the facade (0 m), its own prescribed position: −19.08 dB** with the footprint
-  alone. The footprint edge the point stands on is a closed segment, so the direct path
-  "crosses" it and the facade shields its own Immissionsort. This direction is unsafe — the
-  level is under-predicted — and it applies in every CLI run, opt-in or not.
-- **Schall 03, on the facade with walls (opt-in): the result depends on the platform**, −8.47 dB
-  on amd64 and −3.11 dB on arm64. The own image's last leg has zero length, `FresnelCheck`
-  refuses `dOR <= 0`, and whether `dOR` comes out 0 or ~1e-15 m is decided by rounding (arm64's
-  fused multiply-add). The fix must not leave a reflection decided by a zero-length leg.
-- **Schall 03 canyon:** of six paths up to third order, five touch the own facade and three end on
-  it. A last-bounce filter (RLS-19's) would keep two that Nr. 2.2.10 drops, so one shared
-  function needs a mode, not one rule.
-- **Coplanar neighbour across a party wall:** as a plain wall it adds only +0.15 dB (RLS-19) /
-  +0.03 to +0.05 dB (Schall 03, arm64 / amd64) within 0.1 m of the party wall and nothing at
-  1 m. As a building it _lowers_ the level, −0.68 / −0.47 to −0.49 dB, because shielding is
-  tested along the whole unfolded image path, including the part behind the facade plane that is
-  only a mirror.
+- **A receiver without a link computes bit for bit as before**, its known errors included; the
+  unlinked pins in both `own_facade_reflection_test.go` hold that.
+- **The own facade is the linked edge and the same building's edges within
+  `geo.FacadeCoplanarToleranceM` of its plane** — decided 2026-12-11; a neighbour across a party
+  wall is not part of it. Walls are matched by building and geometry, never by the key's indices,
+  which are canonical where the walls are not.
+- **The Schall 03 panels of the own facade stay in the obstacle** and only their crossings are
+  ignored: without them the ring opens, and its ends become lateral diffraction edges.
 
-The fix needs the receiver→facade link (the `facade` key `geo.FacadeReceiverSet` generates,
-which `aconiq run` now carries into the receiver set and the receiver table, P18 B3) and two
-choices:
-
-- **[Decision]** The extent of "the facade" a point excludes: its own footprint edge, the
-  building's coplanar edges, or every coplanar segment across party walls
-  (`facade-receivers.md` §7, question 4). The measurement makes the plane version cheap to skip
-  for a plain wall and decisive only through the shielding artefact.
-- How a Schall 03 point on its facade stops being shielded by it: exempt the linked facade from
-  screening, or place the point a recorded numerical distance outward (`facade-receivers.md` §6).
-  It must be the same on both targets.
-
-Whether the shielding of an own image by the neighbour building (the unfolded leg behind the
-facade plane) is itself a defect is open; it belongs to the same change, because the exclusion
-reshapes those paths.
+- [ ] **In a closed row the neighbours still reach the receiver through buildings.** +0.41 dB over
+      free field at mid-facade, +0.58 dB at the party wall (RLS-19; over-prediction), by the
+      per-reflector shielding exclusion of declared deviation Nr. 3.6. This is the pilot's case.
+      Dropping every path whose last leg crosses the own building would catch part of it; the rest
+      is the per-facade exclusion Priority 8's correctness-debt item asks for.
+- [ ] **A linked Schall 03 receiver exactly on a house corner is still shielded**, −4.5 dB alone and
+      about −19 dB beside a neighbour, because the flank touches the point. Unsafe direction. The
+      generator places no point there; a custom receiver can.
+- [ ] **A courtyard that is a hole in one footprint has no walls in RLS-19 or Schall 03**: both
+      extractors read the outer ring only, so a `--facade-courtyard` point is computed without the
+      facade it stands on. The pilot fixture's yard is enclosed by buildings and does not cover it.
 
 ## Priority 2 — Make the CLI run the normative code
 
@@ -2797,7 +2771,8 @@ Lärm and the 16. BImSchV are amtliche Werke and may be quoted:
 buildings (`geo.FacadeReceiverSet`: `rls19-facade` and `schall03-facade`), and a custom receiver
 may carry the same facade link. The run refuses unconfirmed points in a normative run without
 `--allow-unconfirmed`, and the receiver table names each row's building, facade and storey.
-Propagation does not read the link yet (Priority 1 §1.9). `--facade-building` (and the API's
+RLS-19 and Schall 03 leave out the own facade by that link (Priority 1 §1.9,
+#151). `--facade-building` (and the API's
 and MCP's `facade_buildings`) also takes `"<street> <number>"`, matched exactly, without case and
 extra spaces, against `addr:street` / `addr:housenumber`, which the OSM import keeps and the
 CityGML import reads from `bldg:address` (a part inherits its building's; in the one LGLN tile
@@ -2973,14 +2948,6 @@ and the response's SHA-256, never by a copy (`data-handling.md`).
       review state. Compare against the auto-grid level at the same spot and record the
       difference (the own-facade term of Priority 1 §1.9 should be visible in it). Photos and
       the resulting project stay outside the tree.
-- [ ] **F2 Licence-safe fixture**: a synthetic building in `testdata/` that has the pilot's shape
-      class (closed block-perimeter row house, street facade and courtyard facade, four to five
-      floors) but invented dimensions. Use it for golden tests of the generated IDs and positions, the C1
-      placement rules, the D1 homography, and the §1.9 own-facade exclusion. It must carry
-      nothing from the real photos.
-- [ ] **F3 Document the workflow** in English and German, including what the evidence fields
-      claim and what they do not: a confirmed window says a person checked it against an image,
-      not that the room behind it is _schutzbedürftig_ in the legal sense.
 
 ---
 

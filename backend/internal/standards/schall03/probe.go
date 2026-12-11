@@ -300,23 +300,26 @@ type normativeWalker struct {
 	kernel *normativeKernel
 
 	// What the current receiver reads: its record, and the speed-zone parts
-	// its Begin prepared, as the run prepares them for it.
+	// and the scene its Begin prepared, as the run prepares them for it.
 	receiver ReceiverInput
 	parts    []speedZonePart
+	scene    NormativeScene
 
 	sums periodSums
 }
 
 // Begin does what walkNormativeReceiver does before a receiver's first walk:
 // it validates the receiver and every wall and barrier panel of the scene,
-// and splits the segments into speed-zone parts. The run repeats both for
-// every receiver, so the probe does too.
+// splits the segments into speed-zone parts, and takes the receiver's own
+// facade out of the scene. The run repeats all three for every receiver, so
+// the probe does too.
 func (w *normativeWalker) Begin(receiver int) {
 	w.receiver = w.kernel.receivers[receiver]
 
-	// EstimateNormative has already refused anything either could fail on.
+	// EstimateNormative has already refused anything these could fail on.
 	_ = validateNormativeReceiverScene(w.receiver, w.kernel.scene)
 	w.parts, _ = prepareSpeedZoneParts(w.kernel.scene.Segments)
+	w.scene = w.kernel.scene.forReceiver(w.receiver)
 }
 
 // Unit runs one walk of the receiver last begun and drops what it
@@ -334,7 +337,7 @@ func (w *normativeWalker) addUnit(unit int) {
 	part := w.parts[walk.part]
 
 	// EstimateNormative has already refused an emission this could fail on.
-	_ = addNormativeWalk(part, part.segment.Operations[walk.op], period, w.receiver, w.kernel.scene, nil, &w.sums[period])
+	_ = addNormativeWalk(part, part.segment.Operations[walk.op], period, w.receiver, w.scene, nil, &w.sums[period])
 }
 
 // previewKernel is runestimate.Kernel over the preview data-pack chain. A

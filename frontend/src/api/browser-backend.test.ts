@@ -72,6 +72,7 @@ function facadeAnswer(req: FacadeReceiversRequest): FacadeReceiversResponse {
         id: "facade-house-0-0-0-0",
         point: { x: 2, y: -0.05 },
         height_m: 1,
+        own_facade: facade,
         placement_rule: "rls19-facade",
         facade,
         storey: 0,
@@ -250,6 +251,7 @@ type Levels = { lr_day: number; lr_night: number };
  * has an opinion about the levels, because its whole point is to follow known
  * values through the assembly the parity suites step over.
  */
+const computeRequests: ComputeRequest[] = [];
 const FLAT_LEVELS = (): Levels => ({ lr_day: 50, lr_night: 40 });
 let kernelLevels: (receiverID: string) => Levels = FLAT_LEVELS;
 
@@ -272,13 +274,15 @@ vi.mock("@/wasm/kernel", () => ({
   cancelKernel: () => undefined,
   getKernel: () =>
     Promise.resolve({
-      rls19Road: (req: ComputeRequest) =>
-        Promise.resolve(
+      rls19Road: (req: ComputeRequest) => {
+        computeRequests.push(req);
+        return Promise.resolve(
           req.receivers.map((receiver) => ({
             Receiver: receiver,
             Indicators: kernelLevels(receiver.id),
           })),
-        ),
+        );
+      },
       // A grid run names its receivers by descriptor and gets indicators
       // back; the stub names them the way the kernel does.
       rls19RoadGrid: async (req: GridComputeRequest) => {
@@ -1172,6 +1176,12 @@ describe("browserBackend.startRun facade mode", () => {
       expect(record.facade?.building_ref).toBe("house");
     }
     expect(table.records.map((record) => record.storey)).toEqual([0, 1]);
+
+    // The compute gets the facade the kernel linked a point to, which is what
+    // its own-facade rule reads, and nothing for a point it linked to none.
+    const sentReceivers = computeRequests.at(-1)?.receivers;
+    expect(sentReceivers?.[0]?.own_facade?.building_ref).toBe("house");
+    expect(sentReceivers?.[1]).not.toHaveProperty("own_facade");
 
     const summaryRef = run.artifacts.find(
       (artifact) => artifact.kind === "run.result.summary",

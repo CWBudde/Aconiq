@@ -53,6 +53,7 @@ func Custom(receivers []geo.PointReceiver, model modelgeojson.Model) (Listed, in
 
 		if carries {
 			listed.Facade[receiver.ID] = attrs
+			receiver.OwnFacade = attrs.Facade
 		}
 
 		listed.Receivers = append(listed.Receivers, receiver)

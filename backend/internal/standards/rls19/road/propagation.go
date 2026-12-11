@@ -29,6 +29,13 @@ type PropagationConfig struct {
 	// ReceiverHeightM is the receiver height above ground [m].
 	ReceiverHeightM float64
 
+	// OwnFacade is the facade the receiver stands at, or nil. Like
+	// ReceiverHeightM it is each receiver's own, so a walk over a receiver
+	// list takes it from geo.PointReceiver.OwnFacade and ignores what is set
+	// here. It is excluded from JSON so that a request cannot set it for all
+	// its receivers.
+	OwnFacade *geo.FacadeKey `json:"-"`
+
 	// ReceiverTerrainZ is the absolute terrain elevation at receiver positions.
 	// Default 0 (ground at Z = 0 relative to the source datum).
 	// Receiver absolute Z = ReceiverTerrainZ + ReceiverHeightM.
@@ -97,6 +104,14 @@ func (cfg PropagationConfig) Validate() error {
 	}
 
 	return nil
+}
+
+// forReceiver is cfg with the fields a receiver overrides set from r.
+func (cfg PropagationConfig) forReceiver(r geo.PointReceiver) PropagationConfig {
+	cfg.ReceiverHeightM = r.HeightM
+	cfg.OwnFacade = r.OwnFacade
+
+	return cfg
 }
 
 // referenceLengthM is the RLS-19 reference length l_0 = 1 m used to convert the
@@ -532,8 +547,14 @@ func appendReflectedContribs(
 		scratch.reflectedPaths = reflPaths
 	}
 
+	own := reflectors.ownFacade(cfg.OwnFacade)
+
 	for k := range reflPaths {
 		rp := &reflPaths[k]
+
+		if reflectors.endsOnOwnFacade(rp, receiver, own) {
+			continue
+		}
 
 		// Ground correction uses the mean height along the reflected path
 		// (flat-terrain approximation for reflected legs). Terrain edges are
@@ -572,7 +593,9 @@ func appendReflectedContribs(
 //
 // The exclusion is per reflector, not per facade: another wall of the *same*
 // building does not shield that building's own mirrored path. That direction
-// over-predicts the level and is declared in the conformance document.
+// over-predicts the level and is declared in the conformance document. At a
+// receiver linked to a facade, endsOnOwnFacade has already left out the paths
+// that would reach it through its own building that way.
 func reflectedPathShielding(
 	rp *reflectedPath,
 	sourceHeightM float64,

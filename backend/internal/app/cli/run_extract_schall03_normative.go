@@ -571,7 +571,9 @@ func appendSchall03Barriers(scene *schall03NormativeScene, feature modelgeojson.
 				continue
 			}
 
-			err = appendReflectingWall(scene, feature.ID, obstacleID, line[i], line[i+1], *feature.HeightM, surface)
+			err = appendReflectingWall(scene, feature.ID, schall03.ReflectingWall{
+				A: line[i], B: line[i+1], HeightM: *feature.HeightM, Surface: surface, ObstacleID: obstacleID,
+			})
 			if err != nil {
 				return err
 			}
@@ -619,6 +621,8 @@ func appendSchall03Building(scene *schall03NormativeScene, feature modelgeojson.
 		return domainerrors.New(domainerrors.KindValidation, extractNormativeScope, fmt.Sprintf("building feature %q", feature.ID), err)
 	}
 
+	buildingRef := strings.TrimSpace(feature.ID)
+
 	for polygonIndex, polygon := range polygons {
 		if len(polygon) == 0 {
 			continue
@@ -629,12 +633,15 @@ func appendSchall03Building(scene *schall03NormativeScene, feature modelgeojson.
 		// Only the outer ring shields and reflects towards the track; inner
 		// rings are courtyards and cannot see a source outside the footprint.
 		ring := polygon[0]
+		interiorSide := geo.RingInteriorSide(ring)
+
 		for i := range len(ring) - 1 {
 			barrier := schall03.BarrierSegment{
-				A:          ring[i],
-				B:          ring[i+1],
-				TopHeightM: *feature.HeightM,
-				ObstacleID: obstacleID,
+				A:           ring[i],
+				B:           ring[i+1],
+				TopHeightM:  *feature.HeightM,
+				ObstacleID:  obstacleID,
+				BuildingRef: buildingRef,
 			}
 
 			validateErr := barrier.Validate()
@@ -648,7 +655,10 @@ func appendSchall03Building(scene *schall03NormativeScene, feature modelgeojson.
 				continue
 			}
 
-			err = appendReflectingWall(scene, feature.ID, obstacleID, ring[i], ring[i+1], *feature.HeightM, surface)
+			err = appendReflectingWall(scene, feature.ID, schall03.ReflectingWall{
+				A: ring[i], B: ring[i+1], HeightM: *feature.HeightM, Surface: surface,
+				ObstacleID: obstacleID, BuildingRef: buildingRef, InteriorSide: interiorSide,
+			})
 			if err != nil {
 				return err
 			}
@@ -677,16 +687,7 @@ func schall03ObstaclePartID(feature modelgeojson.Feature, featureIndex, partInde
 	return fmt.Sprintf("%s#%d#%d#%s", feature.Kind, featureIndex, partIndex, strings.TrimSpace(feature.ID))
 }
 
-func appendReflectingWall(
-	scene *schall03NormativeScene,
-	featureID string,
-	obstacleID string,
-	a, b geo.Point2D,
-	heightM float64,
-	surface schall03.WallSurfaceType,
-) error {
-	wall := schall03.ReflectingWall{A: a, B: b, HeightM: heightM, Surface: surface, ObstacleID: obstacleID}
-
+func appendReflectingWall(scene *schall03NormativeScene, featureID string, wall schall03.ReflectingWall) error {
 	err := wall.Validate()
 	if err != nil {
 		return domainerrors.New(domainerrors.KindValidation, extractNormativeScope, fmt.Sprintf("feature %q", featureID), err)

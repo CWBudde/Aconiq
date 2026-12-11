@@ -2,6 +2,7 @@ package wasmkernel_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -83,11 +84,15 @@ func TestFacadeReceiversAnswersWhatTheCLIAnswers(t *testing.T) {
 		receiver := want.Receivers[i]
 		attrs := want.Facade[receiver.ID]
 
-		if got.PointReceiver != receiver {
+		if !reflect.DeepEqual(got.PointReceiver, receiver) {
 			t.Fatalf("receiver %d = %+v, want %+v", i, got.PointReceiver, receiver)
 		}
 
 		key := attrs.Facade
+		if got.OwnFacade == nil || *got.OwnFacade != *key {
+			t.Fatalf("receiver %q: own facade = %+v, want %+v", got.ID, got.OwnFacade, *key)
+		}
+
 		if got.PlacementRule != attrs.PlacementRule || got.Storey != *attrs.Storey ||
 			got.SlabHeightSource != attrs.SlabHeightSource || got.ReviewStatus != attrs.ReviewStatus ||
 			got.Facade.BuildingRef != key.BuildingRef || got.Facade.Part != key.Part || got.Facade.Ring != key.Ring ||

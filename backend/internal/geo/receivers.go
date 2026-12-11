@@ -11,6 +11,13 @@ type PointReceiver struct {
 	ID      string  `json:"id"`
 	Point   Point2D `json:"point"`
 	HeightM float64 `json:"height_m"`
+
+	// OwnFacade names the facade the receiver stands at, in the coordinates
+	// the receiver is in, or is nil for a receiver linked to none. It moves no
+	// point: the road and rail modules read it to leave out what their
+	// standard does not count at an Immissionsort's own facade, and a receiver
+	// without it is computed as though no such rule existed.
+	OwnFacade *FacadeKey `json:"own_facade,omitempty"`
 }
 
 // PointReceiverSet is an explicit list of receiver points.

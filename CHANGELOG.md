@@ -155,6 +155,12 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19 road and Schall 03: an Immissionsort linked to a facade no longer
+  counts that facade. RLS-19 leaves out the paths whose last reflection is on it, Schall 03 every
+  path that touches it, and both the paths that end on the inside of the same building; a Schall 03
+  point standing on its facade is no longer shielded by it. At a lone building RLS-19 read 3.3 dB
+  too high, and Schall 03 19 dB too low. Receivers without a facade link, grids included, are
+  unchanged.
 - **numeric**, **breaking** RLS-19 road: a two-way OpenStreetMap road was computed 1.75 m off its
   axis. The OSM import copied OSM's `lanes=`, which counts the lanes of both directions, into
   `lanes`, and the run read `lanes` as `lane_count`, which is the lanes of one direction group and

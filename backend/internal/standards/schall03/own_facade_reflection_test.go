@@ -1,9 +1,11 @@
 package schall03_test
 
 import (
+	"fmt"
 	"math"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/aconiq/backend/internal/geo"
@@ -14,24 +16,27 @@ import (
 //
 // Anlage 2 Nr. 2.2.10 of the 16. BImSchV puts the Immissionsort at a building
 // "auf der Fassade", 0.2 m above the window head, and excludes ALL reflections
-// at the associated facade — not only the last one, as RLS-19 does. Nothing in
-// this module links a receiver to a facade, so every path that touches the
-// receiver's own facade is counted, at every order up to the third.
+// at the associated facade — not only the last one, as RLS-19 does. A receiver
+// that names its facade (ReceiverInput.OwnFacade) is computed that way, and its
+// own facade does not shield it either; NormativeScene.forReceiver has the
+// rule and the TestOwnFacade_Schall03_Linked_* tests hold it. A receiver
+// without a link — one placed by hand, or imported — says nothing about a
+// facade, so every path that touches the facade it stands at is still counted,
+// at every order up to the third, and the facade still shields it. The other
+// tests are that case.
 //
 // The CLI emits a building's footprint as a shielding obstacle always, and its
 // walls as reflectors only under schall03_reflecting_wall = true
 // (appendSchall03Building). The walls-and-footprint cases below are that
 // opt-in; the footprint-only cases are every other building.
 //
-// These tests measure what that does and PIN it. The tolerances are NOT a
+// The unlinked tests measure what that does and PIN it. The tolerances are NOT a
 // conformance tolerance and must never be read as one: they hold today's
 // defective state so it cannot change unnoticed. Each is smaller than the
 // smallest effect its case pins, so removing any one of them fails the test
-// rather than passing inside the band. When §1.9 is fixed, each test flips to
-// asserting the exclusion (and, for the on-facade point, that its own facade
-// does not shield it).
+// rather than passing inside the band.
 //
-// Measured on 2026-10-22, LpAeq day, one ICE-1-Zug operation:
+// Measured without a link on 2026-10-22, LpAeq day, one ICE-1-Zug operation:
 //
 //	0.05 m in front, facade as walls + footprint      +3.238 dB over free field (opt-in)
 //	0.05 m in front, facade as one wall               +2.518 dB
@@ -49,7 +54,20 @@ import (
 // own-facade image has zero length, FresnelCheck refuses dOR <= 0, and whether
 // dOR comes out 0 or ~1e-15 m decides whether the image is counted: amd64 drops
 // almost all of it, arm64 keeps part. That is a defect of its own (§1.9); the
-// on-facade wall values are pinned per architecture, CI checking both.
+// on-facade wall values are pinned per architecture, CI checking both. A linked
+// receiver has no such leg, because its own walls are never mirrored in: its
+// values are the same on both, but for the coplanar neighbour wall 5 cm in
+// front, whose end the reflection points still fall on.
+//
+// Measured with a link on 2026-12-11, over free field:
+//
+//	lone building, 0 m, ±1e-9 m and 0.05 m, with and without walls   0 dB
+//	own building's wing towards the track: shields −0.94 dB, reflects +0.32 dB
+//	source behind the building   −17.28 dB (−19.99 dB unlinked): the own facade's
+//	                             diffraction edge is lost, which errs loud
+//	coplanar neighbour wall, 0.10 m from the party wall   0 dB at 0 m; at 0.05 m
+//	                             +0.052 dB on arm64, +0.089 dB without fused multiply-add
+//	coplanar neighbour building  +0.121 dB at 0 m, +0.175 dB at 0.05 m
 
 const (
 	ownFacadeY      = 20.0
@@ -63,6 +81,9 @@ const (
 	// results (see above) and is still below the +0.029 dB the neighbour
 	// wall adds on arm64, so a neighbour that stops reflecting fails.
 	coplanarToleranceDB = 0.015
+	// linkedNeighbourWallToleranceDB does the same for the neighbour wall
+	// at a linked receiver, +0.052 dB or +0.089 dB.
+	linkedNeighbourWallToleranceDB = 0.025
 )
 
 func facadeTrack(t *testing.T, halfLengthM float64) schall03.TrackSegment {
@@ -144,8 +165,8 @@ func assertPinned(t *testing.T, what string, got, measured, toleranceDB float64)
 
 	// Written so a NaN or an infinity fails: NaN compares false both ways.
 	if math.IsInf(got, 0) || !(math.Abs(got-measured) <= toleranceDB) {
-		t.Errorf("%s = %+.4f dB, pinned at %+.3f ± %.3f dB: the own-facade behaviour changed; "+
-			"if §1.9 was fixed, flip this test", what, got, measured, toleranceDB)
+		t.Errorf("%s = %+.4f dB, pinned at %+.3f ± %.3f dB: the behaviour of a receiver "+
+			"without a facade link changed", what, got, measured, toleranceDB)
 	}
 }
 
@@ -305,4 +326,310 @@ func TestOwnFacade_Schall03_CoplanarNeighbour(t *testing.T) {
 		append(append([]schall03.BarrierSegment{}, houseFootprint...), nbFootprint...),
 	)
 	assertPinned(t, "neighbour building on top of the own building, 0.10 m from the party wall", block-ownBuilding, -0.481, coplanarToleranceDB)
+}
+
+// freeFieldToleranceDB is how far a linked receiver in front of a lone
+// building may lie from free field: rounding, and nothing else.
+const freeFieldToleranceDB = 1e-9
+
+// linkedBuilding is one building ring as the CLI extracts it for a receiver
+// that may name it: walls and footprint panels carrying the building's id,
+// the walls the side its interior lies on.
+func linkedBuilding(ref string, ring ...geo.Point2D) ([]schall03.ReflectingWall, []schall03.BarrierSegment) {
+	walls := make([]schall03.ReflectingWall, 0, len(ring))
+	footprint := make([]schall03.BarrierSegment, 0, len(ring))
+
+	for i, a := range ring {
+		b := ring[(i+1)%len(ring)]
+
+		walls = append(walls, schall03.ReflectingWall{
+			A: a, B: b, HeightM: facadeTopM, Surface: schall03.WallSurfaceBuilding,
+			ObstacleID: "part#" + ref, BuildingRef: ref, InteriorSide: geo.RingInteriorSide(ring),
+		})
+		footprint = append(footprint, schall03.BarrierSegment{
+			A: a, B: b, TopHeightM: facadeTopM, ObstacleID: "part#" + ref, BuildingRef: ref,
+		})
+	}
+
+	return walls, footprint
+}
+
+// linkedHouse is facadeHouse with its identity.
+func linkedHouse(ref string, x0, x1 float64) ([]schall03.ReflectingWall, []schall03.BarrierSegment) {
+	return linkedBuilding(
+		ref,
+		geo.Point2D{X: x0, Y: ownFacadeY}, geo.Point2D{X: x1, Y: ownFacadeY},
+		geo.Point2D{X: x1, Y: ownFacadeY + 10}, geo.Point2D{X: x0, Y: ownFacadeY + 10},
+	)
+}
+
+// streetFacade is the link to the street facade of linkedHouse(ref, x0, x1).
+func streetFacade(ref string, x0, x1 float64) *geo.FacadeKey {
+	return &geo.FacadeKey{
+		BuildingRef: ref,
+		From:        geo.Point2D{X: x0, Y: ownFacadeY},
+		To:          geo.Point2D{X: x1, Y: ownFacadeY},
+	}
+}
+
+func linkedLevel(
+	t *testing.T, receiver geo.Point2D, own *geo.FacadeKey, track schall03.TrackSegment,
+	walls []schall03.ReflectingWall, footprint []schall03.BarrierSegment,
+) float64 {
+	t.Helper()
+
+	result, err := schall03.ComputeNormativeReceiverLevelsForScene(
+		schall03.ReceiverInput{ID: "r1", Point: receiver, HeightM: facadeReceiverZ, OwnFacade: own},
+		schall03.NormativeScene{Segments: []schall03.TrackSegment{track}, Walls: walls, Barriers: footprint},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return result.LpAeqDay
+}
+
+// assertMeasured pins a linked case. Unlike assertPinned it pins the rule as
+// it is meant to be, not a defect.
+func assertMeasured(t *testing.T, what string, got, want, toleranceDB float64) {
+	t.Helper()
+
+	t.Logf("%s: %+.12f dB", what, got)
+
+	if math.IsInf(got, 0) || !(math.Abs(got-want) <= toleranceDB) {
+		t.Errorf("%s = %+.6f dB, want %+.6f ± %g dB", what, got, want, toleranceDB)
+	}
+}
+
+// At a lone building the linked receiver is in free field, on the facade, a
+// rounding error either side of it and 5 cm in front: the own facade neither
+// reflects nor shields, and the back wall's image through the building is gone.
+func TestOwnFacade_Schall03_Linked_LoneBuildingIsFreeField(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 100)
+	own := streetFacade("house", -5, 5)
+	walls, footprint := linkedHouse("house", -5, 5)
+
+	// The same house with its street facade split at an extra vertex, 1 cm
+	// off the line as imported footprints are, under the first half's link.
+	splitWalls, splitFootprint := linkedBuilding(
+		"house",
+		geo.Point2D{X: -5, Y: ownFacadeY}, geo.Point2D{X: 2, Y: ownFacadeY}, geo.Point2D{X: 5, Y: ownFacadeY - 0.01},
+		geo.Point2D{X: 5, Y: ownFacadeY + 10}, geo.Point2D{X: -5, Y: ownFacadeY + 10},
+	)
+	splitOwn := streetFacade("house", -5, 2)
+
+	// And wound the other way round.
+	reversedWalls, reversedFootprint := linkedBuilding(
+		"house",
+		geo.Point2D{X: -5, Y: ownFacadeY + 10}, geo.Point2D{X: 5, Y: ownFacadeY + 10},
+		geo.Point2D{X: 5, Y: ownFacadeY}, geo.Point2D{X: -5, Y: ownFacadeY},
+	)
+
+	for _, y := range []float64{ownFacadeY, ownFacadeY - 1e-9, ownFacadeY + 1e-9, ownFacadeY - 0.05} {
+		receiver := geo.Point2D{X: 0, Y: y}
+		free := facadeLevel(t, receiver, track, nil, nil)
+		what := fmt.Sprintf("%.2g m in front: ", ownFacadeY-y)
+
+		assertMeasured(t, what+"footprint, over free field",
+			linkedLevel(t, receiver, own, track, nil, footprint)-free, 0, freeFieldToleranceDB)
+		assertMeasured(t, what+"walls and footprint, over free field",
+			linkedLevel(t, receiver, own, track, walls, footprint)-free, 0, freeFieldToleranceDB)
+		assertMeasured(t, what+"one wall, over free field",
+			linkedLevel(t, receiver, own, track, walls[:1], nil)-free, 0, freeFieldToleranceDB)
+		assertMeasured(t, what+"split facade, over free field",
+			linkedLevel(t, receiver, splitOwn, track, splitWalls, splitFootprint)-free, 0, freeFieldToleranceDB)
+		assertMeasured(t, what+"reversed ring, over free field",
+			linkedLevel(t, receiver, own, track, reversedWalls, reversedFootprint)-free, 0, freeFieldToleranceDB)
+	}
+}
+
+// Nr. 2.2.10 drops every canyon path that touches the own facade, the two
+// that end on the opposite wall included.
+func TestOwnFacade_Schall03_Linked_Canyon(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 100)
+	own := facadeWall(-20, 20, ownFacadeY, 20)
+	own.BuildingRef = "house"
+	opposite := facadeWall(-100, 100, -20, 20)
+
+	for _, y := range []float64{ownFacadeY, ownFacadeY - 0.05} {
+		receiver := geo.Point2D{X: 0, Y: y}
+		oppositeAlone := facadeLevel(t, receiver, track, []schall03.ReflectingWall{opposite}, nil)
+
+		assertMeasured(t, fmt.Sprintf("%.2g m in front, own facade over the opposite wall alone", ownFacadeY-y),
+			linkedLevel(t, receiver, streetFacade("house", -20, 20), track, []schall03.ReflectingWall{own, opposite}, nil)-oppositeAlone,
+			0, freeFieldToleranceDB)
+	}
+}
+
+// Only the facade is exempt, not the building: a wing of the own building
+// standing out towards the track reflects to the receiver and shields it.
+func TestOwnFacade_Schall03_Linked_WingStillReflectsAndShields(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 100)
+	own := streetFacade("house", -5, 5)
+	// Street facade y = 20 from x = −5 to 5, then a wing out to y = 10. The
+	// wing's flank at x = 5 faces the receiver: the receiver is on its outer side.
+	walls, footprint := linkedBuilding(
+		"house",
+		geo.Point2D{X: -5, Y: 20}, geo.Point2D{X: 5, Y: 20}, geo.Point2D{X: 5, Y: 10},
+		geo.Point2D{X: 15, Y: 10}, geo.Point2D{X: 15, Y: 30}, geo.Point2D{X: -5, Y: 30},
+	)
+
+	for _, c := range []struct{ y, shielded, reflected float64 }{
+		{ownFacadeY, -0.944, 0.321},
+		{ownFacadeY - 0.05, -0.941, 0.319},
+	} {
+		receiver := geo.Point2D{X: 0, Y: c.y}
+		what := fmt.Sprintf("%.2g m in front: ", ownFacadeY-c.y)
+		free := facadeLevel(t, receiver, track, nil, nil)
+		shielded := linkedLevel(t, receiver, own, track, nil, footprint)
+		withWalls := linkedLevel(t, receiver, own, track, walls, footprint)
+
+		assertMeasured(t, what+"wing as shield, over free field", shielded-free, c.shielded, pinnedToleranceDB)
+		assertMeasured(t, what+"wing's reflections on top", withWalls-shielded, c.reflected, pinnedToleranceDB)
+	}
+}
+
+// A source behind the building is still shielded by the rest of it. The
+// second diffraction edge, at the own facade, is lost; that errs loud.
+func TestOwnFacade_Schall03_Linked_SourceBehindStaysShielded(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 100)
+	track.TrackCenterline = []geo.Point2D{{X: -15, Y: 60}, {X: 15, Y: 60}}
+	walls, footprint := linkedHouse("house", -30, 30)
+
+	for _, c := range []struct{ y, linked, unlinked float64 }{
+		{ownFacadeY, -17.282, -19.986},
+		{ownFacadeY - 0.05, -17.278, -19.985},
+	} {
+		receiver := geo.Point2D{X: 0, Y: c.y}
+		what := fmt.Sprintf("%.2g m in front, source behind: ", ownFacadeY-c.y)
+		free := facadeLevel(t, receiver, track, nil, nil)
+
+		assertMeasured(t, what+"footprint, linked, over free field",
+			linkedLevel(t, receiver, streetFacade("house", -30, 30), track, nil, footprint)-free, c.linked, pinnedToleranceDB)
+		assertMeasured(t, what+"walls and footprint, linked, over free field",
+			linkedLevel(t, receiver, streetFacade("house", -30, 30), track, walls, footprint)-free, c.linked, pinnedToleranceDB)
+		assertMeasured(t, what+"footprint, unlinked, over free field",
+			facadeLevel(t, receiver, track, nil, footprint)-free, c.unlinked, pinnedToleranceDB)
+	}
+}
+
+// A neighbour's coplanar facade is not the receiver's own: it reflects and
+// shields on.
+func TestOwnFacade_Schall03_Linked_CoplanarNeighbour(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 300)
+	own := streetFacade("house", -5, 5)
+	houseWalls, houseFootprint := linkedHouse("house", -5, 5)
+	nbWalls, nbFootprint := linkedHouse("neighbour", 5, 15)
+
+	for _, c := range []struct{ y, wall, building float64 }{
+		{ownFacadeY, 0, 0.121},
+		{ownFacadeY - 0.05, 0.070, 0.176},
+	} {
+		receiver := geo.Point2D{X: 4.9, Y: c.y}
+		what := fmt.Sprintf("%.2g m in front, 0.10 m from the party wall: ", ownFacadeY-c.y)
+		free := facadeLevel(t, receiver, track, nil, nil)
+
+		assertMeasured(t, what+"neighbour wall, over free field",
+			linkedLevel(t, receiver, own, track, []schall03.ReflectingWall{houseWalls[0], nbWalls[0]}, nil)-free,
+			c.wall, linkedNeighbourWallToleranceDB)
+		assertMeasured(t, what+"neighbour building, over free field",
+			linkedLevel(t, receiver, own, track,
+				append(slices.Clone(houseWalls), nbWalls...), append(slices.Clone(houseFootprint), nbFootprint...))-free,
+			c.building, coplanarToleranceDB)
+	}
+}
+
+// A link that names no building of the scene, or names none at all, computes
+// what no link computes, to the bit.
+func TestOwnFacade_Schall03_Linked_UnknownBuildingChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 100)
+	walls, footprint := linkedHouse("house", -5, 5)
+	// Nothing says which building these belong to; an empty link must not match them.
+	bareWalls, bareFootprint := facadeHouse("house", -5, 5)
+
+	for _, y := range []float64{ownFacadeY, ownFacadeY - 0.05} {
+		receiver := geo.Point2D{X: 0, Y: y}
+
+		for _, ref := range []string{"elsewhere", ""} {
+			own := streetFacade(ref, -5, 5)
+
+			if got, want := linkedLevel(t, receiver, own, track, walls, footprint),
+				facadeLevel(t, receiver, track, walls, footprint); got != want {
+				t.Errorf("link to %q: %v dB, unlinked %v dB", ref, got, want)
+			}
+
+			if got, want := linkedLevel(t, receiver, own, track, bareWalls, bareFootprint),
+				facadeLevel(t, receiver, track, bareWalls, bareFootprint); got != want {
+				t.Errorf("link to %q, unnamed building: %v dB, unlinked %v dB", ref, got, want)
+			}
+		}
+	}
+}
+
+// Two receivers at one point, one linked: the link is the receiver's and not
+// the scene's, whatever the order, and the caller's scene is left as it was.
+func TestOwnFacade_Schall03_Linked_DoesNotLeakBetweenReceivers(t *testing.T) {
+	t.Parallel()
+
+	point := geo.Point2D{X: 0, Y: ownFacadeY}
+	walls, footprint := linkedHouse("house", -5, 5)
+	scene := schall03.NormativeScene{
+		Segments: []schall03.TrackSegment{facadeTrack(t, 100)}, Walls: walls, Barriers: footprint,
+	}
+	plain := schall03.ReceiverInput{ID: "plain", Point: point, HeightM: facadeReceiverZ}
+	linked := plain
+	linked.ID, linked.OwnFacade = "linked", streetFacade("house", -5, 5)
+
+	wallsBefore, footprintBefore := slices.Clone(walls), slices.Clone(footprint)
+
+	alone := func(r schall03.ReceiverInput) float64 {
+		levels, err := schall03.ComputeNormativeReceiverLevelsForScene(r, scene)
+		if err != nil {
+			t.Error(err)
+		}
+
+		return levels.LrDay
+	}
+
+	var group sync.WaitGroup
+
+	for range 4 {
+		for _, r := range []schall03.ReceiverInput{plain, linked} {
+			group.Go(func() { alone(r) })
+		}
+	}
+
+	group.Wait()
+
+	wantPlain, wantLinked := alone(plain), alone(linked)
+	if !(wantLinked > wantPlain+1) {
+		t.Fatalf("linked %v dB, unlinked %v dB: the link does nothing and the test proves nothing", wantLinked, wantPlain)
+	}
+
+	outputs, err := schall03.ComputeNormativeReceiverOutputsForScene([]schall03.ReceiverInput{plain, linked, plain}, scene)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, want := range []float64{wantPlain, wantLinked, wantPlain} {
+		if got := outputs[i].Indicators.LrDay; got != want {
+			t.Errorf("receiver %d: %v dB in the run, %v dB alone", i, got, want)
+		}
+	}
+
+	if !slices.Equal(walls, wallsBefore) || !slices.Equal(footprint, footprintBefore) {
+		t.Error("computing a linked receiver changed the caller's scene")
+	}
 }

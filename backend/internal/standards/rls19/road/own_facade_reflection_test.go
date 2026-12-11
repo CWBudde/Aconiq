@@ -7,22 +7,26 @@ import (
 	"github.com/aconiq/backend/internal/geo"
 )
 
-// Own-facade reflections at a facade receiver (PLAN.md Priority 1 §1.9).
+// Own-facade reflections at a facade receiver that is NOT linked to its
+// facade (PLAN.md Priority 1 §1.9).
 //
 // RLS-19 puts the Immissionsort at a building 0.05 m in front of the outer
 // facade, at the height of the storey's slab, and does not count a path whose
 // last reflection lies on the facade the Immissionsort belongs to (Section 1,
-// entry Schallimmission / Immissionsort, Anmerkung). Nothing in this module
-// links a receiver to a facade, so the source's image in the receiver's own
-// facade is counted like any other reflection.
+// entry Schallimmission / Immissionsort, Anmerkung). A receiver that carries
+// the link (geo.PointReceiver.OwnFacade) leaves those paths out, and the ones
+// that reach it through its own building: own_facade_link_test.go. A receiver
+// that stands at a facade without saying so still counts them all, because
+// nothing here guesses a facade from where a point lies. What remains open for
+// both is the rest of the per-building shielding exclusion (conformance
+// declaration, Nr. 3.6): paths that run through any other building.
 //
-// These tests measure what that adds and PIN it. The tolerances are NOT a
-// conformance tolerance and must never be read as one: they hold today's
-// defective state so it cannot change unnoticed. Each is smaller than the
+// These tests measure what the missing link adds and PIN it. The tolerances
+// are NOT a conformance tolerance and must never be read as one: they hold the
+// unlinked state so it cannot change unnoticed. Each is smaller than the
 // smallest effect its case pins, so removing any one of them fails the test
 // rather than passing inside the band. Every value below is the same on amd64
-// and arm64. When §1.9 is fixed, each test flips to asserting that the
-// own-facade paths are gone.
+// and arm64.
 //
 // Measured on 2026-10-22, LrDay, sampleSource traffic:
 //
@@ -97,8 +101,8 @@ func assertPinned(t *testing.T, what string, got, measured float64) {
 
 	// Written so a NaN or an infinity fails: NaN compares false both ways.
 	if math.IsInf(got, 0) || !(math.Abs(got-measured) <= pinnedToleranceDB) {
-		t.Errorf("%s = %+.4f dB, pinned at %+.3f ± %.3f dB: the own-facade behaviour changed; "+
-			"if §1.9 was fixed, flip this test", what, got, measured, pinnedToleranceDB)
+		t.Errorf("%s = %+.4f dB, pinned at %+.3f ± %.3f dB: the own-facade behaviour changed",
+			what, got, measured, pinnedToleranceDB)
 	}
 }
 

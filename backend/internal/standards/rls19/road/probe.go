@@ -257,8 +257,7 @@ func (w *estimateWalker) selectReceiver(receiver int) {
 	sources := w.kernel.scene.sources
 
 	w.receiver = receiver
-	w.cfg = w.kernel.cfg
-	w.cfg.ReceiverHeightM = r.HeightM
+	w.cfg = w.kernel.cfg.forReceiver(r)
 	w.receiverZ = w.cfg.ReceiverTerrainZ + w.cfg.ReceiverHeightM
 	w.levels = w.levels[:0]
 	w.offsets = w.offsets[:0]

@@ -480,6 +480,10 @@ func extractRLS19Buildings(model modelgeojson.Model) ([]rls19road.Building, erro
 				ReflectionLossDB: reflectionLossDB,
 			}
 
+			if len(polygons) > 1 {
+				building.BuildingRef = baseID
+			}
+
 			err := building.Validate()
 			if err != nil {
 				return nil, domainerrors.New(domainerrors.KindValidation, "cli.extractRLS19Buildings", fmt.Sprintf("feature %q", feature.ID), err)
