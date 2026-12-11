@@ -61,6 +61,8 @@ import type {
   FootprintMaskRequest,
   PlaceWindowRequest,
   PlaceWindowResponse,
+  SplitRoadRequest,
+  SplitRoadResponse,
   PhotoTransform,
   Rectification,
   PointReceiver,
@@ -1014,6 +1016,8 @@ export function buildRoadSources(
       feature,
       "reflection_surcharge_db",
     );
+    const laneCount = resolveLaneCount(feature);
+    const trafficShare = resolveInheritedTrafficShare(feature);
     centerlines.forEach((centerline, index) => {
       if (centerline.length < 2) return;
       sources.push({
@@ -1069,62 +1073,129 @@ export function buildRoadSources(
         ...(reflectionSurchargeDb !== undefined && {
           reflection_surcharge_db: reflectionSurchargeDb,
         }),
+        ...(laneCount !== undefined && { lane_count: laneCount }),
         traffic_day: {
-          pkw_per_hour: resolveFeatureNumber(
+          pkw_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_day_pkw"],
+            "traffic_day_pkw",
             900,
+            trafficShare,
           ),
-          lkw1_per_hour: resolveFeatureNumber(
+          lkw1_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_day_lkw1"],
+            "traffic_day_lkw1",
             40,
+            trafficShare,
           ),
-          lkw2_per_hour: resolveFeatureNumber(
+          lkw2_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_day_lkw2"],
+            "traffic_day_lkw2",
             60,
+            trafficShare,
           ),
-          krad_per_hour: resolveFeatureNumber(
+          krad_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_day_krad"],
+            "traffic_day_krad",
             10,
+            trafficShare,
           ),
         },
         traffic_night: {
-          pkw_per_hour: resolveFeatureNumber(
+          pkw_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_night_pkw"],
+            "traffic_night_pkw",
             200,
+            trafficShare,
           ),
-          lkw1_per_hour: resolveFeatureNumber(
+          lkw1_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_night_lkw1"],
+            "traffic_night_lkw1",
             10,
+            trafficShare,
           ),
-          lkw2_per_hour: resolveFeatureNumber(
+          lkw2_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_night_lkw2"],
+            "traffic_night_lkw2",
             20,
+            trafficShare,
           ),
-          krad_per_hour: resolveFeatureNumber(
+          krad_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_night_krad"],
+            "traffic_night_krad",
             2,
+            trafficShare,
           ),
         },
       });
     });
   }
   return sources;
+}
+
+/**
+ * The feature's `lane_count` as `resolveRLS19LaneCount` reads it: that key
+ * alone (`lanes` is not an alias — OSM's counts both directions), unset when
+ * absent or blank, and refused in the CLI's words unless it is an integer
+ * >= 1, before the kernel offsets a source line by it.
+ */
+function resolveLaneCount(feature: ModelFeature): number | undefined {
+  const raw = feature.properties?.["lane_count"];
+  if (raw == null || (typeof raw === "string" && raw.trim() === "")) {
+    return undefined;
+  }
+  const value =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string"
+        ? Number(raw.trim())
+        : Number.NaN;
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(
+      `feature "${feature.id}": lane_count must be an integer >= 1`,
+    );
+  }
+  return value;
+}
+
+/**
+ * The share of the run-wide traffic defaults a source takes, as the CLI's
+ * `inheritedTrafficShare` reads it: all of them, unless the feature is half
+ * of a split road, and refused in the CLI's words outside (0, 1].
+ */
+function resolveInheritedTrafficShare(feature: ModelFeature): number {
+  const raw = feature.properties?.["inherited_traffic_share"];
+  if (raw == null || (typeof raw === "string" && raw.trim() === "")) return 1;
+  const value =
+    typeof raw === "number" || typeof raw === "string"
+      ? Number(raw)
+      : Number.NaN;
+  if (!(value > 0 && value <= 1)) {
+    throw new Error(
+      `feature "${feature.id}": inherited_traffic_share must be in (0, 1]`,
+    );
+  }
+  return value;
+}
+
+/** A traffic count: the feature's own, or its share of the run's default. */
+function resolveTraffic(
+  feature: ModelFeature,
+  params: Record<string, string>,
+  key: string,
+  fallback: number,
+  share: number,
+): number {
+  return (
+    getFeatureNumber(feature, key) ?? parseNumber(params, key, fallback) * share
+  );
 }
 
 function resolveFeatureNumber(
@@ -2298,6 +2369,11 @@ export const browserBackend = {
     return kernel.placeWindow(req);
   },
 
+  async splitRoad(req: SplitRoadRequest): Promise<SplitRoadResponse> {
+    const kernel = await getKernel();
+    return kernel.splitRoad(req);
+  },
+
   async rectifyFacade(req: PhotoTransform): Promise<Rectification> {
     const kernel = await getKernel();
     return kernel.rectifyFacade(req);
@@ -2828,13 +2904,16 @@ export function overpassWayToFeature(
     }
     properties["source_acoustics_review_required"] =
       speed == null || surfaceType == null;
+    applyOSMHighwayLanes(tags, properties);
+    const line = geometry.map((point) => [point.lon, point.lat]);
+    if (tags["oneway"] === "-1") line.reverse();
     return {
       type: "Feature",
       id: featureId,
       properties,
       geometry: {
         type: "LineString",
-        coordinates: geometry.map((point) => [point.lon, point.lat]),
+        coordinates: line,
       },
     };
   }
@@ -2941,6 +3020,49 @@ type OSMHeightSource = "levels" | "assumed";
 interface OSMHeight {
   meters: number;
   source?: OSMHeightSource;
+}
+
+/**
+ * Keeps a highway's lane tags as tagged and derives `lane_count` where the
+ * tags say what it is — `osmimport.applyHighwayLanes`, key for key.
+ *
+ * OSM's `lanes=` counts the lanes of both directions together; `lane_count` is
+ * per direction group, and RLS-19 offsets the source line by it. Reading one
+ * as the other moved a two-way `lanes=2` road 1.75 m off its axis. So only a
+ * one-way way gets `lanes` as its `lane_count`; a two-way or untagged way gets
+ * none. A `oneway=-1` way is reversed by the caller so the source runs with
+ * its traffic.
+ */
+function applyOSMHighwayLanes(
+  tags: Record<string, string>,
+  properties: Record<string, unknown>,
+): void {
+  const lanes = parseOSMTagNumber(tags["lanes"]);
+  if (lanes != null) properties["osm_lanes"] = lanes;
+  const forward = parseOSMTagNumber(tags["lanes:forward"]);
+  if (forward != null) properties["osm_lanes_forward"] = forward;
+  const backward = parseOSMTagNumber(tags["lanes:backward"]);
+  if (backward != null) properties["osm_lanes_backward"] = backward;
+  const oneway = tags["oneway"];
+  if (oneway) properties["osm_oneway"] = oneway;
+
+  const isOneway =
+    oneway === "yes" || oneway === "true" || oneway === "1" || oneway === "-1";
+  if (isOneway && lanes != null && lanes >= 1 && Number.isInteger(lanes)) {
+    properties["lane_count"] = lanes;
+  }
+}
+
+/**
+ * A tag read as a plain decimal number, or null — the subset of Go's
+ * `strconv.ParseFloat` that `osmimport.parseLaneTag` accepts. Stricter than
+ * `Number.parseFloat`, which would read `2;3` as 2.
+ */
+function parseOSMTagNumber(value: string | undefined): number | null {
+  const trimmed = (value ?? "").trim();
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function osmBuildingHeight(tags: Record<string, string>): OSMHeight {

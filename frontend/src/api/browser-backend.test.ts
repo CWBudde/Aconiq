@@ -416,6 +416,93 @@ describe("buildRoadSources", () => {
     expect(sources[1]?.speeds.pkw_kph).toBe(100);
     expect(sources[1]?.traffic_day.pkw_per_hour).toBe(300);
   });
+
+  /*
+   * `lane_count` is read as `resolveRLS19LaneCount` reads it: the feature's
+   * own `lane_count` and nothing else, an integer >= 1, refused in the CLI's
+   * words otherwise. The kernel offsets the source line by it, so a value the
+   * CLI would refuse must not reach a browser run either.
+   */
+  describe("lane_count", () => {
+    const road = (properties: Record<string, unknown>): ModelFeature => ({
+      id: "road-l",
+      kind: "source",
+      sourceType: "line",
+      properties,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
+    });
+
+    it("sends the feature's lane_count to the kernel", () => {
+      const [source] = buildRoadSources([road({ lane_count: 2 })], {});
+      expect(source?.lane_count).toBe(2);
+    });
+
+    it("accepts a lane_count written as text, as the CLI does", () => {
+      const [source] = buildRoadSources([road({ lane_count: "3" })], {});
+      expect(source?.lane_count).toBe(3);
+    });
+
+    it("omits lane_count when the feature carries none", () => {
+      const [source] = buildRoadSources([road({})], {});
+      expect(source).toBeDefined();
+      expect(source && "lane_count" in source).toBe(false);
+    });
+
+    it("does not read lanes as a lane count", () => {
+      const [source] = buildRoadSources([road({ lanes: 2, osm_lanes: 2 })], {});
+      expect(source && "lane_count" in source).toBe(false);
+    });
+
+    it.each([1.5, 0, -1, "two"])("refuses lane_count %s", (value) => {
+      expect(() => buildRoadSources([road({ lane_count: value })], {})).toThrow(
+        'feature "road-l": lane_count must be an integer >= 1',
+      );
+    });
+  });
+
+  // Half of a split road takes its share of the run's defaults, as the CLI's
+  // `inheritedTrafficShare` applies it, so the two halves are the road once.
+  describe("inherited_traffic_share", () => {
+    const half = (properties: Record<string, unknown>): ModelFeature => ({
+      id: "half",
+      kind: "source",
+      sourceType: "line",
+      properties,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
+    });
+
+    it("scales the run's defaults and not the feature's own counts", () => {
+      const [source] = buildRoadSources(
+        [half({ inherited_traffic_share: 0.25, traffic_day_lkw1: 8 })],
+        { traffic_day_pkw: "1200" },
+      );
+      expect(source?.traffic_day).toEqual({
+        pkw_per_hour: 300,
+        lkw1_per_hour: 8,
+        lkw2_per_hour: 15,
+        krad_per_hour: 2.5,
+      });
+      expect(source?.traffic_night.pkw_per_hour).toBe(50);
+    });
+
+    it.each([0, 1.5, "half"])("refuses a share of %s", (value) => {
+      expect(() =>
+        buildRoadSources([half({ inherited_traffic_share: value })], {}),
+      ).toThrow('feature "half": inherited_traffic_share must be in (0, 1]');
+    });
+  });
 });
 
 describe("overpassWayToFeature", () => {
@@ -534,6 +621,135 @@ describe("overpassWayToFeature", () => {
 
     expect(feature?.properties["height_m"]).toBe(7.5);
     expect(feature?.properties["height_source"]).toBeUndefined();
+  });
+
+  /*
+   * OSM's `lanes=` counts both directions of a two-way road; `lane_count` is
+   * per direction group, and RLS-19 offsets the source line by it. So only a
+   * one-way way gets `lanes` as its `lane_count`, a `oneway=-1` way is reversed
+   * to run with its traffic, and the raw tags are kept under `osm_*`. The
+   * cases and the expected keys are `TestFetch_HighwayLaneCount`'s, so the two
+   * imports write the same lane keys for the same tags.
+   */
+  describe("lane tags", () => {
+    const forward = [
+      [8.2, 51.5],
+      [8.201, 51.501],
+      [8.203, 51.502],
+    ];
+    const reversed = [...forward].reverse();
+    const laneKeys = [
+      "lane_count",
+      "lanes",
+      "osm_lanes",
+      "osm_lanes_forward",
+      "osm_lanes_backward",
+      "osm_oneway",
+    ];
+
+    const cases: {
+      name: string;
+      tags: Record<string, string>;
+      want: Record<string, unknown>;
+      coords: number[][];
+    }[] = [
+      {
+        name: "two-way lanes=2",
+        tags: { lanes: "2" },
+        want: { osm_lanes: 2 },
+        coords: forward,
+      },
+      {
+        name: "explicit oneway=no",
+        tags: {
+          lanes: "4",
+          oneway: "no",
+          "lanes:forward": "2",
+          "lanes:backward": "2",
+        },
+        want: {
+          osm_lanes: 4,
+          osm_oneway: "no",
+          osm_lanes_forward: 2,
+          osm_lanes_backward: 2,
+        },
+        coords: forward,
+      },
+      {
+        name: "oneway=yes",
+        tags: { lanes: "2", oneway: "yes" },
+        want: { lane_count: 2, osm_lanes: 2, osm_oneway: "yes" },
+        coords: forward,
+      },
+      {
+        name: "oneway=true",
+        tags: { lanes: "3", oneway: "true" },
+        want: { lane_count: 3, osm_lanes: 3, osm_oneway: "true" },
+        coords: forward,
+      },
+      {
+        name: "oneway=1",
+        tags: { lanes: "1", oneway: "1" },
+        want: { lane_count: 1, osm_lanes: 1, osm_oneway: "1" },
+        coords: forward,
+      },
+      {
+        name: "oneway=-1 is reversed",
+        tags: { lanes: "2", oneway: "-1" },
+        want: { lane_count: 2, osm_lanes: 2, osm_oneway: "-1" },
+        coords: reversed,
+      },
+      {
+        name: "oneway=-1 without lanes is still reversed",
+        tags: { oneway: "-1" },
+        want: { osm_oneway: "-1" },
+        coords: reversed,
+      },
+      {
+        name: "oneway with fractional lanes",
+        tags: { lanes: "1.5", oneway: "yes" },
+        want: { osm_lanes: 1.5, osm_oneway: "yes" },
+        coords: forward,
+      },
+      {
+        name: "oneway with zero lanes",
+        tags: { lanes: "0", oneway: "yes" },
+        want: { osm_lanes: 0, osm_oneway: "yes" },
+        coords: forward,
+      },
+      {
+        name: "oneway with NaN lanes",
+        tags: { lanes: "NaN", oneway: "yes" },
+        want: { osm_oneway: "yes" },
+        coords: forward,
+      },
+      {
+        name: "oneway with unparseable lanes",
+        tags: { lanes: "2;3", oneway: "yes" },
+        want: { osm_oneway: "yes" },
+        coords: forward,
+      },
+    ];
+
+    it.each(cases)("$name", ({ tags, want, coords }) => {
+      const feature = overpassWayToFeature({
+        type: "way",
+        id: 110,
+        tags: { highway: "primary", ...tags },
+        geometry: forward.map(([lon = NaN, lat = NaN]) => ({ lon, lat })),
+      });
+
+      const got = Object.fromEntries(
+        laneKeys
+          .filter((key) => key in (feature?.properties ?? {}))
+          .map((key) => [key, feature?.properties[key]]),
+      );
+      expect(got).toEqual(want);
+      expect(feature?.geometry).toEqual({
+        type: "LineString",
+        coordinates: coords,
+      });
+    });
   });
 });
 

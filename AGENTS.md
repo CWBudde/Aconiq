@@ -115,9 +115,9 @@ PLAN.md           Roadmap and the single status source
 
 `window.aconiq` exposes `rls19Road`, `rls19RoadShard`, `rls19RoadGrid`, `estimate`, `transform`,
 `maskFootprints`, `facadeReceivers`, `customReceivers`, `reviewSources`, `facadeElevation`,
-`placeWindow`, `rectifyFacade`, `standards`, `contours`, `loadTerrain`, `clearTerrain`,
-`defaultConfig`, `health` and `projectStatus`. Thirteen of those carry contracts worth knowing
-before writing browser-mode code:
+`placeWindow`, `rectifyFacade`, `splitRoad`, `standards`, `contours`, `loadTerrain`,
+`clearTerrain`, `defaultConfig`, `health` and `projectStatus`. Fourteen of those carry contracts
+worth knowing before writing browser-mode code:
 
 - **`rls19RoadGrid`** is the export an automatic-grid run uses. The request names its receivers as
   `grid: {origin_x, origin_y, resolution_m, width, height, height_m}` instead of a `receivers`
@@ -192,6 +192,13 @@ before writing browser-mode code:
   centre, and the same refusals. It takes the building in the CRS the elevation was asked in and
   answers in it; `@/facade/place-window` moves the feature back into the store's CRS. The
   frontend keys no window of its own.
+- **`splitRoad`** splits one line road into its forward and backward direction groups through
+  `roadsplit.Split` — the code `POST /api/v1/sources/split-road` answers from: each half moved
+  onto its carriageway and carrying its `lane_count`, `split_from`, `review_status: proposed` and
+  its share of the traffic counts, the backward half with its gradient turned round, and the same
+  refusals. It refuses a geographic CRS, so
+  `@/model/split-road` sends the road in the compute CRS and moves the answer back into the
+  store's, as `@/facade/place-window` does. The frontend must not offset a road of its own.
 - **`rectifyFacade`** solves the homography that draws a facade photo onto that view, from the
   four corners clicked in it and where they are in the facade's frame, through
   `facadeset.Rectify` — the code `POST /api/v1/facades/rectify` answers from, and the solve
@@ -245,6 +252,7 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 | `report/export/`            | Export formats: GeoTIFF, COG, GeoPackage, contour GeoJSON/GPKG, and the format matrix                              |
 | `report/reporting/`         | Offline report generation: `report-context.json`, `report.md`, `report.html`, `report.typ`, optional PDF           |
 | `results/`                  | Result containers: raster API + binary/JSON persistence, receiver table API + CSV/JSON                             |
+| `roadsplit/`                | A line road split into its two direction groups, offset by their lanes, traffic divided by the forward share       |
 | `runestimate/`              | Run-time estimate: stratified kernel probe, extrapolation, chunk-schedule replay; standards opt in via `Kernel`    |
 | `sourcereview/`             | Which sources a run computes: rejected ones left out, a normative run over proposed ones refused without opt-in    |
 | `standards/`                | The registry that assembles the standards modules the CLI can run                                                  |
@@ -308,6 +316,7 @@ POST /api/v1/facades/elevation         one building of the model in the body, un
 POST /api/v1/facades/window            a window drawn in a facade's frame, keyed and centred as the model stores it
 POST /api/v1/facades/windows           add windows proposed from an image to the saved model (`expected_hash` required; only new ids)
 POST /api/v1/facades/rectify           a facade photo's four corners, solved into the homography that draws it onto the facade
+POST /api/v1/sources/split-road        one line road split into its direction groups (`roadsplit`); reads no project, writes nothing
 GET  /api/v1/openapi.json
 ```
 

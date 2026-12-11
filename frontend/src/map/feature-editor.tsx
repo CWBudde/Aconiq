@@ -98,14 +98,19 @@ import {
   SCHALL03_S_FAHRBAHN_TYPES,
   SCHALL03_SURFACE_TYPES,
   SCHALL03_WALL_SURFACES,
+  isRailSource,
 } from "@/model/schall03";
 import {
+  featureBBox,
+  retracedFromImagery,
   sourceEvidence,
   sourceReviewStatus,
   withSourceReviewStatus,
   type SourceReviewStatus,
 } from "@/model/source-review";
 import { MapPanel } from "./map-panel";
+import { TracedFromOrthophotoField } from "./traced-evidence";
+import { useOrthophotoShown, useTracedEvidence } from "./use-traced-evidence";
 import { m } from "@/i18n/messages";
 
 // Message functions are resolved against the *current* locale, so they must be
@@ -168,12 +173,18 @@ interface FeatureEditorProps {
    * is how the editor would come to link to a run the map is not drawing.
    */
   resultRun?: RunSummary | null;
+  /**
+   * Selects another feature — the forward road after a split into
+   * directions, which replaces the one this panel was opened for.
+   */
+  onSelect?: (featureId: string) => void;
 }
 
 export function FeatureEditor({
   featureId,
   onClose,
   resultRun = null,
+  onSelect,
 }: FeatureEditorProps) {
   const feature = useModelStore((s) =>
     featureId ? s.getFeatureById(featureId) : undefined,
@@ -205,7 +216,7 @@ export function FeatureEditor({
     <EditorPanel title={featureKindLabel(feature.kind)} onClose={onClose}>
       <IdentityFields id={feature.id} geometry={feature.geometry.type} />
       <FeatureIssues featureId={feature.id} />
-      <FeatureFields feature={feature} />
+      <FeatureFields feature={feature} onSelect={onSelect} />
       <DeleteButton
         title={m.confirm_delete_feature_title()}
         description={m.confirm_delete_feature_desc({
@@ -581,10 +592,15 @@ function FeatureIssues({ featureId }: { featureId: string }) {
   );
 }
 
-function FeatureFields({ feature }: { feature: ModelFeature }) {
+interface FeatureFieldsProps {
+  feature: ModelFeature;
+  onSelect?: ((featureId: string) => void) | undefined;
+}
+
+function FeatureFields({ feature, onSelect }: FeatureFieldsProps) {
   switch (feature.kind) {
     case "source":
-      return <SourceFields feature={feature} />;
+      return <SourceFields feature={feature} onSelect={onSelect} />;
     case "building":
       return (
         <>
@@ -632,7 +648,7 @@ function geometrySourceType(geometry: GeometryType): SourceType | null {
   }
 }
 
-function SourceFields({ feature }: { feature: ModelFeature }) {
+function SourceFields({ feature, onSelect }: FeatureFieldsProps) {
   const derived = geometrySourceType(feature.geometry.type);
 
   return (
@@ -643,7 +659,7 @@ function SourceFields({ feature }: { feature: ModelFeature }) {
       ) : null}
       {derived === "line" ? (
         <>
-          <RLS19RoadFields feature={feature} />
+          <RLS19RoadFields feature={feature} onSelect={onSelect} />
           <Schall03TrackFields feature={feature} />
         </>
       ) : null}
@@ -850,6 +866,18 @@ const ROAD_SURFACE_FIELD: SelectFieldSpec = {
   options: RLS19_SURFACE_TYPES,
 };
 
+// The lanes of the line's own direction group, never of the whole road:
+// `resolveRLS19LaneCount` reads it so, and offsets the source line by it.
+// Empty is unset — the line is the source line.
+const ROAD_LANE_COUNT_FIELD: NumberFieldSpec = {
+  propertyKey: "lane_count",
+  label: m.label_lane_count,
+  min: 1,
+  step: 1,
+  integer: true,
+  helper: m.msg_lane_count_helper,
+};
+
 const ROAD_JUNCTION_TYPE_FIELD: SelectFieldSpec = {
   propertyKey: "junction_type",
   aliases: ["road_junction_type"],
@@ -998,7 +1026,7 @@ function EvidenceEntry({ entry }: { entry: Record<string, unknown> }) {
   );
 }
 
-function RLS19RoadFields({ feature }: { feature: ModelFeature }) {
+function RLS19RoadFields({ feature, onSelect }: FeatureFieldsProps) {
   const imported = getRLS19ReviewRequired(feature);
   return (
     <FieldSection
@@ -1013,6 +1041,14 @@ function RLS19RoadFields({ feature }: { feature: ModelFeature }) {
         imported ? <AcousticsReviewNotice feature={feature} /> : undefined
       }
     >
+      {/* A rail line is a line source too, and has no road's lanes. */}
+      {isRailSource(feature) ? null : (
+        <>
+          <PropertyNumberField feature={feature} spec={ROAD_LANE_COUNT_FIELD} />
+          <SplitRoadButton featureId={feature.id} onSelect={onSelect} />
+          <RoadTraceOffer key={feature.id} feature={feature} />
+        </>
+      )}
       <FeatureSelectField feature={feature} spec={ROAD_SURFACE_FIELD} />
       <PropertyNumberField feature={feature} spec={ROAD_UNIFORM_SPEED_FIELD} />
       <NumberFieldGrid feature={feature} fields={SPEED_FIELDS} columns={2} />
@@ -1768,6 +1804,106 @@ function PropertyBooleanField({
 const FacadeElevationDialog = lazy(
   () => import("@/facade/facade-elevation-dialog"),
 );
+
+// Its own chunk, like the elevation view: opened for one road at a time.
+const SplitRoadDialog = lazy(() => import("./split-road-dialog"));
+
+/**
+ * "Split into directions" (P18 E1): opens the dialog that replaces the road
+ * by its two direction groups, `roadsplit`'s answer. Mounted only while open.
+ */
+function SplitRoadButton({
+  featureId,
+  onSelect,
+}: {
+  featureId: string;
+  onSelect?: ((featureId: string) => void) | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 text-xs"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        {m.action_split_road()}
+      </Button>
+      {open && (
+        <Suspense fallback={null}>
+          <SplitRoadDialog
+            featureId={featureId}
+            open={open}
+            onOpenChange={setOpen}
+            {...(onSelect !== undefined && { onSplit: onSelect })}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+/** What a lane-count or line edit of a road changes, as one comparable key. */
+function roadEditKey(feature: ModelFeature): string {
+  return JSON.stringify([
+    feature.geometry.coordinates,
+    feature.properties?.["lane_count"] ?? null,
+  ]);
+}
+
+/**
+ * The "traced from orthophoto" tick for an existing road (P18 E1): offered
+ * once its lanes or its line were changed while the overlay is shown, and
+ * never applied unasked. Ticking it records the image as a new source does
+ * (`useTracedEvidence`), marks the road proposed and appends the entry to its
+ * evidence (`retracedFromImagery`). Keyed by the feature, so the edit it
+ * watches for is one made since this road was opened.
+ */
+function RoadTraceOffer({ feature }: { feature: ModelFeature }) {
+  const fieldId = useId();
+  const shown = useOrthophotoShown();
+  const crs = useModelStore((s) => s.crs);
+  const updateFeature = useModelStore((s) => s.updateFeature);
+  const { recording, record } = useTracedEvidence();
+  const [baseline, setBaseline] = useState(() => roadEditKey(feature));
+  const edited = roadEditKey(feature) !== baseline;
+
+  if (!shown || !(edited || recording)) return null;
+
+  const trace = async () => {
+    const asked = roadEditKey(feature);
+    const entry = await record(crs, featureBBox(feature.geometry));
+    if (entry === null) return;
+    const current = useModelStore.getState().getFeatureById(feature.id);
+    if (current === undefined) return;
+    // Edited again while LGLN answered: the image shows where the road was,
+    // so it is evidence of nothing now, and the offer stands for the new line.
+    if (roadEditKey(current) !== asked) return;
+    const traced = retracedFromImagery(current, entry);
+    updateFeature(traced);
+    setBaseline(roadEditKey(traced));
+  };
+
+  return (
+    <div className="space-y-2 rounded-md border border-dashed p-2">
+      <p className="text-2xs leading-relaxed text-muted-foreground">
+        {m.msg_road_edit_traced_offer()}
+      </p>
+      <TracedFromOrthophotoField
+        id={`${fieldId}-traced`}
+        checked={recording}
+        disabled={recording}
+        onCheckedChange={(checked) => {
+          if (checked) void trace();
+        }}
+      />
+    </div>
+  );
+}
 
 /**
  * Opens the building's facade elevation (P18 C2). The dialog is mounted only

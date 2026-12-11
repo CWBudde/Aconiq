@@ -313,6 +313,53 @@ describe.skipIf(skipReason !== null)("Node WASM kernel loader", () => {
     ).rejects.toThrow("runs past the end");
   });
 
+  it("splits a road into its two direction groups through the kernel", async () => {
+    const kernel = await getNodeKernel();
+    const feature = {
+      type: "Feature",
+      id: "road-1",
+      properties: {
+        kind: "source",
+        source_type: "line",
+        traffic_day_pkw: 1000,
+      },
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [547000, 5795000],
+          [547100, 5795000],
+        ],
+      },
+    };
+
+    const { features } = await kernel.splitRoad({
+      crs: "EPSG:25832",
+      feature,
+      forward_lanes: 2,
+      backward_lanes: 1,
+      forward_share: 0.6,
+    });
+
+    expect(features.map((f) => f.id)).toEqual([
+      "road-1-forward",
+      "road-1-backward",
+    ]);
+    expect(features[0]?.properties).toMatchObject({
+      lane_count: 2,
+      split_from: "road-1",
+      review_status: "proposed",
+    });
+    expect(features[1]?.properties.lane_count).toBe(1);
+    await expect(
+      kernel.splitRoad({
+        crs: "EPSG:4326",
+        feature,
+        forward_lanes: 1,
+        backward_lanes: 1,
+      }),
+    ).rejects.toThrow("roadsplit");
+  });
+
   it("rectifies a facade photo from the four corners clicked in it", async () => {
     const kernel = await getNodeKernel();
     const corners: [number, number][] = [

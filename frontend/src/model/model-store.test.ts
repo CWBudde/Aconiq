@@ -111,6 +111,42 @@ describe("model store", () => {
     expect(useModelStore.getState().features).toEqual([pointSource]);
   });
 
+  // A road split into its direction groups (P18 E1) is one edit to the
+  // reader: one Ctrl+Z must bring the road back, where it stood in the list.
+  it("replaceFeature swaps one feature for several as one undo step", () => {
+    const store = useModelStore.getState();
+    store.addFeature(building);
+    store.addFeature(pointSource);
+    const halves: ModelFeature[] = [
+      { ...pointSource, id: "src-1-forward" },
+      { ...pointSource, id: "src-1-backward" },
+    ];
+
+    useModelStore.getState().replaceFeature("bld-1", halves);
+    expect(useModelStore.getState().features.map((f) => f.id)).toEqual([
+      "src-1-forward",
+      "src-1-backward",
+      "src-1",
+    ]);
+
+    useModelStore.getState().undo();
+    expect(useModelStore.getState().features).toEqual([building, pointSource]);
+    expect(useModelStore.getState().canUndo).toBe(true);
+
+    useModelStore.getState().redo();
+    expect(useModelStore.getState().features.map((f) => f.id)).toEqual([
+      "src-1-forward",
+      "src-1-backward",
+      "src-1",
+    ]);
+  });
+
+  it("replaceFeature ignores an id the store does not hold", () => {
+    useModelStore.getState().addFeature(pointSource);
+    useModelStore.getState().replaceFeature("nope", [building]);
+    expect(useModelStore.getState().features).toEqual([pointSource]);
+  });
+
   it("loadModel replaces all features (not undoable)", () => {
     useModelStore.getState().addFeature(pointSource);
     useModelStore

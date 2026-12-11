@@ -297,6 +297,55 @@ describe("httpBackend.placeWindow", () => {
   });
 });
 
+describe("httpBackend.splitRoad", () => {
+  it("posts the road to the split endpoint and returns both halves", async () => {
+    const answer = {
+      features: [
+        {
+          type: "Feature",
+          id: "road-1-forward",
+          properties: { kind: "source", lane_count: 2 },
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, -1.75],
+              [10, -1.75],
+            ],
+          },
+        },
+        {
+          type: "Feature",
+          id: "road-1-backward",
+          properties: { kind: "source", lane_count: 1 },
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [10, 1.75],
+              [0, 1.75],
+            ],
+          },
+        },
+      ],
+    };
+    const mock = stubFetch(jsonResponse(answer));
+    const req = {
+      crs: "EPSG:25832",
+      feature: { type: "Feature", id: "road-1" },
+      forward_lanes: 2,
+      backward_lanes: 1,
+      forward_share: 0.6,
+    };
+
+    const result = await httpBackend.splitRoad(req);
+
+    const [url, init] = requestOf(mock);
+    expect(url).toBe(apiURL("/api/v1/sources/split-road"));
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(JSON.stringify(req));
+    expect(result).toEqual(answer);
+  });
+});
+
 describe("httpBackend.rectifyFacade", () => {
   it("posts the point pairs, and nothing else, to the rectify endpoint", async () => {
     const answer = {

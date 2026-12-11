@@ -33,6 +33,8 @@ import type {
   FacadeReceiversResponse,
   PlaceWindowRequest,
   PlaceWindowResponse,
+  SplitRoadRequest,
+  SplitRoadResponse,
   PhotoTransform,
   Rectification,
   CustomReceiversRequest,
@@ -90,6 +92,7 @@ interface GoRuntimeGlobal {
     reviewSources: (json: string) => Promise<string>;
     facadeElevation: (json: string) => Promise<string>;
     placeWindow: (json: string) => Promise<string>;
+    splitRoad: (json: string) => Promise<string>;
     rectifyFacade: (json: string) => Promise<string>;
     contours: (payload: Uint8Array, json: string) => Promise<string>;
     standards: () => string;
@@ -267,6 +270,12 @@ async function loadNodeKernel(): Promise<AconiqKernel> {
         exports.placeWindow(JSON.stringify(req)),
       );
       return JSON.parse(json) as PlaceWindowResponse;
+    },
+    async splitRoad(req: SplitRoadRequest): Promise<SplitRoadResponse> {
+      const json = await withKernelErrors(
+        exports.splitRoad(JSON.stringify(req)),
+      );
+      return JSON.parse(json) as SplitRoadResponse;
     },
     async rectifyFacade(req: PhotoTransform): Promise<Rectification> {
       const json = await withKernelErrors(

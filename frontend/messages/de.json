@@ -1009,5 +1009,18 @@
   "label_photo_captured": "Aufgenommen am",
   "action_rectify_photo": "Auf die Fassade legen",
   "action_reset_corners": "Ecken zurücksetzen",
-  "label_window_evidence": "Nachweis"
+  "label_window_evidence": "Nachweis",
+  "label_lane_count": "Fahrstreifen (diese Richtung)",
+  "msg_lane_count_helper": "Die Fahrstreifen, auf denen der Verkehr dieser Linie fährt. Leer oder 1: Die Linie ist die Quelllinie; ab 2 wird sie rechts der Linienrichtung versetzt (RLS-19 Bild 6).",
+  "action_split_road": "In Richtungen aufteilen",
+  "title_split_road": "Straße in Fahrtrichtungen aufteilen",
+  "msg_split_road_desc": "Die Straße wird zu zwei Quellen, eine je Richtungsgruppe, jede auf ihre eigene Fahrbahn gerückt und nach ihren Fahrstreifen versetzt. Jede Verkehrsstärke wird nach dem Anteil unten aufgeteilt. Beide werden als Vorschlag gespeichert.",
+  "label_forward_lanes": "Fahrstreifen vorwärts (Zeichenrichtung)",
+  "label_backward_lanes": "Fahrstreifen rückwärts",
+  "label_forward_share": "Verkehrsanteil vorwärts",
+  "msg_split_road_oneway": "OpenStreetMap markiert diese Straße als Einbahnstraße ({oneway}). Eine Aufteilung gibt beiden Richtungen Verkehr.",
+  "action_split": "Aufteilen",
+  "status_splitting_road": "Wird aufgeteilt…",
+  "msg_split_road_failed": "Die Straße konnte nicht aufgeteilt werden: {error}",
+  "msg_road_edit_traced_offer": "Sie haben Fahrstreifen oder Linie dieser Straße bei eingeblendetem Luftbild geändert. Wurde die Änderung daraus abgelesen?"
 }

@@ -37,6 +37,8 @@ import {
   type FacadeReceiversResponse,
   type PlaceWindowRequest,
   type PlaceWindowResponse,
+  type SplitRoadRequest,
+  type SplitRoadResponse,
   type PhotoTransform,
   type Rectification,
   type CustomReceiversRequest,
@@ -169,6 +171,12 @@ export interface AconiqKernel {
    * building does not have, a window its edge has no room for.
    */
   placeWindow(req: PlaceWindowRequest): Promise<PlaceWindowResponse>;
+  /**
+   * One line road split into its forward and backward direction groups by
+   * `roadsplit.Split` — the code `POST /api/v1/sources/split-road` answers
+   * from. It refuses a geographic CRS: send the feature in the compute CRS.
+   */
+  splitRoad(req: SplitRoadRequest): Promise<SplitRoadResponse>;
   /**
    * The homography that draws a facade photo onto the elevation view, by
    * `facadeset.Rectify` — the code `POST /api/v1/facades/rectify` answers
@@ -396,6 +404,7 @@ function retainingTerrain(client: KernelClient): AconiqKernel {
     reviewSources: (req) => client.reviewSources(req),
     facadeElevation: (req) => client.facadeElevation(req),
     placeWindow: (req) => client.placeWindow(req),
+    splitRoad: (req) => client.splitRoad(req),
     rectifyFacade: (req) => client.rectifyFacade(req),
     contours: (payload, req) => client.contours(payload, req),
     standards: () => client.standards(),

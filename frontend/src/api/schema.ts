@@ -398,6 +398,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/split-road": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split a road source into a feature per direction group
+         * @description Splits one road source (`kind: source`, `source_type: line`, a LineString) into two features, `<id>-forward` and `<id>-backward` (P18 E1). Each sits at the centre of its own carriageway, the reference line RLS-19 offsets a source from by its `lane_count`: the forward group to the right of the digitised direction by `forward_lanes` × 3.5 m / 2, the backward group along the reversed line, to the right of its own travel by `backward_lanes` × 3.5 m / 2, with the offset the run applies to a source line. z values and `centerline_elevations` follow their vertices. Each half copies the road's properties without `lanes`, `lane_count` and `evidence`, and sets `lane_count`, `split_from` and `review_status: proposed`; every `traffic_*` count is divided by `forward_share` so the two sum back to the road's, and `inherited_traffic_share` gives each half the same share of the counts the road leaves to the run's defaults. It reads no project and writes nothing: the client replaces the road with the two features, attaches their evidence, and saves. The browser's WebAssembly kernel answers from the same Go code (`aconiq.splitRoad`).
+         */
+        post: operations["splitRoad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/standards": {
         parameters: {
             query?: never;
@@ -986,6 +1006,24 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "running" | "completed" | "failed";
             version: string;
+        };
+        SplitRoadRequest: {
+            /** @description The lanes of the backward (reversed) direction group; it becomes that half's `lane_count`. */
+            backward_lanes: number;
+            /** @description The projected CRS the feature's coordinates are in: the compute CRS, where a lane is metres wide. A geographic CRS is refused. The answer is in it too. */
+            crs: string;
+            /** @description One GeoJSON Feature in the v1 model schema: a `kind: source`, `source_type: line` LineString road with an id, 2D or 3D coordinates. */
+            feature: Record<string, never>;
+            /** @description The lanes of the forward (digitised) direction group; it becomes that half's `lane_count`. */
+            forward_lanes: number;
+            /**
+             * @description The share of every `traffic_*` count the forward group carries; the backward group carries the rest.
+             * @default 0.5
+             */
+            forward_share?: number;
+        };
+        SplitRoadResponse: {
+            features: Record<string, never>[];
         };
         StandardDescriptor: {
             /**
@@ -2993,6 +3031,96 @@ export interface operations {
                 };
             };
             /** @description Failed to read the provenance file */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    splitRoad: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Any non-empty value. A CORS simple request cannot set a custom header, so requiring one forces a preflight, which the origin allowlist then answers or does not. The value is never read. */
+                "X-Aconiq-Client": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitRoadRequest"];
+            };
+        };
+        responses: {
+            /** @description The two direction groups, forward first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitRoadResponse"];
+                };
+            };
+            /** @description Malformed body, a missing `crs` or `feature`, a geographic `crs`, a feature that is not a LineString line source with an id, one that already carries `rls19_directional_sources`, a lane count below 1, a `forward_share` outside (0, 1), a road with fewer than two distinct vertices, or a `traffic_*` property that is not a number (`bad_request`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Missing or invalid bearer token (`unauthorized`). Only reachable when the server was started with --api-token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused before routing: the Host header is not on the allowlist (`forbidden_host`), a state-changing request arrived without the X-Aconiq-Client header (`client_header_required`), or the project manifest named a path outside the project root (`forbidden_path`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Method not allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body exceeds this endpoint's limit (`request_too_large`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body was not sent as the media type this endpoint parses (`unsupported_media_type`) */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Failed to encode the split */
             500: {
                 headers: {
                     [name: string]: unknown;

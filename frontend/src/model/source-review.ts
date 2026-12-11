@@ -69,6 +69,25 @@ export function tracedFromImagery(
   return { ...properties, review_status: "proposed", evidence: [evidence] };
 }
 
+/**
+ * An existing source corrected over imagery — its lanes or its line moved
+ * against the orthophoto: proposed again, with the new evidence appended to
+ * what it was read from before.
+ */
+export function retracedFromImagery(
+  feature: ModelFeature,
+  evidence: object,
+): ModelFeature {
+  return {
+    ...feature,
+    properties: {
+      ...feature.properties,
+      review_status: "proposed",
+      evidence: [...sourceEvidence(feature), evidence],
+    },
+  };
+}
+
 /** The source with its status set; its evidence stays as it was. */
 export function withSourceReviewStatus(
   feature: ModelFeature,

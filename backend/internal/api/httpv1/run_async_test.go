@@ -94,6 +94,10 @@ type fakeChild struct {
 	// progressAt is when the fake's progress report claims to have been
 	// written.
 	progressAt time.Time
+	// reported receives once the progress is written. POST answers as soon as
+	// the row exists, which is before that, so a test that reads the progress
+	// waits for it first (awaitProgress).
+	reported chan struct{}
 	// release ends a run that is blocked: nil completes it (closing its row
 	// as the child would), an error makes it die without closing the row.
 	release chan error
@@ -105,6 +109,7 @@ func newFakeChild(store projectfs.Store) *fakeChild {
 	return &fakeChild{
 		store:      store,
 		progressAt: time.Date(2026, 10, 13, 12, 0, 30, 0, time.UTC),
+		reported:   make(chan struct{}, 1),
 		release:    make(chan error, 1),
 		cause:      make(chan error, 1),
 	}
@@ -128,6 +133,8 @@ func (f *fakeChild) execute(ctx context.Context, runID string, _ createRunReques
 		return err
 	}
 
+	f.reported <- struct{}{}
+
 	select {
 	case <-ctx.Done():
 		f.cause <- context.Cause(ctx)
@@ -141,6 +148,17 @@ func (f *fakeChild) execute(ctx context.Context, runID string, _ createRunReques
 		}
 
 		return closeFakeRun(f.store, runID, project.RunStatusCompleted)
+	}
+}
+
+// awaitProgress blocks until the fake has written its progress.
+func (f *fakeChild) awaitProgress(t *testing.T) {
+	t.Helper()
+
+	select {
+	case <-f.reported:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run wrote no progress within 10 s")
 	}
 }
 
@@ -220,6 +238,8 @@ func TestCreateRunAnswersAcceptedWhileTheRunComputes(t *testing.T) {
 	if accepted.Status != project.RunStatusRunning {
 		t.Fatalf("202 status = %q, want %q", accepted.Status, project.RunStatusRunning)
 	}
+
+	child.awaitProgress(t)
 
 	got := getRun(t, handler, accepted.ID)
 	if got.Status != project.RunStatusRunning || got.Progress == nil {

@@ -563,6 +563,36 @@ func placeWindowFunc(_ js.Value, args []js.Value) any {
 	}))
 }
 
+// splitRoadFunc splits one road source into a feature per direction group.
+// Signature: (json: string) => Promise<string> (JSON)
+//
+// A Promise like placeWindow, which it follows: the request names the CRS the
+// feature is in and the answer is in it; a refusal — a source that is no
+// LineString road, a lane count below 1, a share outside (0, 1) — rejects
+// with the words POST /api/v1/sources/split-road answers in.
+func splitRoadFunc(_ js.Value, args []js.Value) any {
+	if len(args) != 1 {
+		return jsReject("splitRoad: expected exactly 1 JSON string argument")
+	}
+
+	input := args[0].String()
+
+	return js.Global().Get("Promise").New(js.FuncOf(func(_ js.Value, promArgs []js.Value) any {
+		resolve, reject := promArgs[0], promArgs[1]
+
+		out, err := wasmkernel.SplitRoad([]byte(input))
+		if err != nil {
+			reject.Invoke(js.ValueOf(err.Error()))
+
+			return nil
+		}
+
+		resolve.Invoke(js.ValueOf(string(out)))
+
+		return nil
+	}))
+}
+
 // rectifyFacadeFunc solves the homography that draws a photo of a facade
 // onto the elevation view, from the four corners clicked in it.
 // Signature: (json: string) => Promise<string> (JSON)
@@ -821,6 +851,7 @@ func main() {
 	aconiq.Set("facadeElevation", js.FuncOf(facadeElevationFunc))
 	aconiq.Set("placeWindow", js.FuncOf(placeWindowFunc))
 	aconiq.Set("rectifyFacade", js.FuncOf(rectifyFacadeFunc))
+	aconiq.Set("splitRoad", js.FuncOf(splitRoadFunc))
 	// The two synchronous exports that can fail go through the rethrowing
 	// wrapper; the ones below cannot fail, so they are registered bare.
 	aconiq.Set("standards", throwingSyncExport(js.FuncOf(standardsFunc)))

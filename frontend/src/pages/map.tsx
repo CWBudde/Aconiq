@@ -587,6 +587,7 @@ function MapWorkspace() {
           <FeatureEditor
             featureId={editingFeatureId}
             resultRun={resultRun}
+            onSelect={focusFeature}
             onClose={() => {
               setEditingFeatureId(null);
             }}

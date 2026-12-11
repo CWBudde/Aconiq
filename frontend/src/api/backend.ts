@@ -33,6 +33,8 @@ import type {
   FacadeElevationResponse,
   PlaceWindowRequest,
   PlaceWindowResponse,
+  SplitRoadRequest,
+  SplitRoadResponse,
   PhotoTransform,
   Rectification,
   TransformRequest,
@@ -441,6 +443,12 @@ export interface Backend {
    * it.
    */
   placeWindow(req: PlaceWindowRequest): Promise<PlaceWindowResponse>;
+  /**
+   * One road split into its two direction groups by `roadsplit.Split` — the
+   * WASM kernel in browser mode, `POST /api/v1/sources/split-road` in API
+   * mode. Send the feature in a projected CRS; the two roads come back in it.
+   */
+  splitRoad(req: SplitRoadRequest): Promise<SplitRoadResponse>;
   /**
    * The homography that draws a facade photo onto the elevation view, solved
    * from the four corners clicked in it by `facadeset.Rectify` — the WASM

@@ -358,10 +358,50 @@ geometry conventions from feature properties.
 
 - Line sources may use `LineString` / `MultiLineString` coordinates in either
   `2D` (`[x, y]`) or `3D` (`[x, y, z]`) form.
-- A source feature may optionally provide `lane_count` (or imported OSM `lanes`)
-  to derive the normative source line automatically from the reference line.
-  The current implementation applies the Bild 6 lane-count placement rules with
-  right-hand traffic and a default 3.5 m lane width.
+- A source feature may optionally provide `lane_count` to derive the normative
+  source line automatically from the reference line. `lane_count` is the number
+  of lanes of **one direction group** — the lanes the line's traffic runs in —
+  not of the whole road. The current implementation applies the Bild 6
+  lane-count placement rules with right-hand traffic and a default 3.5 m lane
+  width, offsetting to the right of the line's direction. No other property is
+  read as a lane count: `lanes` is not, and a source carrying `lanes` without
+  `lane_count` gets the `source.lanes.ignored` validation warning.
+- Both OSM imports (`aconiq import --from-osm` and the browser's) keep a
+  highway's lane tags as tagged, as numbers where they parse, and derive
+  `lane_count` only where the tags say what it is:
+
+  | Property             | From OSM tag     |
+  | -------------------- | ---------------- |
+  | `osm_lanes`          | `lanes`          |
+  | `osm_lanes_forward`  | `lanes:forward`  |
+  | `osm_lanes_backward` | `lanes:backward` |
+  | `osm_oneway`         | `oneway` (text)  |
+
+  OSM's `lanes` counts both directions of a two-way road. So a way tagged
+  `oneway` = `yes`, `true`, `1` or `-1` gets `lane_count` = `lanes` when `lanes`
+  is an integer ≥ 1, and a two-way or untagged way gets no `lane_count` and is
+  computed on its axis. A `oneway=-1` way runs against its node order, so its
+  line is reversed on import and the offset falls to the right of the traffic.
+
+- A road split into its two direction groups (`roadsplit`, answered by
+  `POST /api/v1/sources/split-road` and the browser's `splitRoad`) becomes two
+  line sources with the ids `<id>-forward` and `<id>-backward`. Each carries
+  `split_from` — the id of the road it was split from, a string the run does
+  not read — its own `lane_count`, its share of every `traffic_*` count,
+  `inherited_traffic_share`, and `review_status` = `proposed`. The forward half
+  runs in the drawn direction, the backward half reversed, each moved onto its
+  own carriageway; the backward half's `gradient_percent` (or
+  `road_gradient_percent`) changes sign, because the gradient is signed along
+  the direction of travel. `evidence` is not carried over: the halves are new
+  lines, and an image they were traced
+  from is recorded on them afresh. `osm_*` keys are kept. A rail line — one with
+  `railway`, a `rail_*` or `schall03_*` property or a train count — is refused.
+- `inherited_traffic_share`, in (0, 1], is the share of the run-wide traffic
+  defaults a road source takes for the counts it does not carry itself; absent
+  means all of them. A split sets it, so that two halves of a road without
+  counts of its own carry the run's traffic once. It never scales a `traffic_*`
+  property of the feature. `rls19-road`, `cnossos-road` and `bub-road` read it.
+
 - When `3D` coordinates are present, the vertex `z` values are mapped to
   per-vertex road elevations for rising / descending roads.
 - Alternatively, a source feature may provide:
@@ -644,6 +684,13 @@ Validation uses project CRS from `.noise/project.json`.
 does not reach the file on disk — `ToFeatureCollection` does not emit it — so a
 bump would be a stamp nobody consults. v1 has been widened in place before, for
 `bimschv16_area_category` on `receiver` features.
+
+- **2026-12-10 — `lanes` is no longer read as a lane count.** It was an alias
+  of `lane_count`, and the OSM import wrote it from OSM's `lanes`, which counts
+  both directions, so a two-way `lanes=2` road was offset 1.75 m to the right.
+  The run reads `lane_count` alone; a source carrying `lanes` without it is
+  warned about with `source.lanes.ignored`, and the OSM imports write the
+  `osm_*` lane keys above instead.
 
 - **2026-11-01 — `review_status` and `evidence` on `source` features.** Sources
   traced from imagery (P18 E2). An older binary ignores both, so it computes a
