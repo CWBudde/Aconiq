@@ -37,9 +37,8 @@ aconiq run --standard rls19-road --receiver-mode facade \
 ```
 
 `--facade-building` takes a feature id or an address, and may be repeated. `--facade-courtyard` adds
-the facades of a courtyard cut out of the footprint. It only places the points: RLS-19 and Schall 03
-read a building's outer outline alone, so such a courtyard's walls neither reflect nor shield. Do not
-assess the levels computed there. A yard enclosed by several buildings is not affected.
+the facades of a courtyard cut out of the footprint. Its walls shield, and reflect where the
+building's outer walls do. A gateway cannot be modelled: the yard counts as closed all round.
 
 **Windows** replace the stations on their facade with one point per _sensitive_ window. Draw them in
 the map, or import a list:

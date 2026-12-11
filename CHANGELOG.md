@@ -155,6 +155,11 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19 road and Schall 03: the walls of a courtyard cut out of a
+  building shield and reflect. Both read the outer outline only, and reflected the street into the
+  yard through the house: an RLS-19 receiver there read 17 dB too high in the measured case.
+  Sound now enters a yard over the roof alone. Behind such a building levels move slightly, because
+  the yard's roof edges diffract too. Models without courtyards compute bit for bit as before.
 - **numeric**, **breaking** RLS-19 road and Schall 03: an Immissionsort linked to a facade no longer
   counts that facade. RLS-19 leaves out the paths whose last reflection is on it, Schall 03 every
   path that touches it, and both the paths that end on the inside of the same building; a Schall 03

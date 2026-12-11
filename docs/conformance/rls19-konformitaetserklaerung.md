@@ -265,6 +265,12 @@ put both on one chain.
   that keeps a reflector from being read as a diffraction edge is per reflector,
   not per facade, so another wall of the same building is dropped with it. The
   direction is conservative: the level is over-predicted, never under.
+  The courtyard of a building is the exception. A path that bounces off a
+  building with one, and off a yard wall of it or with the source or receiver in
+  its yard, is shielded along its legs by every wall, and left out where it
+  bounces off the inner side of a wall. A courtyard is a hole of the footprint;
+  a yard open to one side, or enclosed by several buildings, is not.
+  `yard_test.go` holds this.
 - **No terrain-edge shielding and no terrain-following ground term on a mirrored
   leg.** The mean height of a reflected path is taken over the ground its two
   ends stand on, `(h_Quelle + h_Immissionsort)/2`, without following the ground
