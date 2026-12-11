@@ -275,19 +275,27 @@ put both on one chain.
   absolute elevations. That was the C11 datum defect rather than a convention:
   the two agree only where the ground sits at Z = 0. The deviation itself — no
   terrain-following term, no terrain edges on a mirrored leg — is unchanged.
-- **The own facade's reflection is counted at a facade Immissionsort.** Section 1
+- **The own facade is left out only at a receiver linked to it.** Section 1
   (Immissionsort, Anmerkung) excludes a path whose last reflection lies on the
-  facade the Immissionsort belongs to. Nothing links a receiver to a facade, so
-  no path is excluded. Measured 2026-10-22 on a receiver 0.05 m in front of a
-  10 m high facade, 20 m from the road: **+3.29 dB** over free field when the
-  facade is a building, as every CLI run models it, of which +2.75 dB is the own
-  facade's image and the rest the back wall's image reaching the receiver through
-  the building (the per-reflector exclusion above). The direction is
-  over-prediction. In a closed block perimeter a coplanar neighbour facade adds
-  +0.15 dB within 0.1 m of the party wall and nothing at 1 m, while a neighbour
-  building lowers the level by 0.68 dB, because shielding is tested along the
-  whole unfolded image path. The measurement is pinned by
-  `own_facade_reflection_test.go`; the fix is `PLAN.md` Priority 1 §1.9.
+  facade the Immissionsort belongs to. A receiver that carries a facade link —
+  one placed by `--receiver-mode facade`, or a custom receiver with `facade` —
+  gets that exclusion. The facade is read as the linked footprint edge and every
+  edge of the same building within 0.05 m of its plane; a neighbour's facade
+  across a party wall is not part of it. A path whose last reflection is on the
+  inner side of another wall of the same building is left out too: it has run
+  through the building. A lone building's street facade then reads free field.
+  What stays, all of it over-prediction:
+  - **A receiver without a link** — hand-placed, or imported from SoundPLAN —
+    counts its own facade: +3.29 dB over free field, measured 0.05 m in front of
+    a 10 m high building 20 m from the road.
+  - **In a closed row, the neighbours still reach the receiver through
+    buildings**, by the per-reflector exclusion above: +0.41 dB over free field
+    at mid-facade between two neighbours and +0.58 dB 0.1 m from the party wall,
+    of which the neighbour's coplanar facade is at most +0.26 dB.
+  - **Abutting parts of one building** leave +0.17 dB, by way of the wall
+    between them.
+
+  `own_facade_reflection_test.go` and `own_facade_link_test.go` pin these.
 
 ### Not reachable from the CLI
 

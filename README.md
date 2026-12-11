@@ -73,6 +73,7 @@ one JSON document. `--help` and `--version` are the exceptions: they print text 
 - **Window lists** (CSV or JSON, each window a rectangle in its facade's frame) via `--windows` —
   merged into the existing model; `--receiver-mode facade` places its points at the sensitive ones,
   and the map draws, moves and deletes them in each building's facade elevation
+  ([guide](docs/guides/facade-immissionsorte.md), [Anleitung](docs/guides/facade-immissionsorte.de.md))
 - **GeoTIFF** digital terrain models via `--terrain`, queried with bilinear interpolation
 
 The official **LGLN LoD2 buildings** for a box in Lower Saxony load through `aconiq import

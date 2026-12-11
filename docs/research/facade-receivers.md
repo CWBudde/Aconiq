@@ -394,12 +394,8 @@ a conformance defect in a normative module, not a modelling preference.
    balcony. Does the 5 cm offset apply, and from which surface?
 3. **RLS-19 balcony, own facade:** is it the wall behind the balcony, the parapet, or both? A
    loggia is recessed, so its back wall and the outer facade line are different planes.
-4. **Extent of the own facade:** the receiver's own edge, the building's coplanar edges, or every
-   coplanar segment across party walls (Section 6). The plane tolerance (angle and offset).
-5. **Schall 03, all reflections against last reflection:** the module goes to third order, so
-   Nr. 2.2.10's broader wording needs its own filter (drop any path touching the own facade),
-   distinct from RLS-19's last-reflection filter. Confirm that reading before B1 fixes both
-   with one function.
+4. **Extent of the own facade** (decided below).
+5. **Schall 03, all reflections against last reflection** (decided below).
 6. **TA Lärm own facade:** adopt the practice exclusion as the default of `talaerm-window`, or
    compute both and report both? Whether the LAI or a Land guidance document states it anywhere
    (not found in the LAI-Hinweise 2023).
@@ -412,6 +408,12 @@ Decided in review (2026-10-22) and no longer open: the storey height `s` (Sectio
 unconfirmed points may enter a normative run
 ([Data model](#decision-what-the-run-does-with-proposed)). One rule governs both unconfirmed
 windows and assumed slab heights.
+
+Decided (2026-12-11), questions 4 and 5: the own facade is the linked edge and every edge of the
+same building within 0.05 m of its plane, across no party wall, so Section 6's plane reading was
+not taken. RLS-19 drops the paths whose last reflection is on it, Schall 03 every path that touches
+it. A Schall 03 point stays on its facade, which does not shield it. What that leaves is declared in
+the two conformance declarations.
 
 Decided (2026-10-23), question 8: SoundPLAN-imported receivers stay rule-less, with their
 SoundPLAN provenance. They are not mapped to a rule when their facade distance and floor heights
