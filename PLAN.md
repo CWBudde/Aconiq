@@ -638,7 +638,7 @@ Cost: a DTM-attached run is ~28 % slower on the propagation path (25 m nominal s
 64 intervals). Only projects that import a DTM pay it; a geographic project pays more, because every
 sample goes through `terrainInComputeCRS`.
 
-### 1.9 Facade Immissionsorte and their own facade — fixed, two follow-ups open
+### 1.9 Facade Immissionsorte and their own facade — fixed, three follow-ups open
 
 A receiver's facade link now reaches the compute (`geo.PointReceiver.OwnFacade`): RLS-19 leaves out
 the paths whose last reflection is on the own facade, Schall 03 every path touching it, and a
@@ -662,6 +662,9 @@ end to end (`TestFacadePilotAloneReadsFreeField`). Three constraints stay live:
 - [ ] **A linked Schall 03 receiver exactly on a house corner is still shielded**, −4.5 dB alone and
       about −19 dB beside a neighbour, because the flank touches the point. Unsafe direction. The
       generator places no point there; a custom receiver can.
+- [ ] **A courtyard that is a hole in one footprint has no walls in RLS-19 or Schall 03**: both
+      extractors read the outer ring only, so a `--facade-courtyard` point is computed without the
+      facade it stands on. The pilot fixture's yard is enclosed by buildings and does not cover it.
 
 ## Priority 2 — Make the CLI run the normative code
 
@@ -2945,17 +2948,6 @@ and the response's SHA-256, never by a copy (`data-handling.md`).
       review state. Compare against the auto-grid level at the same spot and record the
       difference (the own-facade term of Priority 1 §1.9 should be visible in it). Photos and
       the resulting project stay outside the tree.
-- [x] **F2 Licence-safe fixture**: a synthetic building in `testdata/` that has the pilot's shape
-      class (closed block-perimeter row house, street facade and courtyard facade, four to five
-      floors) but invented dimensions. Use it for golden tests of the generated IDs and positions, the C1
-      placement rules, the D1 homography, and the §1.9 own-facade exclusion. It must carry
-      nothing from the real photos. (2026-12-11) — `app/cli/testdata/facade-pilot`, run through the
-      CLI by `facade_pilot_test.go` (#151). Its yard is enclosed by twelve buildings: a courtyard
-      that is a hole in one footprint has no walls in RLS-19 or Schall 03, and is not covered.
-- [x] **F3 Document the workflow** in English and German, including what the evidence fields
-      claim and what they do not: a confirmed window says a person checked it against an image,
-      not that the room behind it is _schutzbedürftig_ in the legal sense. (2026-12-11) —
-      `docs/guides/facade-immissionsorte.md` and `.de.md` (#151).
 
 ---
 
