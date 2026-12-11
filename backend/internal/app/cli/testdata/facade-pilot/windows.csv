@@ -1,0 +1,6 @@
+id,building,edge,u_m,sill_z_m,width_m,height_m,sensitive,review_status
+street-bed,pilot,1,2,7.3,1.2,1.5,true,confirmed
+street-top,pilot,1,8,13.7,1.2,1.5,true,
+street-stairs,pilot,1,5.4,5.2,0.8,1.0,false,confirmed
+yard-child,pilot,3,3,4.1,1.6,1.4,true,confirmed
+yard-gone,pilot,3,8,4.1,1.6,1.4,true,rejected

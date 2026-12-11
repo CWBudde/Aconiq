@@ -1,0 +1,26 @@
+[
+  {
+    "id": "facade/pilot/p0r0e1/w/street-bed",
+    "placement_rule": "talaerm-window",
+    "storey": 2,
+    "x": 550025.676,
+    "y": 5800006.968,
+    "height_m": 8.05
+  },
+  {
+    "id": "facade/pilot/p0r0e1/w/street-top",
+    "placement_rule": "talaerm-window",
+    "storey": 4,
+    "x": 550031.436,
+    "y": 5800008.648,
+    "height_m": 14.45
+  },
+  {
+    "id": "facade/pilot/p0r0e3/w/yard-child",
+    "placement_rule": "talaerm-window",
+    "storey": 1,
+    "x": 550027.412,
+    "y": 5800021.016,
+    "height_m": 4.8
+  }
+]

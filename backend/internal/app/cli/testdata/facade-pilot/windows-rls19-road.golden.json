@@ -1,0 +1,26 @@
+[
+  {
+    "id": "facade/pilot/p0r0e1/w/street-bed",
+    "placement_rule": "rls19-facade",
+    "storey": 2,
+    "x": 550025.55,
+    "y": 5800007.4,
+    "height_m": 9
+  },
+  {
+    "id": "facade/pilot/p0r0e1/w/street-top",
+    "placement_rule": "rls19-facade",
+    "storey": 4,
+    "x": 550031.31,
+    "y": 5800009.08,
+    "height_m": 15.4
+  },
+  {
+    "id": "facade/pilot/p0r0e3/w/yard-child",
+    "placement_rule": "rls19-facade",
+    "storey": 1,
+    "x": 550027.538,
+    "y": 5800020.584,
+    "height_m": 5.7
+  }
+]

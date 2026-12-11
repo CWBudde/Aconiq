@@ -1,0 +1,242 @@
+[
+  {
+    "id": "facade/pilot/p0r0e1/s0/f0",
+    "placement_rule": "schall03-facade",
+    "storey": 0,
+    "x": 550024.96,
+    "y": 5800007.28,
+    "height_m": 3.2
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s0/f1",
+    "placement_rule": "schall03-facade",
+    "storey": 1,
+    "x": 550024.96,
+    "y": 5800007.28,
+    "height_m": 6.4
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s0/f2",
+    "placement_rule": "schall03-facade",
+    "storey": 2,
+    "x": 550024.96,
+    "y": 5800007.28,
+    "height_m": 9.6
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s0/f3",
+    "placement_rule": "schall03-facade",
+    "storey": 3,
+    "x": 550024.96,
+    "y": 5800007.28,
+    "height_m": 12.8
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s0/f4",
+    "placement_rule": "schall03-facade",
+    "storey": 4,
+    "x": 550024.96,
+    "y": 5800007.28,
+    "height_m": 16
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s1/f0",
+    "placement_rule": "schall03-facade",
+    "storey": 0,
+    "x": 550028.8,
+    "y": 5800008.4,
+    "height_m": 3.2
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s1/f1",
+    "placement_rule": "schall03-facade",
+    "storey": 1,
+    "x": 550028.8,
+    "y": 5800008.4,
+    "height_m": 6.4
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s1/f2",
+    "placement_rule": "schall03-facade",
+    "storey": 2,
+    "x": 550028.8,
+    "y": 5800008.4,
+    "height_m": 9.6
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s1/f3",
+    "placement_rule": "schall03-facade",
+    "storey": 3,
+    "x": 550028.8,
+    "y": 5800008.4,
+    "height_m": 12.8
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s1/f4",
+    "placement_rule": "schall03-facade",
+    "storey": 4,
+    "x": 550028.8,
+    "y": 5800008.4,
+    "height_m": 16
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s2/f0",
+    "placement_rule": "schall03-facade",
+    "storey": 0,
+    "x": 550032.64,
+    "y": 5800009.52,
+    "height_m": 3.2
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s2/f1",
+    "placement_rule": "schall03-facade",
+    "storey": 1,
+    "x": 550032.64,
+    "y": 5800009.52,
+    "height_m": 6.4
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s2/f2",
+    "placement_rule": "schall03-facade",
+    "storey": 2,
+    "x": 550032.64,
+    "y": 5800009.52,
+    "height_m": 9.6
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s2/f3",
+    "placement_rule": "schall03-facade",
+    "storey": 3,
+    "x": 550032.64,
+    "y": 5800009.52,
+    "height_m": 12.8
+  },
+  {
+    "id": "facade/pilot/p0r0e1/s2/f4",
+    "placement_rule": "schall03-facade",
+    "storey": 4,
+    "x": 550032.64,
+    "y": 5800009.52,
+    "height_m": 16
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s0/f0",
+    "placement_rule": "schall03-facade",
+    "storey": 0,
+    "x": 550029.28,
+    "y": 5800021.04,
+    "height_m": 3.2
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s0/f1",
+    "placement_rule": "schall03-facade",
+    "storey": 1,
+    "x": 550029.28,
+    "y": 5800021.04,
+    "height_m": 6.4
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s0/f2",
+    "placement_rule": "schall03-facade",
+    "storey": 2,
+    "x": 550029.28,
+    "y": 5800021.04,
+    "height_m": 9.6
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s0/f3",
+    "placement_rule": "schall03-facade",
+    "storey": 3,
+    "x": 550029.28,
+    "y": 5800021.04,
+    "height_m": 12.8
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s0/f4",
+    "placement_rule": "schall03-facade",
+    "storey": 4,
+    "x": 550029.28,
+    "y": 5800021.04,
+    "height_m": 16
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s1/f0",
+    "placement_rule": "schall03-facade",
+    "storey": 0,
+    "x": 550025.44,
+    "y": 5800019.92,
+    "height_m": 3.2
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s1/f1",
+    "placement_rule": "schall03-facade",
+    "storey": 1,
+    "x": 550025.44,
+    "y": 5800019.92,
+    "height_m": 6.4
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s1/f2",
+    "placement_rule": "schall03-facade",
+    "storey": 2,
+    "x": 550025.44,
+    "y": 5800019.92,
+    "height_m": 9.6
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s1/f3",
+    "placement_rule": "schall03-facade",
+    "storey": 3,
+    "x": 550025.44,
+    "y": 5800019.92,
+    "height_m": 12.8
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s1/f4",
+    "placement_rule": "schall03-facade",
+    "storey": 4,
+    "x": 550025.44,
+    "y": 5800019.92,
+    "height_m": 16
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s2/f0",
+    "placement_rule": "schall03-facade",
+    "storey": 0,
+    "x": 550021.6,
+    "y": 5800018.8,
+    "height_m": 3.2
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s2/f1",
+    "placement_rule": "schall03-facade",
+    "storey": 1,
+    "x": 550021.6,
+    "y": 5800018.8,
+    "height_m": 6.4
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s2/f2",
+    "placement_rule": "schall03-facade",
+    "storey": 2,
+    "x": 550021.6,
+    "y": 5800018.8,
+    "height_m": 9.6
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s2/f3",
+    "placement_rule": "schall03-facade",
+    "storey": 3,
+    "x": 550021.6,
+    "y": 5800018.8,
+    "height_m": 12.8
+  },
+  {
+    "id": "facade/pilot/p0r0e3/s2/f4",
+    "placement_rule": "schall03-facade",
+    "storey": 4,
+    "x": 550021.6,
+    "y": 5800018.8,
+    "height_m": 16
+  }
+]
