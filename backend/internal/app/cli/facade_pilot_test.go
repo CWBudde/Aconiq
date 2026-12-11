@@ -24,8 +24,7 @@ import (
 // facade is axis-parallel. Its dimensions come from nowhere.
 //
 // The yard is enclosed by twelve buildings rather than cut out of one, so it
-// is no courtyard ring: a footprint's holes have no walls in either module,
-// and this fixture says nothing about them.
+// is no courtyard ring; run_yard_test.go has one of those.
 const (
 	pilotRoad = `{"type":"Feature","properties":{"id":"road","kind":"source","source_type":"line"},
 	 "geometry":{"type":"LineString","coordinates":[[549944.64,5799975.52],[550117.44,5800025.92]]}}`

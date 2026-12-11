@@ -64,6 +64,9 @@ type ReflectingWall struct {
 	// none for a free-standing wall or an unstated one.
 	InteriorSide geo.LineSide `json:"interior_side,omitempty"`
 
+	// Yard is BarrierSegment.Yard for a wall.
+	Yard int `json:"yard,omitempty"`
+
 	// endsNoPath marks a wall of the receiver's own building whose inner side
 	// faces the receiver: no reflection path may end on it. Set per receiver
 	// by NormativeScene.forReceiver.
@@ -679,6 +682,8 @@ func reflectedLineSourceLpAeqWithBarriers(
 		return reflectedLineSourceLpAeq(emission, centerline, elevationM, receiver, waterFractionW, walls, dtm, done)
 	}
 
+	yards := yardPanels(barriers)
+
 	var total numeric.CompensatedSum
 
 	eachSubsegment(done, centerline, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
@@ -691,6 +696,19 @@ func reflectedLineSourceLpAeqWithBarriers(
 
 		for _, rp := range paths {
 			reflDist, sd2 := reflectedRayTerms(pt, rp, tvX, tvY, tvLen)
+
+			if isYardPath(rp, walls, yards, pt, receiver.Point) {
+				route, ok := yardPathRoute(rp, walls, pt, receiver.Point)
+				if ok {
+					total.Add(subsegmentContribAlong(
+						emission, elevationM, receiver, geo.Point2D{}, route,
+						reflDist, stepLen, sd2, waterFractionW, rp.DRho, groundOffsetM,
+						barriers,
+					))
+				}
+
+				continue
+			}
 
 			total.Add(ReflectedSubsegmentContribWithBarriers(
 				emission, elevationM, receiver,
