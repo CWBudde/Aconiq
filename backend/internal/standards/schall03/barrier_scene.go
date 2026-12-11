@@ -54,6 +54,11 @@ type BarrierSegment struct {
 	// that is not a building. ObstacleID cannot serve: it is one part of one
 	// feature, and internal.
 	BuildingRef string `json:"building_ref,omitempty"`
+
+	// transparent marks a panel of the receiver's own facade: part of its
+	// obstacle, but a ray that crosses it is not obstructed. Set per receiver
+	// by NormativeScene.forReceiver.
+	transparent bool
 }
 
 // Validate checks the barrier segment for geometric and physical validity.
@@ -119,10 +124,18 @@ const coincidentCrossingToleranceM = 1e-9
 // diffraction with e = 0 and which silently raises the D_z cap from
 // DzCapSingle to DzCapDouble.  Panels with an empty ObstacleID are obstacles
 // of their own and are never merged.
+//
+// A panel of the receiver's own facade is not crossed at all. It is left out
+// here, before the merge, so that at a corner it shares with the next wall the
+// crossing that is kept is the next wall's.
 func FindBarrierCrossings(source, receiver geo.Point2D, barriers []BarrierSegment) []BarrierCrossing {
 	var crossings []BarrierCrossing
 
 	for i, b := range barriers {
+		if b.transparent {
+			continue
+		}
+
 		pt, _, ok := geo.SegmentIntersection(source, receiver, b.A, b.B)
 		if !ok {
 			continue

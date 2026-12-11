@@ -493,15 +493,14 @@ func computeNormativeReceiverLevels(
 
 // walkNormativeReceiver is the walk behind computeNormativeReceiverLevels: it
 // validates the receiver and the scene, splits the segments into speed-zone
-// parts, and runs one line-source walk per (part, operation, period), day and
-// night interleaved per operation, into one compensated sum per period. It
-// returns the two linear sums, which computeNormativeReceiverLevels turns
-// into levels.
+// parts, takes the receiver's own facade out of the scene, and runs one
+// line-source walk per (part, operation, period), day and night interleaved
+// per operation, into one compensated sum per period. It returns the two
+// linear sums, which computeNormativeReceiverLevels turns into levels.
 //
-// The validation and the split are repeated for every receiver; the
-// estimate's probe times them as the receiver's one-off cost
-// (normativeWalker.Begin), and its units are the line-source walks
-// (addNormativeWalk), in this order.
+// These preparations are repeated for every receiver; the estimate's probe
+// times them as the receiver's one-off cost (normativeWalker.Begin), and its
+// units are the line-source walks (addNormativeWalk), in this order.
 func walkNormativeReceiver(ctx context.Context, receiver ReceiverInput, scene NormativeScene) (float64, float64, error) {
 	done := ctx.Done()
 
@@ -516,6 +515,8 @@ func walkNormativeReceiver(ctx context.Context, receiver ReceiverInput, scene No
 	if err != nil {
 		return 0, 0, err
 	}
+
+	scene = scene.forReceiver(receiver)
 
 	for _, part := range parts {
 		for _, op := range part.segment.Operations {

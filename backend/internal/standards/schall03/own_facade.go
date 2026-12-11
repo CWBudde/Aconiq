@@ -1,0 +1,64 @@
+package schall03
+
+import (
+	"slices"
+
+	"github.com/aconiq/backend/internal/geo"
+)
+
+// forReceiver is the scene as one receiver hears it: the caller's scene for a
+// receiver that stands at no facade, and otherwise a scene in which the
+// receiver's own facade neither reflects to it nor shields it.
+//
+// 16. BImSchV Anlage 2 Nr. 2.2.10 puts the Immissionsort "auf der Fassade" and
+// leaves out reflections "an der zugehörigen Fassade". The own facade is every
+// wall and panel of the linked building in the facade's plane
+// (geo.FacadeKey.Coplanar); a neighbour's facade in the same plane is not.
+//
+//   - Reflection: the own facade's walls are taken out before any path is
+//     enumerated, so no path of any order touches one.
+//   - Inner faces: a path that ends on the inner side of another wall of the
+//     own building has run through the building to get there. Such a wall ends
+//     no path (ReflectingWall.endsNoPath).
+//   - Shielding: the own facade's panels stay in the scene, because the lateral
+//     paths round the whole obstacle, and a ring with a gap would offer them
+//     its ends. Only their crossings are ignored (BarrierSegment.transparent).
+//     The rest of the building shields on.
+//
+// The run and the estimate both walk this scene. It shares what it does not
+// change with the caller's and never writes to it: receivers are computed
+// over one scene concurrently.
+func (s NormativeScene) forReceiver(receiver ReceiverInput) NormativeScene {
+	key := receiver.OwnFacade
+	// A wall that states no building has an empty BuildingRef too.
+	if key == nil || key.BuildingRef == "" {
+		return s
+	}
+
+	walls := make([]ReflectingWall, 0, len(s.Walls))
+
+	for _, w := range s.Walls {
+		if w.BuildingRef == key.BuildingRef {
+			if key.Coplanar(w.A, w.B) {
+				continue
+			}
+
+			w.endsNoPath = w.InteriorSide != geo.LineSideNone &&
+				geo.SideOfLine(w.A, w.B, receiver.Point) == w.InteriorSide
+		}
+
+		walls = append(walls, w)
+	}
+
+	barriers := slices.Clone(s.Barriers)
+
+	for i, b := range barriers {
+		if b.BuildingRef == key.BuildingRef && key.Coplanar(b.A, b.B) {
+			barriers[i].transparent = true
+		}
+	}
+
+	s.Walls, s.Barriers = walls, barriers
+
+	return s
+}

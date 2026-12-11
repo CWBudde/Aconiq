@@ -63,6 +63,11 @@ type ReflectingWall struct {
 	// InteriorSide is the side of A→B the building's interior lies on, and
 	// none for a free-standing wall or an unstated one.
 	InteriorSide geo.LineSide `json:"interior_side,omitempty"`
+
+	// endsNoPath marks a wall of the receiver's own building whose inner side
+	// faces the receiver: no reflection path may end on it. Set per receiver
+	// by NormativeScene.forReceiver.
+	endsNoPath bool
 }
 
 // Validate checks the wall for geometric and physical validity.
@@ -428,14 +433,15 @@ func EnumerateReflectionPaths(source, receiver geo.Point2D, walls []ReflectingWa
 			continue
 		}
 
-		path := ReflectionPath{
-			Order:      1,
-			Walls:      []int{i},
-			Geometries: []ReflectionGeometry{rg},
-			TotalDist:  rg.DSO + rg.DOR,
-			DRho:       Table18AbsorptionLoss(w.Surface),
+		if !w.endsNoPath {
+			result = append(result, ReflectionPath{
+				Order:      1,
+				Walls:      []int{i},
+				Geometries: []ReflectionGeometry{rg},
+				TotalDist:  rg.DSO + rg.DOR,
+				DRho:       Table18AbsorptionLoss(w.Surface),
+			})
 		}
-		result = append(result, path)
 
 		current = append(current, candidate{
 			imageSource: rg.ImageSource,
@@ -497,13 +503,15 @@ func extendReflectionCandidates(c candidate, receiver geo.Point2D, walls []Refle
 		dRho := c.dRho + Table18AbsorptionLoss(w.Surface)
 		totalDist := rg.DSO + rg.DOR
 
-		*result = append(*result, ReflectionPath{
-			Order:      order,
-			Walls:      newWalls,
-			Geometries: newGeoms,
-			TotalDist:  totalDist,
-			DRho:       dRho,
-		})
+		if !w.endsNoPath {
+			*result = append(*result, ReflectionPath{
+				Order:      order,
+				Walls:      newWalls,
+				Geometries: newGeoms,
+				TotalDist:  totalDist,
+				DRho:       dRho,
+			})
+		}
 
 		*next = append(*next, candidate{
 			imageSource: newImage,
