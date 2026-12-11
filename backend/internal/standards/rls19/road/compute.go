@@ -117,8 +117,8 @@ func PrepareScene(sources []RoadSource, barriers []Barrier, cfg PropagationConfi
 
 // prepareScene is PrepareScene without the configuration check, for the callers
 // that have already made it against the per-receiver configuration. Only
-// ReceiverHeightM differs between that configuration and this one, and nothing
-// below reads it.
+// what forReceiver sets differs between that configuration and this one, and
+// nothing below reads it.
 func prepareScene(sources []RoadSource, barriers []Barrier, cfg PropagationConfig) (*Scene, error) {
 	if len(sources) == 0 && len(cfg.ParkingSources) == 0 {
 		return nil, errors.New("at least one road source or parking source is required")
@@ -266,8 +266,7 @@ func ValidateReceivers(receivers []geo.PointReceiver, cfg PropagationConfig) err
 			return fmt.Errorf("receiver %q coordinates are not finite", receiver.ID)
 		}
 
-		receiverCfg := cfg
-		receiverCfg.ReceiverHeightM = receiver.HeightM
+		receiverCfg := cfg.forReceiver(receiver)
 
 		if err := receiverCfg.Validate(); err != nil {
 			return fmt.Errorf("%w", err)
@@ -320,11 +319,9 @@ func PrepareSceneForContext(
 		return nil, errors.New("at least one receiver is required")
 	}
 
-	// The first receiver's height, as computeReceivers would have used it:
-	// ReceiverHeightM is the one config field a receiver overrides, and
-	// PrepareScene reads it only to validate it.
-	firstCfg := cfg
-	firstCfg.ReceiverHeightM = receivers[0].HeightM
+	// The first receiver's config, as computeReceivers would have used it. Of
+	// what it overrides, PrepareScene reads the height, only to validate it.
+	firstCfg := cfg.forReceiver(receivers[0])
 
 	scene, err := PrepareScene(sources, barriers, firstCfg)
 	if err == nil {
@@ -665,8 +662,7 @@ func computeReceivers(
 			return nil, fmt.Errorf("receiver %q coordinates are not finite", receiver.ID)
 		}
 
-		receiverCfg := cfg
-		receiverCfg.ReceiverHeightM = receiver.HeightM
+		receiverCfg := cfg.forReceiver(receiver)
 
 		err = receiverCfg.Validate()
 		if err != nil {

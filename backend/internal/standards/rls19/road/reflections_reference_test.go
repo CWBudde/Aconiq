@@ -94,6 +94,7 @@ func (f *reflectorField) referenceFirstOrder(
 			imagePoint:       img,
 			reflectorClasses: [2]int32{w.ownerClass, 0},
 			bounces:          1,
+			lastWall:         int32(i),
 		})
 	}
 
@@ -145,6 +146,7 @@ func (f *reflectorField) referenceSecondOrder(
 
 			path, ok := secondOrderPath(w1, w2, img1, source, receiver, sourceZ, dz)
 			if ok {
+				path.lastWall = int32(j)
 				paths = append(paths, path)
 			}
 		}

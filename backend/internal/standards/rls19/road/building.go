@@ -76,7 +76,19 @@ func (b Building) asReflector() Reflector {
 		Geometry:         closedPolygon(b.Footprint),
 		HeightM:          b.HeightM,
 		ReflectionLossDB: b.ReflectionLossDB,
+		buildingRef:      b.featureRef(),
+		interior:         geo.RingInteriorSide(b.Footprint),
 	}
+}
+
+// featureRef is the model feature the building is or is a part of, which is
+// what a receiver's facade link names.
+func (b Building) featureRef() string {
+	if b.BuildingRef != "" {
+		return b.BuildingRef
+	}
+
+	return b.ID
 }
 
 // closedPolygon returns pts with the first vertex appended at the end when

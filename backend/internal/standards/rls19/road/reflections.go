@@ -64,6 +64,13 @@ type Reflector struct {
 	// When it is zero or unset the loss falls back to the Tabelle 8 facade row
 	// (0.5 dB) — see effectiveLoss.
 	ReflectionLossDB float64 `json:"reflection_loss_db,omitempty"`
+
+	// buildingRef and interior are set on the walls of a Building: the model
+	// feature they belong to (Building.featureRef), and the side of each wall,
+	// walked in Geometry's order, that its interior is on. A reflector given
+	// as such belongs to no building, whatever its ID.
+	buildingRef string
+	interior    geo.LineSide
 }
 
 // Validate checks a reflector definition.
@@ -143,6 +150,9 @@ type reflectedPath struct {
 	// no allocation of its own.
 	reflectorClasses [2]int32
 	bounces          int
+
+	// lastWall is the wall of the last bounce, by its index in the field.
+	lastWall int32
 }
 
 // wallSeg is an internal view of one wall segment from a Reflector.
@@ -157,6 +167,14 @@ type wallSeg struct {
 	// its reflectors, so that dropping them from its shielding compares
 	// integers rather than strings — see reflectorField.bindBarriers.
 	ownerClass int32
+
+	// buildingRef and interior are the Reflector's; buildingClass is
+	// buildingRef as a small integer, or noBuildingClass for a wall of no
+	// building. It differs from ownerClass where one building is several
+	// reflectors, or where an explicit reflector shares a building's ID.
+	buildingRef   string
+	interior      geo.LineSide
+	buildingClass int32
 
 	// bbox is the segment's own bounding box, kept so that a prune can reject
 	// the wall without touching its endpoints again.
@@ -184,7 +202,9 @@ func reflectorWalls(reflectors []Reflector) []wallSeg {
 	for _, r := range reflectors {
 		loss := r.effectiveLoss()
 		for i := range len(r.Geometry) - 1 {
-			walls = append(walls, newWallSeg(r.Geometry[i], r.Geometry[i+1], r.ID, loss, r.HeightM))
+			wall := newWallSeg(r.Geometry[i], r.Geometry[i+1], r.ID, loss, r.HeightM)
+			wall.buildingRef, wall.interior = r.buildingRef, r.interior
+			walls = append(walls, wall)
 		}
 	}
 
@@ -243,6 +263,10 @@ type reflectorField struct {
 	classOf      map[string]int32
 	barrierClass []int32
 
+	// buildingOf maps every building the walls belong to, by the feature a
+	// receiver's facade link names it by, to its class.
+	buildingOf map[string]int32
+
 	// all is 0..len(walls)-1, the candidate list that narrows nothing. It is
 	// held rather than built so that the unindexed path allocates nothing per
 	// call either.
@@ -261,6 +285,7 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 	// An owner's class is the index of its first wall, so the same reflectors
 	// always get the same numbers.
 	classOf := make(map[string]int32)
+	buildingOf := make(map[string]int32)
 
 	for i := range walls {
 		class, ok := classOf[walls[i].ownerID]
@@ -270,6 +295,20 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 		}
 
 		walls[i].ownerClass = class
+		walls[i].buildingClass = noBuildingClass
+
+		ref := walls[i].buildingRef
+		if ref == "" {
+			continue
+		}
+
+		building, ok := buildingOf[ref]
+		if !ok {
+			building = int32(i)
+			buildingOf[ref] = building
+		}
+
+		walls[i].buildingClass = building
 	}
 
 	field := reflectorField{
@@ -279,6 +318,7 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 		}),
 		classOf:      classOf,
 		barrierClass: nil,
+		buildingOf:   buildingOf,
 		all:          appendAllIndices(nil, len(walls)),
 		bounds:       geo.BBox{},
 		boundsOK:     false,
@@ -301,6 +341,10 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 // with. Owner classes are wall indices and never negative, so it matches no
 // mirrored path's reflector.
 const noReflectorClass int32 = -1
+
+// noBuildingClass is the class of a wall that is not a building's. Building
+// classes are wall indices, like owner classes.
+const noBuildingClass int32 = -1
 
 // bindBarriers records, per barrier, the class of the reflector that shares
 // its ID. The field's mirrored paths can only be shielded against the barrier
@@ -326,6 +370,57 @@ func (f *reflectorField) exclusion(rp *reflectedPath) reflectorExclusion {
 		classes:      rp.reflectorClasses,
 		count:        rp.bounces,
 	}
+}
+
+// ownFacade is a receiver's facade link, resolved against one field. The zero
+// value is a receiver without a link, or with one to a building that has no
+// wall in the field.
+type ownFacade struct {
+	key      *geo.FacadeKey
+	building int32
+}
+
+// ownFacade resolves a receiver's facade link, which may be nil.
+func (f *reflectorField) ownFacade(key *geo.FacadeKey) ownFacade {
+	if key == nil {
+		return ownFacade{}
+	}
+
+	building, ok := f.buildingOf[key.BuildingRef]
+	if !ok {
+		return ownFacade{}
+	}
+
+	return ownFacade{key: key, building: building}
+}
+
+// endsOnOwnFacade reports whether rp is a path the receiver does not count
+// because its last bounce is on the building the receiver stands at:
+//
+//   - on the receiver's own facade, meaning every wall of that building in the
+//     facade's plane. RLS-19 Section 1, Immissionsort, Anmerkung, leaves these
+//     out, whatever the path did before: opposite → own goes, own → opposite
+//     stays.
+//   - on the inner side of any of its walls. Such a path reaches the receiver
+//     through the building, and only counts anywhere because the shielding
+//     exclusion is per building (see reflectedPathShielding).
+//
+// What is left is a wall of the same building the receiver sees from outside,
+// such as the wing of an L, which reflects like any other.
+func (f *reflectorField) endsOnOwnFacade(rp *reflectedPath, receiver geo.Point2D, own ownFacade) bool {
+	if own.key == nil {
+		return false
+	}
+
+	wall := &f.walls[rp.lastWall]
+	if wall.buildingClass != own.building {
+		return false
+	}
+
+	fromInside := wall.interior != geo.LineSideNone &&
+		geo.SideOfLine(wall.a, wall.b, receiver) == wall.interior
+
+	return fromInside || own.key.Coplanar(wall.a, wall.b)
 }
 
 // reflectionEndToleranceM is how far past either end of a wall a specular
@@ -498,6 +593,7 @@ func (f *reflectorField) appendFirstOrder(
 			imagePoint:       img,
 			reflectorClasses: [2]int32{w.ownerClass, 0},
 			bounces:          1,
+			lastWall:         int32(i),
 		})
 	}
 
@@ -536,10 +632,12 @@ func (f *reflectorField) appendSecondOrder(
 		img1 := mirrorPoint(source, w1.a, w1.b) // image after 1st bounce
 
 		for _, k := range admitted {
-			w2 := &f.walls[mirrors.pairs[k].other]
+			last := mirrors.pairs[k].other
+			w2 := &f.walls[last]
 
 			path, ok := secondOrderPath(w1, w2, img1, source, receiver, sourceZ, dz)
 			if ok {
+				path.lastWall = last
 				paths = append(paths, path)
 			}
 		}
