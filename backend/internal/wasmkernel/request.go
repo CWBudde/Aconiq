@@ -78,6 +78,16 @@ func (s *TerrainStore) PrepareComputeRequest(input []byte) (ComputeRequest, erro
 		req.Receivers = req.Grid.Receivers()
 	}
 
+	// A building `aconiq run` would refuse — a courtyard ring of two points,
+	// say — is refused here too, in its words, rather than computed as a few
+	// stray walls. The CLI checks them as it extracts them; nothing on the
+	// propagation path does.
+	for _, building := range req.Config.Buildings {
+		if err := building.Validate(); err != nil {
+			return ComputeRequest{}, fmt.Errorf("%w", err)
+		}
+	}
+
 	req.Config = withPropagationDefaults(req.Config)
 
 	// The terrain is the ground h_m is measured above as well as the one
