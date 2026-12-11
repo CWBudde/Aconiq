@@ -387,13 +387,20 @@ geometry conventions from feature properties.
   `POST /api/v1/sources/split-road` and the browser's `splitRoad`) becomes two
   line sources with the ids `<id>-forward` and `<id>-backward`. Each carries
   `split_from` — the id of the road it was split from, a string the run does
-  not read — its own `lane_count`, its share of every `traffic_*` count, and
-  `review_status` = `proposed`. The forward half runs in the drawn direction,
-  the backward half reversed, each moved onto its own carriageway; the backward
-  half's `gradient_percent` (or `road_gradient_percent`) changes sign, because
-  the gradient is signed along the direction of travel. `evidence`
-  is not carried over: the halves are new lines, and an image they were traced
-  from is recorded on them afresh. `osm_*` keys are kept.
+  not read — its own `lane_count`, its share of every `traffic_*` count,
+  `inherited_traffic_share`, and `review_status` = `proposed`. The forward half
+  runs in the drawn direction, the backward half reversed, each moved onto its
+  own carriageway; the backward half's `gradient_percent` (or
+  `road_gradient_percent`) changes sign, because the gradient is signed along
+  the direction of travel. `evidence` is not carried over: the halves are new
+  lines, and an image they were traced
+  from is recorded on them afresh. `osm_*` keys are kept. A rail line — one with
+  `railway`, a `rail_*` or `schall03_*` property or a train count — is refused.
+- `inherited_traffic_share`, in (0, 1], is the share of the run-wide traffic
+  defaults a road source takes for the counts it does not carry itself; absent
+  means all of them. A split sets it, so that two halves of a road without
+  counts of its own carry the run's traffic once. It never scales a `traffic_*`
+  property of the feature. `rls19-road`, `cnossos-road` and `bub-road` read it.
 
 - When `3D` coordinates are present, the vertex `z` values are mapped to
   per-vertex road elevations for rising / descending roads.

@@ -15,7 +15,8 @@ func openapiSourcePathItems() map[string]any {
 					"offset the run applies to a source line. z values and `centerline_elevations` follow their " +
 					"vertices. Each half copies the road's properties without `lanes`, `lane_count` and `evidence`, " +
 					"and sets `lane_count`, `split_from` and `review_status: proposed`; every `traffic_*` count is " +
-					"divided by `forward_share` so the two sum back to the road's. It reads no project and writes " +
+					"divided by `forward_share` so the two sum back to the road's, and `inherited_traffic_share` gives " +
+					"each half the same share of the counts the road leaves to the run's defaults. It reads no project and writes " +
 					"nothing: the client replaces the road with the two features, attaches their evidence, and saves. " +
 					"The browser's WebAssembly kernel answers from the same Go code (`aconiq.splitRoad`).",
 				"requestBody": map[string]any{

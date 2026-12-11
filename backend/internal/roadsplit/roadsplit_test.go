@@ -339,6 +339,24 @@ func TestSplitPropertiesAreCopiedAndOverridden(t *testing.T) {
 	}
 }
 
+// A count the road leaves to the run's defaults cannot be divided here, so
+// each half says which share of the default it takes.
+func TestSplitNamesTheShareOfInheritedTraffic(t *testing.T) {
+	t.Parallel()
+
+	opts := roadsplit.Options{ForwardLanes: 1, BackwardLanes: 1, ForwardShare: 0.75}
+
+	out := split(t, roadFeature(t, `[[0,0],[100,0]]`, ""), opts)
+	if f, b := out[0].Properties["inherited_traffic_share"], out[1].Properties["inherited_traffic_share"]; f != 0.75 || b != 0.25 {
+		t.Errorf("inherited_traffic_share = %v / %v, want 0.75 / 0.25", f, b)
+	}
+
+	again := split(t, roadFeature(t, `[[0,0],[100,0]]`, `,"inherited_traffic_share":0.5`), opts)
+	if f, b := again[0].Properties["inherited_traffic_share"], again[1].Properties["inherited_traffic_share"]; f != 0.375 || b != 0.125 {
+		t.Errorf("a half split again = %v / %v, want 0.375 / 0.125", f, b)
+	}
+}
+
 func TestSplitDefaultsTheShareToHalf(t *testing.T) {
 	t.Parallel()
 
@@ -382,6 +400,15 @@ func TestSplitRefuses(t *testing.T) {
 		{"geographic crs", "EPSG:4326", string(roadFeature(t, line, "")), ok, "geographic"},
 		{"no crs", "", string(roadFeature(t, line, "")), ok, "crs is required"},
 		{"text traffic", testCRS, string(roadFeature(t, line, `,"traffic_day_heavy_vph":"lots"`)), ok, "traffic_day_heavy_vph"},
+		{"NaN traffic", testCRS, string(roadFeature(t, line, `,"traffic_day_heavy_vph":"NaN"`)), ok, "traffic_day_heavy_vph"},
+		{"infinite traffic", testCRS, string(roadFeature(t, line, `,"traffic_day_heavy_vph":"-Inf"`)), ok, "traffic_day_heavy_vph"},
+		{"NaN gradient", testCRS, string(roadFeature(t, line, `,"gradient_percent":"NaN"`)), ok, "gradient_percent"},
+		{"NaN inherited share", testCRS, string(roadFeature(t, line, `,"inherited_traffic_share":"NaN"`)), ok, "inherited_traffic_share"},
+		{"inherited share above 1", testCRS, string(roadFeature(t, line, `,"inherited_traffic_share":1.5`)), ok, "inherited_traffic_share"},
+		{"osm railway", testCRS, string(roadFeature(t, line, `,"railway":"tram"`)), ok, "railway"},
+		{"schall 03 track", testCRS, string(roadFeature(t, line, `,"schall03_operations":[]`)), ok, "schall03_operations"},
+		{"rail attributes", testCRS, string(roadFeature(t, line, `,"rail_train_class":"mixed"`)), ok, "rail_train_class"},
+		{"train counts", testCRS, string(roadFeature(t, line, `,"traffic_day_trains_per_hour":4`)), ok, "traffic_day_trains_per_hour"},
 		{"elevations mismatch", testCRS, string(roadFeature(t, line, `,"centerline_elevations":[1,2,3]`)), ok, "centerline_elevations"},
 		{"not a feature", testCRS, `[1,2]`, ok, "feature"},
 	}

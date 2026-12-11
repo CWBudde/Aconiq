@@ -1017,6 +1017,7 @@ export function buildRoadSources(
       "reflection_surcharge_db",
     );
     const laneCount = resolveLaneCount(feature);
+    const trafficShare = resolveInheritedTrafficShare(feature);
     centerlines.forEach((centerline, index) => {
       if (centerline.length < 2) return;
       sources.push({
@@ -1074,55 +1075,63 @@ export function buildRoadSources(
         }),
         ...(laneCount !== undefined && { lane_count: laneCount }),
         traffic_day: {
-          pkw_per_hour: resolveFeatureNumber(
+          pkw_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_day_pkw"],
+            "traffic_day_pkw",
             900,
+            trafficShare,
           ),
-          lkw1_per_hour: resolveFeatureNumber(
+          lkw1_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_day_lkw1"],
+            "traffic_day_lkw1",
             40,
+            trafficShare,
           ),
-          lkw2_per_hour: resolveFeatureNumber(
+          lkw2_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_day_lkw2"],
+            "traffic_day_lkw2",
             60,
+            trafficShare,
           ),
-          krad_per_hour: resolveFeatureNumber(
+          krad_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_day_krad"],
+            "traffic_day_krad",
             10,
+            trafficShare,
           ),
         },
         traffic_night: {
-          pkw_per_hour: resolveFeatureNumber(
+          pkw_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_night_pkw"],
+            "traffic_night_pkw",
             200,
+            trafficShare,
           ),
-          lkw1_per_hour: resolveFeatureNumber(
+          lkw1_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_night_lkw1"],
+            "traffic_night_lkw1",
             10,
+            trafficShare,
           ),
-          lkw2_per_hour: resolveFeatureNumber(
+          lkw2_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_night_lkw2"],
+            "traffic_night_lkw2",
             20,
+            trafficShare,
           ),
-          krad_per_hour: resolveFeatureNumber(
+          krad_per_hour: resolveTraffic(
             feature,
             params,
-            ["traffic_night_krad"],
+            "traffic_night_krad",
             2,
+            trafficShare,
           ),
         },
       });
@@ -1154,6 +1163,39 @@ function resolveLaneCount(feature: ModelFeature): number | undefined {
     );
   }
   return value;
+}
+
+/**
+ * The share of the run-wide traffic defaults a source takes, as the CLI's
+ * `inheritedTrafficShare` reads it: all of them, unless the feature is half
+ * of a split road, and refused in the CLI's words outside (0, 1].
+ */
+function resolveInheritedTrafficShare(feature: ModelFeature): number {
+  const raw = feature.properties?.["inherited_traffic_share"];
+  if (raw == null || (typeof raw === "string" && raw.trim() === "")) return 1;
+  const value =
+    typeof raw === "number" || typeof raw === "string"
+      ? Number(raw)
+      : Number.NaN;
+  if (!(value > 0 && value <= 1)) {
+    throw new Error(
+      `feature "${feature.id}": inherited_traffic_share must be in (0, 1]`,
+    );
+  }
+  return value;
+}
+
+/** A traffic count: the feature's own, or its share of the run's default. */
+function resolveTraffic(
+  feature: ModelFeature,
+  params: Record<string, string>,
+  key: string,
+  fallback: number,
+  share: number,
+): number {
+  return (
+    getFeatureNumber(feature, key) ?? parseNumber(params, key, fallback) * share
+  );
 }
 
 function resolveFeatureNumber(

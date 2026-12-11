@@ -465,6 +465,44 @@ describe("buildRoadSources", () => {
       );
     });
   });
+
+  // Half of a split road takes its share of the run's defaults, as the CLI's
+  // `inheritedTrafficShare` applies it, so the two halves are the road once.
+  describe("inherited_traffic_share", () => {
+    const half = (properties: Record<string, unknown>): ModelFeature => ({
+      id: "half",
+      kind: "source",
+      sourceType: "line",
+      properties,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
+    });
+
+    it("scales the run's defaults and not the feature's own counts", () => {
+      const [source] = buildRoadSources(
+        [half({ inherited_traffic_share: 0.25, traffic_day_lkw1: 8 })],
+        { traffic_day_pkw: "1200" },
+      );
+      expect(source?.traffic_day).toEqual({
+        pkw_per_hour: 300,
+        lkw1_per_hour: 8,
+        lkw2_per_hour: 15,
+        krad_per_hour: 2.5,
+      });
+      expect(source?.traffic_night.pkw_per_hour).toBe(50);
+    });
+
+    it.each([0, 1.5, "half"])("refuses a share of %s", (value) => {
+      expect(() =>
+        buildRoadSources([half({ inherited_traffic_share: value })], {}),
+      ).toThrow('feature "half": inherited_traffic_share must be in (0, 1]');
+    });
+  });
 });
 
 describe("overpassWayToFeature", () => {

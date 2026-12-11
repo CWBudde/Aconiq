@@ -116,6 +116,11 @@ func roadSourceExtraction(options cnossosRoadRunOptions, spec roadSourceSpec) so
 // buildRoadSource merges the run options with one feature's property overrides
 // into a single road source.
 func buildRoadSource(feature modelgeojson.Feature, options cnossosRoadRunOptions, spec roadSourceSpec, sourceID string, line []geo.Point2D) (cnossosroad.RoadSource, error) {
+	trafficShare, err := inheritedTrafficShare(feature.Properties)
+	if err != nil {
+		return cnossosroad.RoadSource{}, domainerrors.New(domainerrors.KindValidation, spec.scope, fmt.Sprintf("feature %q", feature.ID), err)
+	}
+
 	source := cnossosroad.RoadSource{
 		ID:                sourceID,
 		Centerline:        line,
@@ -128,22 +133,22 @@ func buildRoadSource(feature modelgeojson.Feature, options cnossosRoadRunOptions
 		TemperatureC:      options.TemperatureC,
 		StuddedTyreShare:  options.StuddedTyreShare,
 		TrafficDay: cnossosroad.TrafficPeriod{
-			LightVehiclesPerHour:      options.TrafficDayLightVPH,
-			MediumVehiclesPerHour:     options.TrafficDayMediumVPH,
-			HeavyVehiclesPerHour:      options.TrafficDayHeavyVPH,
-			PoweredTwoWheelersPerHour: options.TrafficDayPTWVPH,
+			LightVehiclesPerHour:      options.TrafficDayLightVPH * trafficShare,
+			MediumVehiclesPerHour:     options.TrafficDayMediumVPH * trafficShare,
+			HeavyVehiclesPerHour:      options.TrafficDayHeavyVPH * trafficShare,
+			PoweredTwoWheelersPerHour: options.TrafficDayPTWVPH * trafficShare,
 		},
 		TrafficEvening: cnossosroad.TrafficPeriod{
-			LightVehiclesPerHour:      options.TrafficEveningLightVPH,
-			MediumVehiclesPerHour:     options.TrafficEveningMediumVPH,
-			HeavyVehiclesPerHour:      options.TrafficEveningHeavyVPH,
-			PoweredTwoWheelersPerHour: options.TrafficEveningPTWVPH,
+			LightVehiclesPerHour:      options.TrafficEveningLightVPH * trafficShare,
+			MediumVehiclesPerHour:     options.TrafficEveningMediumVPH * trafficShare,
+			HeavyVehiclesPerHour:      options.TrafficEveningHeavyVPH * trafficShare,
+			PoweredTwoWheelersPerHour: options.TrafficEveningPTWVPH * trafficShare,
 		},
 		TrafficNight: cnossosroad.TrafficPeriod{
-			LightVehiclesPerHour:      options.TrafficNightLightVPH,
-			MediumVehiclesPerHour:     options.TrafficNightMediumVPH,
-			HeavyVehiclesPerHour:      options.TrafficNightHeavyVPH,
-			PoweredTwoWheelersPerHour: options.TrafficNightPTWVPH,
+			LightVehiclesPerHour:      options.TrafficNightLightVPH * trafficShare,
+			MediumVehiclesPerHour:     options.TrafficNightMediumVPH * trafficShare,
+			HeavyVehiclesPerHour:      options.TrafficNightHeavyVPH * trafficShare,
+			PoweredTwoWheelersPerHour: options.TrafficNightPTWVPH * trafficShare,
 		},
 	}
 

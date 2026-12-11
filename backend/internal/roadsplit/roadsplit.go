@@ -49,6 +49,14 @@ const (
 	PropertyLaneCount = "lane_count"
 	PropertySplitFrom = "split_from"
 
+	// PropertyInheritedTrafficShare is the share, in (0, 1], of every run-wide
+	// traffic default a source takes. The split divides the counts a road
+	// carries itself, but one it leaves to the run is not known until the run:
+	// without the share each half would take the whole default, and the two
+	// together twice the road's traffic. A run scales the default by it; a
+	// count the feature names is its own and is not scaled.
+	PropertyInheritedTrafficShare = "inherited_traffic_share"
+
 	// ReviewStatusProposed is the review status a split comes back with.
 	ReviewStatusProposed = "proposed"
 )
@@ -75,7 +83,7 @@ var gradientProperties = []string{"gradient_percent", "road_gradient_percent"}
 
 // trafficPrefix marks a traffic property. Every one of them is an hourly
 // count (traffic_day_pkw, traffic_night_lkw2, traffic_day_light_vph,
-// traffic_evening_ptw_vph, traffic_day_trains_per_hour, …) and divides
+// traffic_evening_ptw_vph, …) and divides
 // between the directions; a share or percentage under the prefix would not,
 // so those suffixes are left as they are.
 const trafficPrefix = "traffic_"
@@ -232,6 +240,10 @@ func validate(feature modelgeojson.Feature, opts Options) error {
 		return refuse(fmt.Sprintf("feature %q is not a line source (source_type %q)", feature.ID, feature.SourceType))
 	}
 
+	if key, ok := railProperty(feature.Properties); ok {
+		return refuse(fmt.Sprintf("feature %q is a rail line (it carries %s), not a road: it has no lanes to split", feature.ID, key))
+	}
+
 	if feature.GeometryType != modelgeojson.GeometryTypeLineString {
 		return refuse(fmt.Sprintf("feature %q is a %s: split each LineString on its own", feature.ID, feature.GeometryType))
 	}
@@ -253,6 +265,27 @@ func validate(feature modelgeojson.Feature, opts Options) error {
 	}
 
 	return nil
+}
+
+// railProperty names the property that makes a line source a rail line, if
+// one does. The model gives road and rail the same kind and source_type, so
+// it is told by what the imports and the Schall 03 and CNOSSOS rail modules
+// write: OSM's railway, the rail_ and schall03_ attributes, a train count.
+// The map's isRailSource asks the same question before it offers the split.
+func railProperty(props map[string]any) (string, bool) {
+	for _, key := range sortedKeys(props) {
+		value := props[key]
+		if value == nil || value == "" {
+			continue
+		}
+
+		if key == "railway" || strings.HasPrefix(key, "rail_") || strings.HasPrefix(key, "schall03_") ||
+			strings.HasSuffix(key, "_trains_per_hour") {
+			return key, true
+		}
+	}
+
+	return "", false
 }
 
 // vertex is one centreline vertex, with its z when the geometry carries one.
@@ -358,6 +391,18 @@ func splitProperties(feature modelgeojson.Feature, opts Options) (map[string]any
 		forward[key], backward[key] = value, 0-value
 	}
 
+	// A half that is split again divides the share it already has.
+	inherited, ok, err := countValue(feature.Properties[PropertyInheritedTrafficShare])
+	if err != nil || (ok && !(inherited > 0 && inherited <= 1)) {
+		return nil, nil, refuse(fmt.Sprintf("feature %q: property %q must be a number in (0, 1]", feature.ID, PropertyInheritedTrafficShare))
+	}
+
+	if !ok {
+		inherited = 1
+	}
+
+	forward[PropertyInheritedTrafficShare], backward[PropertyInheritedTrafficShare] = divide(inherited, opts.ForwardShare)
+
 	forward[PropertyLaneCount] = float64(opts.ForwardLanes)
 	backward[PropertyLaneCount] = float64(opts.BackwardLanes)
 
@@ -436,6 +481,11 @@ func countValue(raw any) (float64, bool, error) {
 		f, err := strconv.ParseFloat(trimmed, 64)
 		if err != nil {
 			return 0, false, fmt.Errorf("parse %q: %w", trimmed, err)
+		}
+
+		// ParseFloat reads "NaN" and "Inf"; JSON cannot carry either back.
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, false, fmt.Errorf("%q is not a finite number", trimmed)
 		}
 
 		return f, true, nil

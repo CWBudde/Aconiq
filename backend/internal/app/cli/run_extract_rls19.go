@@ -8,6 +8,7 @@ import (
 
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/roadsplit"
 	rls19road "github.com/aconiq/backend/internal/standards/rls19/road"
 )
 
@@ -24,6 +25,7 @@ var rls19AcousticOverrideKeys = []string{
 	runParams.StreetWidthM.key(),
 	runParams.TrafficDayPkw.key(), runParams.TrafficDayLkw1.key(), runParams.TrafficDayLkw2.key(), runParams.TrafficDayKrad.key(),
 	runParams.TrafficNightPkw.key(), runParams.TrafficNightLkw1.key(), runParams.TrafficNightLkw2.key(), runParams.TrafficNightKrad.key(),
+	roadsplit.PropertyInheritedTrafficShare,
 }
 
 // rls19FeatureHasAcousticOverrides reports whether a source feature carries any
@@ -78,6 +80,26 @@ func resolveRLS19LaneCount(properties map[string]any) (int, error) {
 	}
 
 	return int(value), nil
+}
+
+// inheritedTrafficShare reads the share of the run-wide traffic defaults a
+// source takes: the whole unless the feature is half of a split road
+// (roadsplit.PropertyInheritedTrafficShare).
+func inheritedTrafficShare(properties map[string]any) (float64, error) {
+	value, ok, err := propertyFloat(properties, roadsplit.PropertyInheritedTrafficShare)
+	if err != nil {
+		return 0, err
+	}
+
+	if !ok {
+		return 1, nil
+	}
+
+	if !(value > 0 && value <= 1) {
+		return 0, errors.New(roadsplit.PropertyInheritedTrafficShare + " must be in (0, 1]")
+	}
+
+	return value, nil
 }
 
 func validateRLS19DirectionalSurfaceTypes(feature modelgeojson.Feature, directionalSources []rls19DirectionalSourceSpec, defaultSurface string) error {
@@ -490,6 +512,11 @@ func buildRLS19RoadSource(feature modelgeojson.Feature, options rls19RoadRunOpti
 		return rls19road.RoadSource{}, rls19RoadFeatureError(feature, err)
 	}
 
+	trafficShare, err := inheritedTrafficShare(properties)
+	if err != nil {
+		return rls19road.RoadSource{}, rls19RoadFeatureError(feature, err)
+	}
+
 	source := rls19road.RoadSource{
 		ID:                   sourceID,
 		Centerline:           directional.Geometry.Centerline,
@@ -508,16 +535,16 @@ func buildRLS19RoadSource(feature modelgeojson.Feature, options rls19RoadRunOpti
 		BuildingHeightM:   0,
 		StreetWidthM:      0,
 		TrafficDay: rls19road.TrafficInput{
-			PkwPerHour:  options.TrafficDayPkw,
-			Lkw1PerHour: options.TrafficDayLkw1,
-			Lkw2PerHour: options.TrafficDayLkw2,
-			KradPerHour: options.TrafficDayKrad,
+			PkwPerHour:  options.TrafficDayPkw * trafficShare,
+			Lkw1PerHour: options.TrafficDayLkw1 * trafficShare,
+			Lkw2PerHour: options.TrafficDayLkw2 * trafficShare,
+			KradPerHour: options.TrafficDayKrad * trafficShare,
 		},
 		TrafficNight: rls19road.TrafficInput{
-			PkwPerHour:  options.TrafficNightPkw,
-			Lkw1PerHour: options.TrafficNightLkw1,
-			Lkw2PerHour: options.TrafficNightLkw2,
-			KradPerHour: options.TrafficNightKrad,
+			PkwPerHour:  options.TrafficNightPkw * trafficShare,
+			Lkw1PerHour: options.TrafficNightLkw1 * trafficShare,
+			Lkw2PerHour: options.TrafficNightLkw2 * trafficShare,
+			KradPerHour: options.TrafficNightKrad * trafficShare,
 		},
 	}
 

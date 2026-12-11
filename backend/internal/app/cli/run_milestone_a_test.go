@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"math"
 	"strings"
 	"testing"
 
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/roadsplit"
 	bebexposure "github.com/aconiq/backend/internal/standards/beb/exposure"
 	bubroad "github.com/aconiq/backend/internal/standards/bub/road"
 	bufaircraft "github.com/aconiq/backend/internal/standards/buf/aircraft"
@@ -696,6 +698,89 @@ func TestExtractRLS19RoadSourcesRefusesFractionalLaneCount(t *testing.T) {
 	_, _, err := extractRLS19RoadSources(model, laneCountTestOptions(), []string{"line"})
 	if err == nil || !strings.Contains(err.Error(), "lane_count must be an integer >= 1") {
 		t.Fatalf("expected a lane_count refusal, got %v", err)
+	}
+}
+
+// A split puts each half at the centre of its carriageway, which is the
+// reference line Bild 6 places the source from, so the run's own lane_count
+// offset comes on top: of a two-lane half the centre of the outer lane,
+// 5.25 m off the road's axis, and of a one-lane half its only lane, 1.75 m.
+// And traffic the road leaves to the run is the run's once, not per half.
+func TestExtractRLS19RoadSourcesFromASplitRoad(t *testing.T) {
+	t.Parallel()
+
+	model := mustNormalizeModel(t, `{"type": "FeatureCollection", "features": [{
+      "type": "Feature",
+      "properties": {"id": "rd", "kind": "source", "source_type": "line", "traffic_day_pkw": 1000},
+      "geometry": {"type": "LineString", "coordinates": [[0,0],[100,0]]}
+    }]}`)
+
+	halves, err := roadsplit.Split(model.Features[0], roadsplit.Options{ForwardLanes: 2, BackwardLanes: 1, ForwardShare: 0.6})
+	if err != nil {
+		t.Fatalf("split: %v", err)
+	}
+
+	model.Features = halves[:]
+	options := laneCountTestOptions()
+
+	sources, _, err := extractRLS19RoadSources(model, options, []string{"line"})
+	if err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+
+	for i, wantY := range []float64{-5.25, 1.75} {
+		for _, p := range sources[i].EffectiveCenterline() {
+			if math.Abs(p.Y-wantY) > 1e-9 {
+				t.Errorf("%s: source line at y = %g, want %g", sources[i].ID, p.Y, wantY)
+			}
+		}
+	}
+
+	fwd, back := sources[0], sources[1]
+	for name, got := range map[string][3]float64{
+		"day pkw (own)":          {fwd.TrafficDay.PkwPerHour, back.TrafficDay.PkwPerHour, 1000},
+		"day lkw1 (inherited)":   {fwd.TrafficDay.Lkw1PerHour, back.TrafficDay.Lkw1PerHour, options.TrafficDayLkw1},
+		"day lkw2 (inherited)":   {fwd.TrafficDay.Lkw2PerHour, back.TrafficDay.Lkw2PerHour, options.TrafficDayLkw2},
+		"day krad (inherited)":   {fwd.TrafficDay.KradPerHour, back.TrafficDay.KradPerHour, options.TrafficDayKrad},
+		"night pkw (inherited)":  {fwd.TrafficNight.PkwPerHour, back.TrafficNight.PkwPerHour, options.TrafficNightPkw},
+		"night lkw1 (inherited)": {fwd.TrafficNight.Lkw1PerHour, back.TrafficNight.Lkw1PerHour, options.TrafficNightLkw1},
+		"night lkw2 (inherited)": {fwd.TrafficNight.Lkw2PerHour, back.TrafficNight.Lkw2PerHour, options.TrafficNightLkw2},
+		"night krad (inherited)": {fwd.TrafficNight.KradPerHour, back.TrafficNight.KradPerHour, options.TrafficNightKrad},
+	} {
+		if math.Abs(got[0]-0.6*got[2]) > 1e-9 || math.Abs(got[1]-0.4*got[2]) > 1e-9 {
+			t.Errorf("%s: forward %g, backward %g, want 0.6 / 0.4 of %g", name, got[0], got[1], got[2])
+		}
+	}
+}
+
+func TestExtractRoadSourcesScaleInheritedTrafficOnly(t *testing.T) {
+	t.Parallel()
+
+	model := func(share string) modelgeojson.Model {
+		return mustNormalizeModel(t, `{"type": "FeatureCollection", "features": [{
+      "type": "Feature",
+      "properties": {"id": "rd", "kind": "source", "source_type": "line", "traffic_day_heavy_vph": 30, "inherited_traffic_share": `+share+`},
+      "geometry": {"type": "LineString", "coordinates": [[0,0],[100,0]]}
+    }]}`)
+	}
+
+	options := cnossosRoadRunOptions{TrafficDayLightVPH: 800, TrafficDayHeavyVPH: 100, TrafficNightPTWVPH: 4}
+
+	sources, err := extractCnossosRoadSources(model("0.25"), options, []string{"line"})
+	if err != nil {
+		t.Fatalf("extract cnossos-road: %v", err)
+	}
+
+	s := sources[0]
+	if s.TrafficDay.LightVehiclesPerHour != 200 || s.TrafficNight.PoweredTwoWheelersPerHour != 1 || s.TrafficDay.HeavyVehiclesPerHour != 30 {
+		t.Errorf("cnossos-road traffic = %+v / %+v, want light 200, ptw 1 and its own heavy 30", s.TrafficDay, s.TrafficNight)
+	}
+
+	for _, bad := range []string{"0", "1.5", `"half"`} {
+		_, _, err := extractRLS19RoadSources(model(bad), laneCountTestOptions(), []string{"line"})
+		if err == nil || !strings.Contains(err.Error(), "inherited_traffic_share") {
+			t.Errorf("share %s: expected a refusal naming inherited_traffic_share, got %v", bad, err)
+		}
 	}
 }
 
