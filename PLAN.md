@@ -665,13 +665,10 @@ stay live:
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
   `chunkCacheFormatVersion` (`engine-chunk-v7`).
 
-### 1.10 Imported terrain lay half a cell off
+### 1.10 GeoTIFF terrain and export
 
-Closed: the GeoTIFF loader took every tie point for a pixel's centre, so a `PixelIsArea` terrain, the
-format's default, lay half a cell too far west and north. It now reads `GTRasterTypeGeoKey`, and a
-file without the key is `PixelIsArea`. **Live constraint:** a test that writes a GeoTIFF has to say
-which of the two it means. A run refuses when its stored terrain cannot be read; it used to warn
-and compute over flat ground. Found on the way and still open:
+**Live constraint:** a test that writes a GeoTIFF states whether its tie point is a pixel's corner
+(`PixelIsArea`, also meant by a file without the key) or its centre (`PixelIsPoint`).
 
 - [ ] **`ExportCOG` writes unreadable files for small rasters.** An image that fits in one 256×256
       tile has one `TileOffsets` and one `TileByteCounts` value, which TIFF stores in the entry
