@@ -209,3 +209,66 @@ func TestAppendRayEdgeCrossingsMatchesAppendRayCrossings(t *testing.T) {
 		}
 	}
 }
+
+// TestRayEdgesNearestCrossingMatchesLineString holds RayEdges.NearestCrossing
+// to LineStringIntersectsSegment over the obstacle's own polyline: the same
+// point to the bit and the same edge, for segments that start or end on a
+// vertex as well, which is where a leg off a wall begins.
+func TestRayEdgesNearestCrossingMatchesLineString(t *testing.T) {
+	t.Parallel()
+
+	rng := rand.New(rand.NewPCG(4, 2026))
+	polyline := func(line []Point2D) []Point2D { return line }
+
+	const baseX, baseY = 550_000.0, 5_800_000.0
+
+	for range 500 {
+		obstacles := make([][]Point2D, 1+rng.IntN(20))
+
+		for i := range obstacles {
+			cx := baseX + rng.Float64()*300
+			cy := baseY + rng.Float64()*300
+			n := rng.IntN(12)
+			line := make([]Point2D, 0, n+1)
+
+			for k := range n {
+				a := 2 * math.Pi * float64(k) / float64(max(n, 1))
+				r := 5 + rng.Float64()*15
+				line = append(line, Point2D{X: cx + r*math.Cos(a), Y: cy + r*math.Sin(a)})
+			}
+
+			if n > 2 && rng.IntN(2) == 0 {
+				line = append(line, line[0])
+			}
+
+			obstacles[i] = line
+		}
+
+		edges := NewRayEdges(obstacles, polyline)
+
+		for range 20 {
+			p1 := Point2D{X: baseX + rng.Float64()*300, Y: baseY + rng.Float64()*300}
+			p2 := Point2D{X: baseX + rng.Float64()*300, Y: baseY + rng.Float64()*300}
+
+			i := rng.IntN(len(obstacles))
+			if line := obstacles[i]; len(line) > 1 {
+				switch rng.IntN(3) {
+				case 0:
+					p1 = line[rng.IntN(len(line))]
+				case 1:
+					p2 = line[rng.IntN(len(line))]
+				}
+			}
+
+			wantPoint, wantEdge, wantOK := LineStringIntersectsSegment(obstacles[i], p1, p2)
+			gotPoint, gotEdge, gotOK := edges.NearestCrossing(i, p1, p2)
+
+			if gotOK != wantOK || (wantOK && (gotEdge != wantEdge ||
+				math.Float64bits(gotPoint.X) != math.Float64bits(wantPoint.X) ||
+				math.Float64bits(gotPoint.Y) != math.Float64bits(wantPoint.Y))) {
+				t.Fatalf("obstacle %d, %v→%v: got %v edge %d (%v), want %v edge %d (%v)",
+					i, p1, p2, gotPoint, gotEdge, gotOK, wantPoint, wantEdge, wantOK)
+			}
+		}
+	}
+}
