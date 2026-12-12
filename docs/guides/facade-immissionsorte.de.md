@@ -39,10 +39,9 @@ aconiq run --standard rls19-road --receiver-mode facade \
 ```
 
 `--facade-building` nimmt eine Feature-ID oder eine Adresse und darf mehrfach vorkommen.
-`--facade-courtyard` ergänzt die Fassaden eines aus dem Grundriss ausgesparten Innenhofs. Das setzt
-nur die Punkte: RLS-19 und Schall 03 lesen allein den äußeren Umriss eines Gebäudes, die Wände eines
-solchen Hofs reflektieren also nicht und schirmen nicht ab. Die dort berechneten Pegel dürfen nicht
-beurteilt werden. Ein von mehreren Gebäuden umschlossener Hof ist nicht betroffen.
+`--facade-courtyard` ergänzt die Fassaden eines aus dem Grundriss ausgesparten Innenhofs. Dessen
+Wände schirmen ab und reflektieren, wo es auch die Außenwände des Gebäudes tun. Eine Durchfahrt lässt
+sich nicht abbilden: Der Hof gilt als ringsum geschlossen.
 
 **Fenster** ersetzen die Stationen ihrer Fassade durch je einen Punkt pro _schutzbedürftigem_
 Fenster. Sie werden in der Karte gezeichnet oder als Liste importiert:

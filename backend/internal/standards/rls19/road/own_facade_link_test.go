@@ -341,7 +341,7 @@ func TestLinkedFacade_OwnWingStillReflects(t *testing.T) {
 
 		kept++
 
-		if wall := field.walls[path.lastWall]; wall.a != (geo.Point2D{X: 5, Y: ownFacadeY}) || wall.b != wingCorner {
+		if wall := field.walls[path.walls[path.bounces-1]]; wall.a != (geo.Point2D{X: 5, Y: ownFacadeY}) || wall.b != wingCorner {
 			t.Errorf("kept a path whose last wall is %v–%v, not the wing's", wall.a, wall.b)
 		}
 	}

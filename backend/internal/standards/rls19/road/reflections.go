@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/aconiq/backend/internal/geo"
 )
@@ -71,6 +72,11 @@ type Reflector struct {
 	// as such belongs to no building, whatever its ID.
 	buildingRef string
 	interior    geo.LineSide
+
+	// yards are the courtyards of the Building the walls belong to, nil when
+	// it has none, and yardWall marks the walls of one of them.
+	yards    *yardRings
+	yardWall bool
 }
 
 // Validate checks a reflector definition.
@@ -151,8 +157,9 @@ type reflectedPath struct {
 	reflectorClasses [2]int32
 	bounces          int
 
-	// lastWall is the wall of the last bounce, by its index in the field.
-	lastWall int32
+	// walls are the walls of the bounces, by their index in the field; like
+	// reflectorClasses, the first bounces of them are set.
+	walls [2]int32
 }
 
 // wallSeg is an internal view of one wall segment from a Reflector.
@@ -175,6 +182,10 @@ type wallSeg struct {
 	buildingRef   string
 	interior      geo.LineSide
 	buildingClass int32
+
+	// yards and yardWall are the Reflector's.
+	yards    *yardRings
+	yardWall bool
 
 	// bbox is the segment's own bounding box, kept so that a prune can reject
 	// the wall without touching its endpoints again.
@@ -204,6 +215,7 @@ func reflectorWalls(reflectors []Reflector) []wallSeg {
 		for i := range len(r.Geometry) - 1 {
 			wall := newWallSeg(r.Geometry[i], r.Geometry[i+1], r.ID, loss, r.HeightM)
 			wall.buildingRef, wall.interior = r.buildingRef, r.interior
+			wall.yards, wall.yardWall = r.yards, r.yardWall
 			walls = append(walls, wall)
 		}
 	}
@@ -267,6 +279,9 @@ type reflectorField struct {
 	// receiver's facade link names it by, to its class.
 	buildingOf map[string]int32
 
+	// hasYards says that some wall belongs to a building with a courtyard.
+	hasYards bool
+
 	// all is 0..len(walls)-1, the candidate list that narrows nothing. It is
 	// held rather than built so that the unindexed path allocates nothing per
 	// call either.
@@ -319,6 +334,7 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 		classOf:      classOf,
 		barrierClass: nil,
 		buildingOf:   buildingOf,
+		hasYards:     slices.ContainsFunc(walls, func(w wallSeg) bool { return w.yards != nil }),
 		all:          appendAllIndices(nil, len(walls)),
 		bounds:       geo.BBox{},
 		boundsOK:     false,
@@ -412,7 +428,7 @@ func (f *reflectorField) endsOnOwnFacade(rp *reflectedPath, receiver geo.Point2D
 		return false
 	}
 
-	wall := &f.walls[rp.lastWall]
+	wall := &f.walls[rp.walls[rp.bounces-1]]
 	if wall.buildingClass != own.building {
 		return false
 	}
@@ -593,7 +609,7 @@ func (f *reflectorField) appendFirstOrder(
 			imagePoint:       img,
 			reflectorClasses: [2]int32{w.ownerClass, 0},
 			bounces:          1,
-			lastWall:         int32(i),
+			walls:            [2]int32{int32(i), 0},
 		})
 	}
 
@@ -637,7 +653,7 @@ func (f *reflectorField) appendSecondOrder(
 
 			path, ok := secondOrderPath(w1, w2, img1, source, receiver, sourceZ, dz)
 			if ok {
-				path.lastWall = last
+				path.walls = [2]int32{int32(i), last}
 				paths = append(paths, path)
 			}
 		}

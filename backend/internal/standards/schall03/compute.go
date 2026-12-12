@@ -129,6 +129,25 @@ func subsegmentContrib(
 	dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM float64,
 	barriers []BarrierSegment,
 ) float64 {
+	return subsegmentContribAlong(
+		emission, elevationM, receiver, rayOrigin, nil,
+		dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM,
+		barriers,
+	)
+}
+
+// subsegmentContribAlong is subsegmentContrib with a choice of diffraction
+// check: along the straight ray, or, where route is not nil, along the legs of
+// a yard path (yard.go).
+func subsegmentContribAlong(
+	emission *StreckeEmissionResult,
+	elevationM float64,
+	receiver ReceiverInput,
+	rayOrigin geo.Point2D,
+	route []geo.Point2D,
+	dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM float64,
+	barriers []BarrierSegment,
+) float64 {
 	dI := directivityDI(sinDelta2)
 	log10Step := math.Log10(stepLen)
 
@@ -171,9 +190,13 @@ func subsegmentContrib(
 
 			// BarrierSegment.TopHeightM is a height above ground, so the path
 			// ends go over in that same datum.
-			abarBands = ComputePathBarrierAttenuation(
-				rayOrigin, receiver.Point, path.SourceHeightM, path.ReceiverHeightM, barriers, agrBands,
-			)
+			if route != nil {
+				abarBands = routeBarrierAttenuation(route, path.SourceHeightM, path.ReceiverHeightM, barriers, agrBands)
+			} else {
+				abarBands = ComputePathBarrierAttenuation(
+					rayOrigin, receiver.Point, path.SourceHeightM, path.ReceiverHeightM, barriers, agrBands,
+				)
+			}
 		}
 
 		for f := range NumBeiblattOctaveBands {

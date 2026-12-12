@@ -468,7 +468,7 @@ func applyShielding(att AttenuationComponents, insertionLoss float64) Attenuatio
 }
 
 // buildingBarriers returns the combined list of explicit barriers and barriers
-// derived from buildings (each building footprint acts as a shielding barrier).
+// derived from buildings (each ring of a building acts as a shielding barrier).
 func buildingBarriers(explicit []Barrier, buildings []Building) []Barrier {
 	if len(buildings) == 0 {
 		return explicit
@@ -478,14 +478,14 @@ func buildingBarriers(explicit []Barrier, buildings []Building) []Barrier {
 	merged = append(merged, explicit...)
 
 	for _, b := range buildings {
-		merged = append(merged, b.asBarrier())
+		merged = append(merged, b.asBarriers()...)
 	}
 
 	return merged
 }
 
 // buildingReflectors returns the combined list of explicit reflectors and
-// reflectors derived from buildings (each building footprint acts as a
+// reflectors derived from buildings (each ring of a building acts as a
 // reflecting surface).
 func buildingReflectors(explicit []Reflector, buildings []Building) []Reflector {
 	if len(buildings) == 0 {
@@ -496,7 +496,7 @@ func buildingReflectors(explicit []Reflector, buildings []Building) []Reflector 
 	merged = append(merged, explicit...)
 
 	for _, b := range buildings {
-		merged = append(merged, b.asReflector())
+		merged = append(merged, b.asReflectors()...)
 	}
 
 	return merged
@@ -569,7 +569,22 @@ func appendReflectedContribs(
 		hmRefl := (sourceHeightM + (receiverZ - cfg.ReceiverTerrainZ)) / 2.0
 		attRefl := computeAttenuation(rp.planDistM, rp.slantDistM, hmRefl, cfg)
 
-		attRefl = applyShielding(attRefl, reflectedPathShielding(rp, sourceHeightM, receiver, effectiveBarriers, reflectors, cfg, scratch))
+		var shielding float64
+
+		if reflectors.isYardPath(rp, source, receiver) {
+			route, ok := reflectors.yardPathLegs(rp, source, receiver)
+			if !ok {
+				continue
+			}
+
+			shielding = routeShielding(
+				route[:rp.bounces+2], sourceHeightM, cfg.ReceiverHeightM, effectiveBarriers, scratch,
+			).InsertionLoss
+		} else {
+			shielding = reflectedPathShielding(rp, sourceHeightM, receiver, effectiveBarriers, reflectors, cfg, scratch)
+		}
+
+		attRefl = applyShielding(attRefl, shielding)
 
 		// D_RV is a separate additive term of Eq. 2 / Eq. 3, not a candidate in
 		// Eq. 11's max{D_gr; D_z}. It is therefore added after applyShielding

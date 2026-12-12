@@ -592,9 +592,10 @@ func appendSchall03Barriers(scene *schall03NormativeScene, feature modelgeojson.
 // levels for every model that never asked for it and because reflection paths
 // are enumerated to MaxReflectionOrder over every facade.
 //
-// The panels of one ring share an ObstacleID: a lateral path may round the
+// The panels of one footprint share an ObstacleID: a lateral path may round the
 // footprint's outermost silhouette vertex, never the end of a single wall
-// panel, which would run straight through the building.  The ring's
+// panel, which would run straight through the building.  Courtyards are part of
+// that obstacle, their panels numbered by BarrierSegment.Yard.  The footprint's
 // ReflectingWalls carry that same ObstacleID, because a facade is obstacle and
 // reflector at once and a mirrored ray crosses its own reflector by
 // construction — without the shared identity, opting a building into reflection
@@ -630,38 +631,55 @@ func appendSchall03Building(scene *schall03NormativeScene, feature modelgeojson.
 
 		obstacleID := schall03ObstaclePartID(feature, featureIndex, polygonIndex)
 
-		// Only the outer ring shields and reflects towards the track; inner
-		// rings are courtyards and cannot see a source outside the footprint.
-		ring := polygon[0]
-		interiorSide := geo.RingInteriorSide(ring)
-
-		for i := range len(ring) - 1 {
-			barrier := schall03.BarrierSegment{
-				A:           ring[i],
-				B:           ring[i+1],
-				TopHeightM:  *feature.HeightM,
-				ObstacleID:  obstacleID,
-				BuildingRef: buildingRef,
+		// Ring 0 is the outline; the others are courtyards, numbered from 1.
+		for yard, ring := range polygon {
+			wall := schall03.ReflectingWall{
+				HeightM: *feature.HeightM, Surface: surface, ObstacleID: obstacleID,
+				BuildingRef: buildingRef, InteriorSide: geo.RingInteriorSide(ring), Yard: yard,
+			}
+			if yard > 0 {
+				wall.InteriorSide = -wall.InteriorSide // the building is outside its courtyard
 			}
 
-			validateErr := barrier.Validate()
-			if validateErr != nil {
-				return domainerrors.New(domainerrors.KindValidation, extractNormativeScope, fmt.Sprintf("building feature %q", feature.ID), validateErr)
-			}
-
-			scene.Barriers = append(scene.Barriers, barrier)
-
-			if !reflecting {
-				continue
-			}
-
-			err = appendReflectingWall(scene, feature.ID, schall03.ReflectingWall{
-				A: ring[i], B: ring[i+1], HeightM: *feature.HeightM, Surface: surface,
-				ObstacleID: obstacleID, BuildingRef: buildingRef, InteriorSide: interiorSide,
-			})
+			err = appendSchall03Ring(scene, feature.ID, ring, wall, reflecting)
 			if err != nil {
 				return err
 			}
+		}
+	}
+
+	return nil
+}
+
+// appendSchall03Ring adds the walls of one ring of a building: each a shielding
+// panel and, where the building reflects, a copy of wall.
+func appendSchall03Ring(scene *schall03NormativeScene, featureID string, ring []geo.Point2D, wall schall03.ReflectingWall, reflecting bool) error {
+	for i := range len(ring) - 1 {
+		wall.A, wall.B = ring[i], ring[i+1]
+
+		barrier := schall03.BarrierSegment{
+			A:           wall.A,
+			B:           wall.B,
+			TopHeightM:  wall.HeightM,
+			ObstacleID:  wall.ObstacleID,
+			BuildingRef: wall.BuildingRef,
+			Yard:        wall.Yard,
+		}
+
+		err := barrier.Validate()
+		if err != nil {
+			return domainerrors.New(domainerrors.KindValidation, extractNormativeScope, fmt.Sprintf("building feature %q", featureID), err)
+		}
+
+		scene.Barriers = append(scene.Barriers, barrier)
+
+		if !reflecting {
+			continue
+		}
+
+		err = appendReflectingWall(scene, featureID, wall)
+		if err != nil {
+			return err
 		}
 	}
 

@@ -103,6 +103,65 @@ describe.skipIf(skipReason !== null)("Node WASM kernel loader", () => {
     );
   });
 
+  it("reads a building's courtyard", async () => {
+    const kernel = await getNodeKernel();
+    const ring = (min: number, max: number) => [
+      { x: min, y: min },
+      { x: max, y: min },
+      { x: max, y: max },
+      { x: min, y: max },
+    ];
+    const traffic = {
+      pkw_per_hour: 900,
+      lkw1_per_hour: 40,
+      lkw2_per_hour: 60,
+      krad_per_hour: 10,
+    };
+
+    const level = async (holes?: { x: number; y: number }[][]) => {
+      const outputs = await kernel.rls19Road({
+        receivers: [{ id: "yard", point: { x: 40, y: 40 }, height_m: 4 }],
+        sources: [
+          {
+            id: "road",
+            centerline: [
+              { x: -50, y: 0 },
+              { x: 130, y: 0 },
+            ],
+            surface_type: "SMA",
+            speeds: {
+              pkw_kph: 50,
+              lkw1_kph: 50,
+              lkw2_kph: 50,
+              krad_kph: 50,
+            },
+            traffic_day: traffic,
+            traffic_night: traffic,
+          },
+        ],
+        barriers: [],
+        config: {
+          SegmentLengthM: 5,
+          MinDistanceM: 3,
+          ReceiverHeightM: 4,
+          Buildings: [
+            {
+              id: "block",
+              footprint: ring(10, 70),
+              height_m: 12,
+              ...(holes ? { holes } : {}),
+            },
+          ],
+        },
+      });
+
+      return outputs[0]?.Indicators.lr_day ?? NaN;
+    };
+
+    // Solid, the block's back wall mirrors the road into it at full strength.
+    expect(await level([ring(25, 55)])).toBeLessThan((await level()) - 10);
+  });
+
   it("estimates a run of the same request without computing it", async () => {
     const kernel = await getNodeKernel();
 

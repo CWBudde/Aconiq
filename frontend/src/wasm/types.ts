@@ -100,6 +100,8 @@ export interface RoadSource {
 export interface Building {
   id: string;
   footprint: Point2D[];
+  /** The courtyards cut out of the footprint. */
+  holes?: Point2D[][];
   height_m: number;
   reflection_loss_db?: number;
   /** The feature a MultiPolygon's part belongs to, where that is not `id`. */

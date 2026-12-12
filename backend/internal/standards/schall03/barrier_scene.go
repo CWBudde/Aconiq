@@ -55,6 +55,10 @@ type BarrierSegment struct {
 	// feature, and internal.
 	BuildingRef string `json:"building_ref,omitempty"`
 
+	// Yard numbers the courtyard the panel is a wall of, among the holes of one
+	// obstacle and from 1, and is 0 on everything else. See yard.go.
+	Yard int `json:"yard,omitempty"`
+
 	// transparent marks a panel of the receiver's own facade: part of its
 	// obstacle, but a ray that crosses it is not obstructed. Set per receiver
 	// by NormativeScene.forReceiver.
@@ -767,7 +771,7 @@ func ComputePathBarrierAttenuation(
 	dh := receiverHeightM - sourceHeightM
 	directDist := math.Sqrt(totalHorizDist*totalHorizDist + dh*dh)
 
-	for _, group := range obstacleGroups(barriers, obstructing) {
+	for _, group := range lateralObstacles(obstacleGroups(barriers, obstructing), source, receiver) {
 		latAbar, ok := obstacleLateralAbar(source, receiver, sourceHeightM, receiverHeightM, directDist, group)
 		if !ok {
 			continue

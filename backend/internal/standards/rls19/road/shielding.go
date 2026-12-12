@@ -358,6 +358,16 @@ func computeShielding(
 		return ShieldingResult{}
 	}
 
+	return shieldingByCrossings(crossings, sourceHeightM, receiverHeightM, directDist, scratch)
+}
+
+// shieldingByCrossings is the shielding of a path by the barriers it crosses,
+// sorted by distance from the source along its length directDist.
+func shieldingByCrossings(
+	crossings []barrierCrossing,
+	sourceHeightM, receiverHeightM, directDist float64,
+	scratch *pathScratch,
+) ShieldingResult {
 	// Step 2-3: select significant diffraction edges via Gummibandmethode.
 	var edges []diffractionEdge
 	if scratch != nil {

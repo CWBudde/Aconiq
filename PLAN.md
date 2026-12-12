@@ -638,7 +638,7 @@ Cost: a DTM-attached run is ~28 % slower on the propagation path (25 m nominal s
 64 intervals). Only projects that import a DTM pay it; a geographic project pays more, because every
 sample goes through `terrainInComputeCRS`.
 
-### 1.9 Facade Immissionsorte and their own facade — fixed, three follow-ups open
+### 1.9 Facade Immissionsorte and their own facade — fixed, two follow-ups open
 
 A receiver's facade link now reaches the compute (`geo.PointReceiver.OwnFacade`): RLS-19 leaves out
 the paths whose last reflection is on the own facade, Schall 03 every path touching it, and a
@@ -662,9 +662,6 @@ end to end (`TestFacadePilotAloneReadsFreeField`). Three constraints stay live:
 - [ ] **A linked Schall 03 receiver exactly on a house corner is still shielded**, −4.5 dB alone and
       about −19 dB beside a neighbour, because the flank touches the point. Unsafe direction. The
       generator places no point there; a custom receiver can.
-- [ ] **A courtyard that is a hole in one footprint has no walls in RLS-19 or Schall 03**: both
-      extractors read the outer ring only, so a `--facade-courtyard` point is computed without the
-      facade it stands on. The pilot fixture's yard is enclosed by buildings and does not cover it.
 
 ## Priority 2 — Make the CLI run the normative code
 
