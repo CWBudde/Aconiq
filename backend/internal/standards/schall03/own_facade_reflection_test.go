@@ -675,3 +675,32 @@ func TestOwnFacade_Schall03_Linked_CornerIsNotShieldedByItsFlank(t *testing.T) {
 		t.Errorf("unlinked corner %+.3f dB over free field: the scene tests nothing", unlinked)
 	}
 }
+
+// A receiver on a facade rounds to a nanometre in front of it or behind it, and
+// a saved model may put it a centimetre behind. None of that takes away what
+// the house across the line reflects to it (PLAN.md §1.9).
+func TestOwnFacade_Schall03_Linked_RoundingKeepsTheReflectionAcross(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 100)
+	own := streetFacade("house", -5, 5)
+	houseWalls, houseFootprint := linkedHouse("house", -5, 5)
+	acrossWalls, acrossFootprint := linkedBuilding("across",
+		geo.Point2D{X: -40, Y: -16}, geo.Point2D{X: 40, Y: -16}, geo.Point2D{X: 40, Y: -6}, geo.Point2D{X: -40, Y: -6})
+	walls, footprint := slices.Concat(houseWalls, acrossWalls), slices.Concat(houseFootprint, acrossFootprint)
+
+	level := func(behindM float64) float64 {
+		return linkedLevel(t, geo.Point2D{X: 1, Y: ownFacadeY + behindM}, own, track, walls, footprint)
+	}
+
+	free := linkedLevel(t, geo.Point2D{X: 1, Y: ownFacadeY}, own, track, houseWalls, houseFootprint)
+
+	want := level(-1e-9)
+	if want < free+0.5 {
+		t.Fatalf("the house across adds %+.3f dB: the scene tests nothing", want-free)
+	}
+
+	assertMeasured(t, "on the facade", level(0)-want, 0, 1e-6)
+	assertMeasured(t, "a nanometre behind", level(1e-9)-want, 0, 1e-6)
+	assertMeasured(t, "a centimetre behind", level(0.01)-want, 0, 0.01)
+}

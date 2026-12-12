@@ -104,7 +104,7 @@ func (w ReflectingWall) Length() float64 {
 // endsPathAt reports whether a reflection path may end on w with its last
 // bounce at point.
 func (w ReflectingWall) endsPathAt(point geo.Point2D) bool {
-	return !w.endsNoPath && (w.ownHouse == nil || !w.ownHouse.lastLegRunsThrough(point))
+	return !w.endsNoPath && (w.ownHouse == nil || w.ownHouse.endsPath(point))
 }
 
 // MirrorSource computes the image (mirror) source position by reflecting

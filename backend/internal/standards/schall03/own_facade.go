@@ -48,21 +48,20 @@ func (s NormativeScene) forReceiver(receiver ReceiverInput) NormativeScene {
 		return s
 	}
 
-	own := &ownHouse{receiver: receiver.Point}
+	own := &ownHouse{receiver: receiver.Point, facade: key, house: geo.House{}}
+	ownPanels := false
 
 	for _, b := range s.Barriers {
 		if b.BuildingRef == key.BuildingRef {
-			own.panels = append(own.panels, b)
+			own.house.AddWall(b.ObstacleID, b.A, b.B)
+
+			ownPanels = true
 		}
 	}
 
 	ownWalls := slices.ContainsFunc(s.Walls, func(w ReflectingWall) bool { return w.BuildingRef == key.BuildingRef })
-	if len(own.panels) == 0 && !ownWalls {
+	if !ownPanels && !ownWalls {
 		return s
-	}
-
-	if len(own.panels) == 0 {
-		own = nil
 	}
 
 	walls := make([]ReflectingWall, 0, len(s.Walls))
@@ -94,75 +93,16 @@ func (s NormativeScene) forReceiver(receiver ReceiverInput) NormativeScene {
 	return s
 }
 
-// ownHouse is the building a linked receiver stands at, by its footprint
-// panels, all its parts and courtyards among them.
+// ownHouse is the building a linked receiver stands at, all its parts and
+// courtyards among its walls.
 type ownHouse struct {
 	receiver geo.Point2D
-	panels   []BarrierSegment
+	facade   *geo.FacadeKey
+	house    geo.House
 }
 
-// lastLegRunsThrough reports whether the leg from a last bounce at point to
-// the receiver passes through the inside of the house. The leg is cut where it
-// meets a panel, and the middle of each piece is tested, so a leg that only
-// touches a corner, starts on a wall or ends on the facade is not inside for
-// that.
-func (h *ownHouse) lastLegRunsThrough(point geo.Point2D) bool {
-	from, to := point, h.receiver
-
-	cuts := make([]float64, 0, 8)
-	cuts = append(cuts, 0, 1)
-
-	for _, p := range h.panels {
-		if _, t, ok := geo.SegmentIntersection(from, to, p.A, p.B); ok {
-			cuts = append(cuts, t)
-		}
-	}
-
-	slices.Sort(cuts)
-
-	for k := 1; k < len(cuts); k++ {
-		if cuts[k]-cuts[k-1] <= 1e-12 {
-			continue
-		}
-
-		mid := (cuts[k-1] + cuts[k]) / 2
-		if h.contains(geo.Point2D{X: from.X + float64(mid*(to.X-from.X)), Y: from.Y + float64(mid*(to.Y-from.Y))}) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// contains reports whether p is inside one of the house's obstacles: a
-// footprint with its courtyards, or one part of a MultiPolygon, each of which
-// shares an ObstacleID. It counts the crossings of a ray from p towards +x,
-// per obstacle.
-func (h *ownHouse) contains(p geo.Point2D) bool {
-	for i, first := range h.panels {
-		id := first.ObstacleID
-
-		if slices.ContainsFunc(h.panels[:i], func(b BarrierSegment) bool { return b.ObstacleID == id }) {
-			continue
-		}
-
-		inside := false
-
-		for _, b := range h.panels[i:] {
-			if b.ObstacleID != id || (b.A.Y > p.Y) == (b.B.Y > p.Y) {
-				continue
-			}
-
-			x := b.A.X + float64((p.Y-b.A.Y)*(b.B.X-b.A.X))/(b.B.Y-b.A.Y)
-			if p.X < x {
-				inside = !inside
-			}
-		}
-
-		if inside {
-			return true
-		}
-	}
-
-	return false
+// endsPath reports whether a path whose last bounce is at point may end at the
+// receiver; see geo.House.EndsPath.
+func (h *ownHouse) endsPath(point geo.Point2D) bool {
+	return h.house.EndsPath(point, h.receiver, h.facade)
 }
