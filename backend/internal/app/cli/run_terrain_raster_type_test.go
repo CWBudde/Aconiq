@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"maps"
 	"math"
 	"os"
@@ -139,11 +138,9 @@ func assertRunGroundIsTheSlope(t *testing.T, store projectfs.Store, cellM float6
 		t.Fatalf("load project: %v", err)
 	}
 
-	state := commandState{Logger: slog.New(slog.DiscardHandler)}
-
-	model := loadRunTerrain(store, proj, state, t.Logf)
-	if model == nil {
-		t.Fatal("the run would load no terrain")
+	model, err := loadRunTerrain(store, proj, t.Logf)
+	if err != nil || model == nil {
+		t.Fatalf("the run would load no terrain: %v", err)
 	}
 
 	points := []geo.Point2D{{X: 200, Y: 60}, {X: 200, Y: 250}, {X: 200, Y: -60}, {X: 5, Y: 5}, {X: 10, Y: 10}, {X: 12.5, Y: -7.5}}

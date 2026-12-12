@@ -127,7 +127,7 @@ func executeRunEstimate(cmd *cobra.Command, state commandState, req runCommandRe
 
 	modelPath := resolvePath(store.Root(), req.modelPath)
 
-	inputs, err := loadRunInputs(store, proj, state, standard.StandardID, modelPath, relativePath(store.Root(), modelPath))
+	inputs, err := loadRunInputs(store, proj, standard.StandardID, modelPath, relativePath(store.Root(), modelPath))
 	if err != nil {
 		return err
 	}

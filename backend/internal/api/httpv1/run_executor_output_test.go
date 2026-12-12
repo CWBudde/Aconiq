@@ -16,9 +16,9 @@ func TestReadChildFailure(t *testing.T) {
 
 	const (
 		textStarted = `time=2026-10-14T01:54:03.276+02:00 level=INFO msg="command started" command="aconiq run" args=[]`
-		textWarning = `time=2026-10-14T01:54:03.277+02:00 level=WARN msg="terrain DTM load failed, continuing without terrain" error="open dtm.tif: no such file or directory"`
+		textWarning = `time=2026-10-14T01:54:03.277+02:00 level=WARN msg="could not update model dump after traffic merge" error="open dump.json: permission denied"`
 		jsonStarted = `{"time":"t","level":"INFO","msg":"command started","command":"aconiq run"}`
-		jsonWarning = `{"time":"t","level":"WARN","msg":"terrain DTM load failed, continuing without terrain","error":"open dtm.tif: no such file or directory"}`
+		jsonWarning = `{"time":"t","level":"WARN","msg":"could not update model dump after traffic merge","error":"open dump.json: permission denied"}`
 	)
 
 	for _, testCase := range []struct {
