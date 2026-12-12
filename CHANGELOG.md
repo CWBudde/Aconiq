@@ -159,7 +159,7 @@ with results produced after them.
   hears paths that reach it through a building: those whose last reflection is on the inner side of
   any building's wall, a neighbour's back wall in a row say, and those whose last leg runs through
   its own house. In a closed row the facade's middle now reads free field (RLS-19 was +0.41 dB over
-  it), and the pilot block's windows drop by 0.6 to 3.2 dB (RLS-19) and 1.6 to 5.1 dB (Schall 03).
+  it), and the pilot block's windows drop by 0.6 to 3.2 dB (RLS-19) and 1.1 to 5.1 dB (Schall 03).
   A Schall 03 point exactly on a house corner is no longer shielded by the flank that touches it
   (−4.4 dB alone). Receivers without a facade link compute bit for bit as before. The engine's
   shared chunk cache moves to `engine-chunk-v5`, so no run is served the old levels.

@@ -563,3 +563,35 @@ func TestOwnFacadeStaysOutOfTheConfigJSON(t *testing.T) {
 		t.Errorf("PropagationConfig.OwnFacade: found %v, json tag %q, want \"-\"", ok, field.Tag.Get("json"))
 	}
 }
+
+// A receiver on a facade rounds to a nanometre in front of it or behind it, and
+// that takes away nothing of what the house across the street reflects to it
+// (PLAN.md §1.9). A centimetre behind, the own facade still shields the point:
+// that is an open item there, and not the paths' doing.
+func TestLinkedFacade_RoundingKeepsTheReflectionAcross(t *testing.T) {
+	t.Parallel()
+
+	sources := []RoadSource{sampleSource()}
+	house := facadeBuilding("house", -5, 5)
+	across := Building{ID: "across", HeightM: facadeBuildingTop, Footprint: []geo.Point2D{
+		{X: -40, Y: -16}, {X: 40, Y: -16}, {X: 40, Y: -6}, {X: -40, Y: -6},
+	}}
+
+	level := func(behindM float64, buildings ...Building) float64 {
+		receiver := facadeReceiver(1, streetFacade("house", -5, 5))
+		receiver.Point.Y = ownFacadeY + behindM
+
+		return linkedLevel(t, receiver, sources, facadeScene{buildings: buildings})
+	}
+
+	free, want := level(0, house), level(-1e-9, house, across)
+	if want < free+0.5 {
+		t.Fatalf("the house across adds %+.3f dB: the scene tests nothing", want-free)
+	}
+
+	for _, behindM := range []float64{0, 1e-9} {
+		if got := level(behindM, house, across); !(math.Abs(got-want) <= 1e-6) {
+			t.Errorf("%g m behind the facade: %.6f dB, want %.6f dB", behindM, got, want)
+		}
+	}
+}

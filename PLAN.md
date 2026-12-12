@@ -638,7 +638,7 @@ Cost: a DTM-attached run is ~28 % slower on the propagation path (25 m nominal s
 64 intervals). Only projects that import a DTM pay it; a geographic project pays more, because every
 sample goes through `terrainInComputeCRS`.
 
-### 1.9 Facade Immissionsorte and their own facade — closed
+### 1.9 Facade Immissionsorte and their own facade
 
 A receiver's facade link now reaches the compute (`geo.PointReceiver.OwnFacade`): RLS-19 leaves out
 the paths whose last reflection is on the own facade, Schall 03 every path touching it, and a
@@ -662,6 +662,16 @@ live:
   are the per-facade exclusion Priority 8's correctness-debt item asks for. The shared chunk cache
   key names no code, so a fix that moves levels for the same inputs bumps
   `chunkCacheFormatVersion` (`engine-chunk-v5`).
+
+Open:
+
+- [ ] **RLS-19: a linked receiver slightly behind its facade is shielded by it.** Facade mode places
+      a point on the facade to the nanometre, but a hand-placed or re-imported one can lie a
+      centimetre behind it, and the own facade then screens it: −18 dB at 0.01 m in front of a
+      street with a house across. Schall 03 ignores the own facade's crossings already
+      (`BarrierSegment.transparent`). **Accept:** the 0.01 m case added to
+      `TestLinkedFacade_RoundingKeepsTheReflectionAcross` reads within 0.01 dB of the point on the
+      facade, as it does in the Schall 03 twin; unlinked receivers stay bit for bit.
 
 ## Priority 2 — Make the CLI run the normative code
 

@@ -279,8 +279,8 @@ type reflectorField struct {
 	// receiver's facade link names it by, to its class.
 	buildingOf map[string]int32
 
-	// buildingWalls lists, per building class, the walls of that building.
-	buildingWalls map[int32][]int32
+	// houses holds, per building class, the walls of that building.
+	houses map[int32]*geo.House
 
 	// hasYards says that some wall belongs to a building with a courtyard.
 	hasYards bool
@@ -304,7 +304,7 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 	// always get the same numbers.
 	classOf := make(map[string]int32)
 	buildingOf := make(map[string]int32)
-	buildingWalls := make(map[int32][]int32)
+	houses := make(map[int32]*geo.House)
 
 	for i := range walls {
 		class, ok := classOf[walls[i].ownerID]
@@ -325,10 +325,11 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 		if !ok {
 			building = int32(i)
 			buildingOf[ref] = building
+			houses[building] = new(geo.House)
 		}
 
 		walls[i].buildingClass = building
-		buildingWalls[building] = append(buildingWalls[building], int32(i))
+		houses[building].AddWall(walls[i].ownerID, walls[i].a, walls[i].b)
 	}
 
 	field := reflectorField{
@@ -336,14 +337,14 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 		grid: buildBBoxGrid(len(walls), func(i int) (geo.BBox, bool) {
 			return walls[i].bbox, walls[i].bbox.IsFinite() && walls[i].bbox.IsValid()
 		}),
-		classOf:       classOf,
-		barrierClass:  nil,
-		buildingOf:    buildingOf,
-		buildingWalls: buildingWalls,
-		hasYards:      slices.ContainsFunc(walls, func(w wallSeg) bool { return w.yards != nil }),
-		all:           appendAllIndices(nil, len(walls)),
-		bounds:        geo.BBox{},
-		boundsOK:      false,
+		classOf:      classOf,
+		barrierClass: nil,
+		buildingOf:   buildingOf,
+		houses:       houses,
+		hasYards:     slices.ContainsFunc(walls, func(w wallSeg) bool { return w.yards != nil }),
+		all:          appendAllIndices(nil, len(walls)),
+		bounds:       geo.BBox{},
+		boundsOK:     false,
 	}
 
 	if len(walls) > 0 {
@@ -400,6 +401,7 @@ func (f *reflectorField) exclusion(rp *reflectedPath) reflectorExclusion {
 type ownFacade struct {
 	key      *geo.FacadeKey
 	building int32
+	house    *geo.House
 }
 
 // ownFacade resolves a receiver's facade link, which may be nil.
@@ -413,7 +415,7 @@ func (f *reflectorField) ownFacade(key *geo.FacadeKey) ownFacade {
 		return ownFacade{}
 	}
 
-	return ownFacade{key: key, building: building}
+	return ownFacade{key: key, building: building, house: f.houses[building]}
 }
 
 // leftOutAtFacade reports whether rp is a path a receiver linked to a facade
@@ -457,75 +459,7 @@ func (f *reflectorField) leftOutAtFacade(rp *reflectedPath, receiver geo.Point2D
 		return false
 	}
 
-	return f.runsThroughBuilding(bounce, receiver, own.building)
-}
-
-// runsThroughBuilding reports whether the segment from → to passes through
-// the inside of a building, by its walls in the field. The segment is cut where
-// it meets those walls, and the middle of each piece is tested, so a segment
-// that only touches a corner or starts on a wall is not inside for that.
-func (f *reflectorField) runsThroughBuilding(from, to geo.Point2D, building int32) bool {
-	walls := f.buildingWalls[building]
-
-	cuts := make([]float64, 0, 8)
-	cuts = append(cuts, 0, 1)
-
-	for _, index := range walls {
-		w := &f.walls[index]
-		if _, t, ok := geo.SegmentIntersection(from, to, w.a, w.b); ok {
-			cuts = append(cuts, t)
-		}
-	}
-
-	slices.Sort(cuts)
-
-	for k := 1; k < len(cuts); k++ {
-		if cuts[k]-cuts[k-1] <= 1e-12 {
-			continue
-		}
-
-		mid := (cuts[k-1] + cuts[k]) / 2
-		p := geo.Point2D{X: from.X + float64(mid*(to.X-from.X)), Y: from.Y + float64(mid*(to.Y-from.Y))}
-
-		if f.insideBuilding(p, walls) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// insideBuilding reports whether p is inside one of the reflectors walls
-// belong to: a footprint with its courtyards, or one part of a MultiPolygon,
-// each its own set of rings. It counts the crossings of a ray from p towards
-// +x, per reflector.
-func (f *reflectorField) insideBuilding(p geo.Point2D, walls []int32) bool {
-	for i, first := range walls {
-		owner := f.walls[first].ownerClass
-		if slices.ContainsFunc(walls[:i], func(j int32) bool { return f.walls[j].ownerClass == owner }) {
-			continue
-		}
-
-		inside := false
-
-		for _, index := range walls[i:] {
-			w := &f.walls[index]
-			if w.ownerClass != owner || (w.a.Y > p.Y) == (w.b.Y > p.Y) {
-				continue
-			}
-
-			x := w.a.X + float64((p.Y-w.a.Y)*(w.b.X-w.a.X))/(w.b.Y-w.a.Y)
-			if p.X < x {
-				inside = !inside
-			}
-		}
-
-		if inside {
-			return true
-		}
-	}
-
-	return false
+	return !own.house.EndsPath(bounce, receiver, own.key)
 }
 
 // reflectionEndToleranceM is how far past either end of a wall a specular
