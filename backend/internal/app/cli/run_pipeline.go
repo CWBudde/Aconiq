@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"time"
 
@@ -164,7 +165,7 @@ func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (
 	// row, and `aconiq serve` — which answers once the row exists — still
 	// answers it synchronously, with the child's exit code, rather than with a
 	// 202 for a run that is already failed.
-	inputs, err := loadRunInputs(store, proj, state, resolvedStandard.StandardID, resolvedModelPath, relModelPath)
+	inputs, err := loadRunInputs(store, proj, resolvedStandard.StandardID, resolvedModelPath, relModelPath)
 	if err != nil {
 		return preparedRun{}, err
 	}
@@ -294,13 +295,13 @@ type runInputs struct {
 
 // loadRunInputs loads the model, moves it into the compute CRS, aligns the
 // terrain with that CRS and looks up the standard's module. Each refusal is a
-// user-input error where the cause is the project or the request — a model
-// that is missing or does not validate, a CRS that cannot be projected, a
-// terrain that cannot be queried in it — so the run command exits 2.
+// user error where the cause is the project or the request — a model or a
+// terrain that is missing or does not validate, a CRS that cannot be
+// projected, a terrain that cannot be queried in it — so the run command
+// exits 2.
 func loadRunInputs(
 	store projectfs.Store,
 	proj project.Project,
-	state commandState,
 	standardID string,
 	modelPath string,
 	relModelPath string,
@@ -327,7 +328,12 @@ func loadRunInputs(
 
 	// The terrain is stored in the project CRS and is not moved with the
 	// model, so a projected run has to query it through a transform.
-	runTerrain, err := newTerrainInComputeCRS(loadRunTerrain(store, proj, state, logf), projection)
+	storedTerrain, err := loadRunTerrain(store, proj, logf)
+	if err != nil {
+		return runInputs{}, err
+	}
+
+	runTerrain, err := newTerrainInComputeCRS(storedTerrain, projection)
 	if err != nil {
 		return runInputs{}, domainerrors.New(domainerrors.KindUserInput, "cli.run",
 			"the project terrain cannot be queried in the compute CRS: "+err.Error(), err)
@@ -404,26 +410,37 @@ func computeRun(ctx context.Context, prepared preparedRun, state commandState, r
 	return result, nil
 }
 
-// loadRunTerrain returns the project's imported DTM, or nil. A terrain that
-// fails to load is a warning rather than a failure: the run continues without
-// elevation, and says so in both the log and the structured logger.
-func loadRunTerrain(store projectfs.Store, proj project.Project, state commandState, logf func(string, ...any)) terrain.Model {
+// loadRunTerrain returns the project's imported DTM, or nil when the project
+// has none. A DTM that is registered and cannot be read is refused: computed
+// without it, the levels would be those of a project that has no terrain, and
+// nothing in the results would say so. The kinds are those loadValidatedModel
+// gives the model in the same three cases.
+func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(string, ...any)) (terrain.Model, error) {
 	artifactPath := findArtifactPath(proj, project.ArtifactIDTerrain)
 	if artifactPath == "" {
-		return nil
+		return nil, nil //nolint:nilnil // no terrain is an answer, and every consumer of the model takes nil for it
 	}
 
-	model, err := terrain.Load(filepath.Join(store.Root(), artifactPath))
+	model, err := terrain.Load(filepath.Join(store.Root(), filepath.FromSlash(artifactPath)))
 	if err != nil {
-		state.Logger.Warn("terrain DTM load failed, continuing without terrain", "error", err)
-		logf("terrain load warning: %v", err)
+		kind := domainerrors.KindValidation
 
-		return nil
+		var pathErr *fs.PathError
+
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			kind = domainerrors.KindNotFound
+		case errors.As(err, &pathErr):
+			kind = domainerrors.KindInternal
+		}
+
+		return nil, domainerrors.New(kind, "cli.loadRunTerrain",
+			"the project's terrain "+artifactPath+" cannot be read; import it again with `aconiq import --terrain`", err)
 	}
 
 	logf("terrain loaded from %s", artifactPath)
 
-	return model
+	return model, nil
 }
 
 // completeRun records the finished run: its artifacts, its closing log lines

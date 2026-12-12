@@ -35,9 +35,10 @@ type ComputeProjection struct {
 // was declared in.
 //
 // The CRS is stored beside the model because nothing else knows it. The GeoTIFF
-// loader in internal/geo/terrain reads the tie point (33922) and the pixel scale
-// (33550) and no GeoKeyDirectory, so a raster's own file does not tell this
-// kernel what it is in — the caller does, once, at load.
+// loader in internal/geo/terrain reads the tie point (33922), the pixel scale
+// (33550) and, of the GeoKeyDirectory (34735), only the raster type, so a
+// raster's own file does not tell this kernel what it is in — the caller does,
+// once, at load.
 type TerrainStore struct {
 	model terrain.Model
 	crs   string

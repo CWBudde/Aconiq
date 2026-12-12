@@ -45,8 +45,22 @@ type tiffSpec struct {
 	// bigEndian writes an "MM" file.
 	bigEndian bool
 
+	// bigTIFF writes a BigTIFF (magic 43) instead of a classic TIFF.
+	bigTIFF bool
+
+	// originX and originY are the centre of pixel (0,0). The file says so: it
+	// carries the GTRasterTypeGeoKey RasterPixelIsPoint unless geoKeys,
+	// omitGeoKeys or tiepoint says otherwise.
 	originX, originY       float64
 	pixelSizeX, pixelSizeY float64
+
+	// tiepoint, when non-nil, is written instead of (0, 0) -> (originX, originY).
+	tiepoint []float64
+
+	// geoKeys, when non-nil, is written as the GeoKeyDirectory. omitGeoKeys
+	// writes no directory at all.
+	geoKeys     []uint16
+	omitGeoKeys bool
 
 	// noData, when non-empty, is written as the GDAL_NODATA ASCII tag.
 	noData string
@@ -65,9 +79,29 @@ type rawTag struct {
 
 // tiffWriter lays out header, payload blobs and IFD.
 type tiffWriter struct {
-	order binary.ByteOrder
-	body  []byte // everything between the header and the IFD
-	tags  []rawTag
+	order   binary.ByteOrder
+	bigTIFF bool
+	body    []byte // everything between the header and the IFD
+	tags    []rawTag
+}
+
+// headerSize is the length of the file header, which is where body starts.
+func (w *tiffWriter) headerSize() int {
+	if w.bigTIFF {
+		return 16
+	}
+
+	return 8
+}
+
+// inlineSize is the longest value an IFD entry holds itself, rather than by
+// an offset into the payload.
+func (w *tiffWriter) inlineSize() int {
+	if w.bigTIFF {
+		return 8
+	}
+
+	return 4
 }
 
 // appendBlob places p after the header and returns its file offset.
@@ -76,7 +110,7 @@ func (w *tiffWriter) appendBlob(p []byte) uint32 {
 		w.body = append(w.body, 0)
 	}
 
-	offset := 8 + len(w.body)
+	offset := w.headerSize() + len(w.body)
 	w.body = append(w.body, p...)
 
 	return uint32(offset)
@@ -91,6 +125,16 @@ func (w *tiffWriter) addShort(tag uint16, value uint32) {
 	buf := make([]byte, 2)
 	w.order.PutUint16(buf, uint16(value))
 	w.addTag(tag, tiffTypeShort, 1, buf)
+}
+
+// addGeoKeys adds the GeoKeyDirectory, an array of SHORTs.
+func (w *tiffWriter) addGeoKeys(values []uint16) {
+	buf := make([]byte, 2*len(values))
+	for i, v := range values {
+		w.order.PutUint16(buf[i*2:], v)
+	}
+
+	w.addTag(tagGeoKeyDirectory, tiffTypeShort, uint32(len(values)), buf)
 }
 
 // addLongs adds a LONG-typed tag holding the given values.
@@ -131,17 +175,31 @@ func (w *tiffWriter) putU32(dst []byte, v uint32) []byte {
 	return append(dst, buf[:]...)
 }
 
+// putWord appends a count or an offset, which BigTIFF stores in 64 bits and
+// classic TIFF in 32.
+func (w *tiffWriter) putWord(dst []byte, v uint32) []byte {
+	if !w.bigTIFF {
+		return w.putU32(dst, v)
+	}
+
+	var buf [8]byte
+
+	w.order.PutUint64(buf[:], uint64(v))
+
+	return append(dst, buf[:]...)
+}
+
 // bytes assembles the file: header, payload, then the IFD with every tag whose
-// value does not fit in four bytes pointing back into the payload.
+// value does not fit in the entry pointing back into the payload.
 func (w *tiffWriter) bytes() []byte {
 	sort.Slice(w.tags, func(i, j int) bool { return w.tags[i].tag < w.tags[j].tag })
 
-	// Values longer than four bytes have to live in the payload, which must be
+	// Values too long for the entry have to live in the payload, which must be
 	// laid out before the IFD offsets can be written.
 	offsets := make([]uint32, len(w.tags))
 
 	for i, tag := range w.tags {
-		if len(tag.data) > 4 {
+		if len(tag.data) > w.inlineSize() {
 			offsets[i] = w.appendBlob(tag.data)
 		}
 	}
@@ -150,9 +208,9 @@ func (w *tiffWriter) bytes() []byte {
 		w.body = append(w.body, 0)
 	}
 
-	ifdOffset := 8 + len(w.body)
+	ifdOffset := w.headerSize() + len(w.body)
 
-	out := make([]byte, 0, ifdOffset+2+len(w.tags)*12+4)
+	out := make([]byte, 0, ifdOffset+8+len(w.tags)*20+8)
 
 	if w.order == binary.BigEndian {
 		out = append(out, 'M', 'M')
@@ -160,31 +218,42 @@ func (w *tiffWriter) bytes() []byte {
 		out = append(out, 'I', 'I')
 	}
 
-	out = w.putU16(out, 42)
-	out = w.putU32(out, uint32(ifdOffset))
+	if w.bigTIFF {
+		out = w.putU16(out, 43)
+		out = w.putU16(out, 8) // offset size
+		out = w.putU16(out, 0)
+	} else {
+		out = w.putU16(out, 42)
+	}
+
+	out = w.putWord(out, uint32(ifdOffset))
 	out = append(out, w.body...)
 
-	out = w.putU16(out, uint16(len(w.tags)))
+	if w.bigTIFF {
+		out = w.putWord(out, uint32(len(w.tags)))
+	} else {
+		out = w.putU16(out, uint16(len(w.tags)))
+	}
 
 	for i, tag := range w.tags {
 		out = w.putU16(out, tag.tag)
 		out = w.putU16(out, tag.dtype)
-		out = w.putU32(out, tag.count)
+		out = w.putWord(out, tag.count)
 
-		if len(tag.data) > 4 {
-			out = w.putU32(out, offsets[i])
+		if len(tag.data) > w.inlineSize() {
+			out = w.putWord(out, offsets[i])
 
 			continue
 		}
 
-		// An inline value is left-justified in the four value bytes.
-		inline := make([]byte, 4)
+		// An inline value is left-justified in the entry's value bytes.
+		inline := make([]byte, w.inlineSize())
 		copy(inline, tag.data)
 		out = append(out, inline...)
 	}
 
 	// No next IFD.
-	out = w.putU32(out, 0)
+	out = w.putWord(out, 0)
 
 	return out
 }
@@ -266,7 +335,7 @@ func cutStrips(spec tiffSpec, bytesPerSample int) [][]byte {
 func buildGeoTIFF(t *testing.T, spec tiffSpec) []byte {
 	t.Helper()
 
-	writer := &tiffWriter{order: binary.LittleEndian}
+	writer := &tiffWriter{order: binary.LittleEndian, bigTIFF: spec.bigTIFF}
 	if spec.bigEndian {
 		writer.order = binary.BigEndian
 	}
@@ -321,7 +390,21 @@ func buildGeoTIFF(t *testing.T, spec tiffSpec) []byte {
 	}
 
 	if !spec.omitTiepoint {
-		writer.addDoubles(tagModelTiepoint, []float64{0, 0, 0, spec.originX, spec.originY, 0})
+		tiepoint := spec.tiepoint
+		if tiepoint == nil {
+			tiepoint = []float64{0, 0, 0, spec.originX, spec.originY, 0}
+		}
+
+		writer.addDoubles(tagModelTiepoint, tiepoint)
+	}
+
+	if !spec.omitGeoKeys {
+		geoKeys := spec.geoKeys
+		if geoKeys == nil {
+			geoKeys = rasterTypeKeys(rasterPixelIsPoint)
+		}
+
+		writer.addGeoKeys(geoKeys)
 	}
 
 	if spec.noData != "" {
@@ -329,6 +412,11 @@ func buildGeoTIFF(t *testing.T, spec tiffSpec) []byte {
 	}
 
 	return writer.bytes()
+}
+
+// rasterTypeKeys is the smallest GeoKeyDirectory that names a raster type.
+func rasterTypeKeys(rasterType uint16) []uint16 {
+	return []uint16{1, 1, 0, 1, geoKeyGTRasterType, 0, 1, rasterType}
 }
 
 // encodeSamples renders values with enc, which must write exactly
@@ -836,6 +924,7 @@ func TestLoadFromBytesHonoursANonZeroTiepointPixel(t *testing.T) {
 	// The tiepoint names raster pixel (1, 1) as world (1000, 2000), so pixel
 	// (0,0) is at (990, 2010).
 	writer.addDoubles(tagModelTiepoint, []float64{1, 1, 0, 1000, 2000, 0})
+	writer.addGeoKeys(rasterTypeKeys(rasterPixelIsPoint))
 
 	model, err := LoadFromBytes(writer.bytes())
 	if err != nil {
@@ -970,6 +1059,7 @@ func TestLoadFromBytesAcceptsEitherIntegerTagType(t *testing.T) {
 	writer.addLongs(tagStripByteCounts, []uint32{uint32(len(pixels))})
 	writer.addDoubles(tagModelPixelScale, []float64{10, 10, 0})
 	writer.addDoubles(tagModelTiepoint, []float64{0, 0, 0, 0, 10, 0})
+	writer.addGeoKeys(rasterTypeKeys(rasterPixelIsPoint))
 
 	model, err := LoadFromBytes(writer.bytes())
 	if err != nil {
@@ -1002,6 +1092,7 @@ func TestLoadFromBytesDefaultsSampleFormatToUnsignedInteger(t *testing.T) {
 	writer.addLongs(tagStripByteCounts, []uint32{uint32(len(pixels))})
 	writer.addDoubles(tagModelPixelScale, []float64{10, 10, 0})
 	writer.addDoubles(tagModelTiepoint, []float64{0, 0, 0, 0, 10, 0})
+	writer.addGeoKeys(rasterTypeKeys(rasterPixelIsPoint))
 
 	model, err := LoadFromBytes(writer.bytes())
 	if err != nil {

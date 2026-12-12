@@ -29,6 +29,27 @@ const (
 	// GeoTIFF tags.
 	tagModelPixelScale = 33550
 	tagModelTiepoint   = 33922
+	tagGeoKeyDirectory = 34735
+)
+
+// The one GeoKey this loader reads, GTRasterTypeGeoKey, and its values. It
+// says what a raster coordinate (I, J) of the tie point is: the upper-left
+// corner of pixel (I, J) under RasterPixelIsArea, its centre under
+// RasterPixelIsPoint.
+const (
+	geoKeyGTRasterType = 1025
+
+	rasterTypeUndefined = 0
+	rasterPixelIsArea   = 1
+	rasterPixelIsPoint  = 2
+)
+
+// Layout of the GeoKeyDirectory: a header of four SHORTs (version, revision,
+// minor revision, key count), then four per key (id, TIFFTagLocation, count,
+// value or offset).
+const (
+	geoKeyDirectoryVersion = 1
+	geoKeyEntryShorts      = 4
 )
 
 // TIFF type IDs.
@@ -405,7 +426,7 @@ func buildGrid(data []byte, order binary.ByteOrder, entries []ifdEntry) (*gridMo
 		return nil, fmt.Errorf("parse geotransform: %w", err)
 	}
 
-	g := &gridModel{
+	g := withEdgeTolerance(gridModel{
 		data:       grid,
 		width:      iWidth,
 		height:     iHeight,
@@ -413,7 +434,7 @@ func buildGrid(data []byte, order binary.ByteOrder, entries []ifdEntry) (*gridMo
 		originY:    originY,
 		pixelSizeX: pxSizeX,
 		pixelSizeY: pxSizeY,
-	}
+	})
 
 	// Parse nodata.
 	if nd, ok := tags[tagGDALNoData]; ok {
@@ -722,11 +743,98 @@ func parseGeoTransform(tags map[uint16]ifdEntry, order binary.ByteOrder) (origin
 	geoX := math.Float64frombits(order.Uint64(tpEntry.data[24:32]))
 	geoY := math.Float64frombits(order.Uint64(tpEntry.data[32:40]))
 
+	rasterType, err := readRasterType(tags, order)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+
+	// The raster coordinate of the centre of pixel (0,0), in both axes.
+	centre := 0.5
+	if rasterType == rasterPixelIsPoint {
+		centre = 0
+	}
+
 	// Origin is the pixel center of pixel (0,0), derived from the tiepoint.
-	originX = geoX - pixelI*pixelSizeX
-	originY = geoY + pixelJ*pixelSizeY
+	originX = geoX + (centre-pixelI)*pixelSizeX
+	originY = geoY - (centre-pixelJ)*pixelSizeY
 
 	return originX, originY, pixelSizeX, pixelSizeY, nil
+}
+
+// readRasterType answers the file's GTRasterTypeGeoKey, RasterPixelIsArea or
+// RasterPixelIsPoint. A file that names none, or the undefined type 0, is
+// PixelIsArea, the GeoTIFF default.
+//
+// A directory that cannot be read is refused, not taken for a missing one: the
+// two readings are half a cell apart, and nothing downstream could tell. No
+// other key is read, the CRS keys included.
+func readRasterType(tags map[uint16]ifdEntry, order binary.ByteOrder) (uint16, error) {
+	entry, ok := tags[tagGeoKeyDirectory]
+	if !ok {
+		return rasterPixelIsArea, nil
+	}
+
+	if entry.dataType != tiffTypeShort {
+		return 0, fmt.Errorf("GeoKeyDirectory has type %d, want SHORT (%d)", entry.dataType, tiffTypeShort)
+	}
+
+	// The header and every key are one entry of four SHORTs. The length is that
+	// of the bytes the tag really has, so no declared count can index past it.
+	const entrySize = geoKeyEntryShorts * 2
+
+	entries := len(entry.data) / entrySize
+	if entries == 0 {
+		return 0, fmt.Errorf("GeoKeyDirectory is too short for its header: %d bytes", len(entry.data))
+	}
+
+	version := order.Uint16(entry.data[0:2])
+	if version != geoKeyDirectoryVersion {
+		return 0, fmt.Errorf("unsupported GeoKeyDirectory version %d", version)
+	}
+
+	numKeys := int(order.Uint16(entry.data[6:8]))
+	if numKeys > entries-1 {
+		return 0, fmt.Errorf("GeoKeyDirectory declares %d keys but holds %d", numKeys, entries-1)
+	}
+
+	if len(entry.data)%entrySize != 0 {
+		return 0, fmt.Errorf("GeoKeyDirectory is %d bytes, not whole keys of %d", len(entry.data), entrySize)
+	}
+
+	for i := range numKeys {
+		key := entry.data[(i+1)*entrySize : (i+2)*entrySize]
+		if order.Uint16(key[0:2]) != geoKeyGTRasterType {
+			continue
+		}
+
+		// Location 0 means that the entry holds the value itself, as it does for
+		// every key whose value is one SHORT.
+		location := order.Uint16(key[2:4])
+		if location != 0 {
+			return 0, fmt.Errorf("GTRasterTypeGeoKey has its value in tag %d, want it in the GeoKeyDirectory", location)
+		}
+
+		count := order.Uint16(key[4:6])
+		if count != 1 {
+			return 0, fmt.Errorf("GTRasterTypeGeoKey has %d values, want 1", count)
+		}
+
+		return checkRasterType(order.Uint16(key[6:8]))
+	}
+
+	return rasterPixelIsArea, nil
+}
+
+// checkRasterType maps a GTRasterTypeGeoKey value to the raster type it means.
+func checkRasterType(value uint16) (uint16, error) {
+	switch value {
+	case rasterTypeUndefined, rasterPixelIsArea:
+		return rasterPixelIsArea, nil
+	case rasterPixelIsPoint:
+		return rasterPixelIsPoint, nil
+	default:
+		return 0, fmt.Errorf("unsupported GTRasterTypeGeoKey value %d", value)
+	}
 }
 
 // getUint reads a single unsigned integer value from an IFD entry.
