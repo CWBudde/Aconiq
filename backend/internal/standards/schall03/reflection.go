@@ -67,12 +67,10 @@ type ReflectingWall struct {
 	// Yard is BarrierSegment.Yard for a wall.
 	Yard int `json:"yard,omitempty"`
 
-	// endsNoPath marks a building wall whose inner side faces the receiver: no
-	// reflection path may end on it. ownHouse is the receiver's own building,
-	// which no path's last leg may run through. Both are set per receiver by
-	// NormativeScene.forReceiver; see endsPathAt.
-	endsNoPath bool
-	ownHouse   *ownHouse
+	// ownHouse is the receiver's own building, which no path's last leg may run
+	// through. It is set per receiver by NormativeScene.forReceiver; see
+	// endsPathAt.
+	ownHouse *ownHouse
 }
 
 // Validate checks the wall for geometric and physical validity.
@@ -101,10 +99,19 @@ func (w ReflectingWall) Length() float64 {
 	return geo.Distance(w.A, w.B)
 }
 
+// bouncesInside reports whether a bounce between two points is on the inner side
+// of a building's wall. The points are on one side of the wall, but one of them
+// may stand on its very line, as a receiver at a facade does, and then the other
+// says where the sound is.
+func (w ReflectingWall) bouncesInside(from, to geo.Point2D) bool {
+	return w.InteriorSide != geo.LineSideNone &&
+		(geo.SideOfLine(w.A, w.B, from) == w.InteriorSide || geo.SideOfLine(w.A, w.B, to) == w.InteriorSide)
+}
+
 // endsPathAt reports whether a reflection path may end on w with its last
 // bounce at point.
 func (w ReflectingWall) endsPathAt(point geo.Point2D) bool {
-	return !w.endsNoPath && (w.ownHouse == nil || w.ownHouse.endsPath(point))
+	return w.ownHouse == nil || w.ownHouse.endsPath(point)
 }
 
 // MirrorSource computes the image (mirror) source position by reflecting
@@ -150,14 +157,18 @@ type ReflectionGeometry struct {
 // point exists on the wall segment and both source and receiver are on the same
 // side of the wall.  Returns (zero, false) otherwise.
 func ComputeReflectionGeometry(source, receiver geo.Point2D, wall ReflectingWall) (ReflectionGeometry, bool) {
-	// 1. Mirror the source across the wall line.
-	imageSource, ok := MirrorSource(source, wall)
-	if !ok {
+	return reflectionGeometry(source, receiver, &wall)
+}
+
+func reflectionGeometry(source, receiver geo.Point2D, wall *ReflectingWall) (ReflectionGeometry, bool) {
+	// 1. Check source and receiver are on the same side of the wall.
+	if !sameSide(source, receiver, wall) {
 		return ReflectionGeometry{}, false
 	}
 
-	// 2. Check source and receiver are on the same side of the wall.
-	if !sameSide(source, receiver, wall) {
+	// 2. Mirror the source across the wall line.
+	imageSource, ok := MirrorSource(source, *wall)
+	if !ok {
 		return ReflectionGeometry{}, false
 	}
 
@@ -208,7 +219,7 @@ func ComputeReflectionGeometry(source, receiver geo.Point2D, wall ReflectingWall
 
 // sameSide returns true if points p and q are on the same side of the line
 // defined by the wall segment (or if either is exactly on the line).
-func sameSide(p, q geo.Point2D, wall ReflectingWall) bool {
+func sameSide(p, q geo.Point2D, wall *ReflectingWall) bool {
 	dx := wall.B.X - wall.A.X
 	dy := wall.B.Y - wall.A.Y
 	crossP := dx*(p.Y-wall.A.Y) - dy*(p.X-wall.A.X)
@@ -411,127 +422,22 @@ func (p ReflectionPath) EffectiveSource() geo.Point2D {
 	return p.Geometries[len(p.Geometries)-1].ImageSource
 }
 
-// candidate holds in-progress state for multi-order reflection path enumeration.
-type candidate struct {
-	imageSource geo.Point2D
-	walls       []int
-	geometries  []ReflectionGeometry
-	totalDist   float64
-	dRho        float64
+// sameBounces reports whether two paths of one order bounce at the same points.
+func (p ReflectionPath) sameBounces(q *ReflectionPath) bool {
+	for i := range p.Geometries {
+		if geo.Distance(p.Geometries[i].ReflectionPoint, q.Geometries[i].ReflectionPoint) > coincidentBounceM {
+			return false
+		}
+	}
+
+	return true
 }
 
-// EnumerateReflectionPaths finds all valid reflection paths from source to
-// receiver via the given walls, up to maxOrder bounces.  Paths that fail the
-// Fresnel check (Gl. 27) are excluded.  Consecutive bounces off the same wall
-// are excluded.
+// EnumerateReflectionPaths finds all reflection paths from source to receiver
+// via the given walls, up to maxOrder bounces, by order and within one order by
+// their wall indices. reflection_search.go says what a path is.
 func EnumerateReflectionPaths(source, receiver geo.Point2D, walls []ReflectingWall, maxOrder int) []ReflectionPath {
-	if maxOrder > MaxReflectionOrder {
-		maxOrder = MaxReflectionOrder
-	}
-
-	var (
-		result  []ReflectionPath
-		current []candidate
-	)
-
-	for i, w := range walls {
-		rg, ok := ComputeReflectionGeometry(source, receiver, w)
-		if !ok {
-			continue
-		}
-
-		if !FresnelCheck(rg.LMin, rg.Beta, rg.DSO, rg.DOR) {
-			continue
-		}
-
-		if w.endsPathAt(rg.ReflectionPoint) {
-			result = append(result, ReflectionPath{
-				Order:      1,
-				Walls:      []int{i},
-				Geometries: []ReflectionGeometry{rg},
-				TotalDist:  rg.DSO + rg.DOR,
-				DRho:       Table18AbsorptionLoss(w.Surface),
-			})
-		}
-
-		current = append(current, candidate{
-			imageSource: rg.ImageSource,
-			walls:       []int{i},
-			geometries:  []ReflectionGeometry{rg},
-			totalDist:   rg.DSO + rg.DOR,
-			dRho:        Table18AbsorptionLoss(w.Surface),
-		})
-	}
-
-	// Higher orders: iteratively extend paths.
-	for order := 2; order <= maxOrder; order++ {
-		var next []candidate
-
-		for _, c := range current {
-			extendReflectionCandidates(c, receiver, walls, order, &result, &next)
-		}
-
-		current = next
-	}
-
-	return result
-}
-
-// extendReflectionCandidates extends a single candidate by one additional bounce
-// off each eligible wall, appending valid paths to result and new candidates to next.
-func extendReflectionCandidates(c candidate, receiver geo.Point2D, walls []ReflectingWall, order int, result *[]ReflectionPath, next *[]candidate) {
-	lastWallIdx := c.walls[len(c.walls)-1]
-
-	for j, w := range walls {
-		if j == lastWallIdx {
-			continue // no consecutive same-wall bounces
-		}
-
-		// Check if the previous image source can see the receiver via wall j.
-		rg, ok := ComputeReflectionGeometry(c.imageSource, receiver, w)
-		if !ok {
-			continue
-		}
-
-		if !FresnelCheck(rg.LMin, rg.Beta, rg.DSO, rg.DOR) {
-			continue
-		}
-
-		// Mirror the previous image source across wall j for next order.
-		newImage, ok := MirrorSource(c.imageSource, w)
-		if !ok {
-			continue
-		}
-
-		newWalls := make([]int, len(c.walls)+1)
-		copy(newWalls, c.walls)
-		newWalls[len(c.walls)] = j
-
-		newGeoms := make([]ReflectionGeometry, len(c.geometries)+1)
-		copy(newGeoms, c.geometries)
-		newGeoms[len(c.geometries)] = rg
-
-		dRho := c.dRho + Table18AbsorptionLoss(w.Surface)
-		totalDist := rg.DSO + rg.DOR
-
-		if w.endsPathAt(rg.ReflectionPoint) {
-			*result = append(*result, ReflectionPath{
-				Order:      order,
-				Walls:      newWalls,
-				Geometries: newGeoms,
-				TotalDist:  totalDist,
-				DRho:       dRho,
-			})
-		}
-
-		*next = append(*next, candidate{
-			imageSource: newImage,
-			walls:       newWalls,
-			geometries:  newGeoms,
-			totalDist:   totalDist,
-			dRho:        dRho,
-		})
-	}
+	return newReflectionSearch(receiver, walls, maxOrder).from(source)
 }
 
 // ComputeReflectedLineSourceLpAeq integrates reflected path contributions along
@@ -565,10 +471,12 @@ func reflectedLineSourceLpAeq(
 		return math.Inf(-1)
 	}
 
+	search := newReflectionSearch(receiver.Point, walls, MaxReflectionOrder)
+
 	var total numeric.CompensatedSum
 
 	eachSubsegment(done, centerline, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
-		paths := EnumerateReflectionPaths(pt, receiver.Point, walls, MaxReflectionOrder)
+		paths := search.from(pt)
 		if len(paths) == 0 {
 			return
 		}
@@ -692,10 +600,12 @@ func reflectedLineSourceLpAeqWithBarriers(
 
 	yards := yardPanels(barriers)
 
+	search := newReflectionSearch(receiver.Point, walls, MaxReflectionOrder)
+
 	var total numeric.CompensatedSum
 
 	eachSubsegment(done, centerline, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
-		paths := EnumerateReflectionPaths(pt, receiver.Point, walls, MaxReflectionOrder)
+		paths := search.from(pt)
 		if len(paths) == 0 {
 			return
 		}

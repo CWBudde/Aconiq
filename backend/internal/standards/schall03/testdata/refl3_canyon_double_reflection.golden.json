@@ -1,7 +1,7 @@
 {
   "description": "Canyon geometry — 2nd-order reflections between parallel walls",
-  "increase_db": 1.059474,
-  "lp_aeq_day_canyon": 72.841477,
+  "increase_db": 0.992954,
+  "lp_aeq_day_canyon": 72.774956,
   "lp_aeq_day_single": 71.782003,
   "scenario": "refl3_canyon_double_reflection"
 }

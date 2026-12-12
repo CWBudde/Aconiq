@@ -36,17 +36,17 @@ import (
 // smallest effect its case pins, so removing any one of them fails the test
 // rather than passing inside the band.
 //
-// Measured without a link on 2026-10-22, LpAeq day, one ICE-1-Zug operation:
+// Measured without a link on 2026-12-12, LpAeq day, one ICE-1-Zug operation:
 //
-//	0.05 m in front, facade as walls + footprint      +3.238 dB over free field (opt-in)
+//	0.05 m in front, facade as walls + footprint      +2.821 dB over free field (opt-in)
 //	0.05 m in front, facade as one wall               +2.518 dB
 //	0.05 m in front, footprint only                   +0.000 dB (no opt-in: nothing reflects)
 //	0 m (the Nr. 2.2.10 position), footprint only     −19.075 dB: the own facade shields the direct path
-//	0 m, facade as walls + footprint                  −8.471 dB on amd64, −3.110 dB on arm64
+//	0 m, facade as walls + footprint                  −8.471 dB on amd64, −3.527 dB on arm64
 //	0 m, facade as one wall                           +0.000 dB on amd64, +1.047 dB on arm64
-//	canyon: 5 of 6 paths touch the own facade, 3 end on it; removing it −2.607 dB
+//	canyon: 5 of 6 paths touch the own facade, 3 end on it; removing it −2.591 dB
 //	coplanar neighbour wall, 0.10 m from the party wall  +0.050 dB on amd64, +0.029 dB on arm64
-//	coplanar neighbour building                       −0.488 dB on amd64, −0.474 dB on arm64
+//	coplanar neighbour building                       −0.616 dB
 //
 // The two architectures part where a reflection point falls exactly on a
 // receiver or on a wall end, and Go's fused multiply-add on arm64 rounds the
@@ -201,7 +201,7 @@ func TestOwnFacade_Schall03_FiveCentimetres(t *testing.T) {
 	// back wall's image also reaches the receiver through the building,
 	// because a path is never shielded by the obstacle it bounced off.
 	assertPinned(t, "own facade as walls and footprint, over free field",
-		facadeLevel(t, receiver, track, walls, footprint)-free, 3.238, pinnedToleranceDB)
+		facadeLevel(t, receiver, track, walls, footprint)-free, 2.821, pinnedToleranceDB)
 
 	// The footprint alone — every building without the opt-in — reflects
 	// nothing, and 5 cm in front of it the direct path is clear.
@@ -255,7 +255,7 @@ func TestOwnFacade_Schall03_OnTheFacade(t *testing.T) {
 	case "amd64":
 		wantWithWalls, wantOneWall = -8.471, 0
 	case "arm64":
-		wantWithWalls, wantOneWall = -3.110, 1.047
+		wantWithWalls, wantOneWall = -3.527, 1.047
 	default:
 		t.Logf("walls and footprint: %+.4f dB, one wall: %+.4f dB; not pinned on %s", withWalls, oneWall, runtime.GOARCH)
 
@@ -303,7 +303,7 @@ func TestOwnFacade_Schall03_Canyon(t *testing.T) {
 
 	assertPinned(t, "own facade in a canyon, over the opposite wall alone",
 		facadeLevel(t, receiver, track, walls, nil)-facadeLevel(t, receiver, track, []schall03.ReflectingWall{opposite}, nil),
-		2.607, pinnedToleranceDB)
+		2.591, pinnedToleranceDB)
 }
 
 // A coplanar neighbour across a party wall at x = 5.
@@ -329,7 +329,7 @@ func TestOwnFacade_Schall03_CoplanarNeighbour(t *testing.T) {
 		append(append([]schall03.ReflectingWall{}, houseWalls...), nbWalls...),
 		append(append([]schall03.BarrierSegment{}, houseFootprint...), nbFootprint...),
 	)
-	assertPinned(t, "neighbour building on top of the own building, 0.10 m from the party wall", block-ownBuilding, -0.481, coplanarToleranceDB)
+	assertPinned(t, "neighbour building on top of the own building, 0.10 m from the party wall", block-ownBuilding, -0.616, coplanarToleranceDB)
 }
 
 // freeFieldToleranceDB is how far a linked receiver in front of a lone

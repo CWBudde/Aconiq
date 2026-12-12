@@ -26,9 +26,11 @@ func rowHouse(ref string, x0, x1 float64) ([]ReflectingWall, []BarrierSegment) {
 	return walls, panels
 }
 
-// A receiver linked to a facade in a closed row, path by path: no path ends on
-// the inner side of any building's wall, and none whose last leg runs through
-// the own house (PLAN.md §1.9). Unlinked, both kinds exist in this scene.
+// A receiver at a facade in a closed row, path by path: no path ends on the
+// inner side of any building's wall, linked or not, and where it is linked none
+// has a last leg through the own house (PLAN.md §1.9). Unlinked, that kind
+// exists in this scene, and so do walls seen from inside that would mirror the
+// source to the receiver.
 //
 // The oracle samples the last leg against the own footprint with the
 // strict-interior point test, independently of the code under test.
@@ -52,12 +54,17 @@ func TestLinkedFacadeRowPathsThroughBuildings(t *testing.T) {
 	key := &geo.FacadeKey{BuildingRef: "house", From: geo.Point2D{X: -5, Y: 20}, To: geo.Point2D{X: 5, Y: 20}}
 	sources := []geo.Point2D{{X: -40}, {X: 0}, {X: 6}, {X: 12}, {X: 40}, {X: -40, Y: 50}, {X: 4, Y: 50}, {X: 12, Y: 50}}
 
-	var insideUnlinked, throughUnlinked int
+	var insideMirrored, throughUnlinked int
 
 	for _, point := range []geo.Point2D{{X: 0, Y: 20}, {X: 4.9, Y: 20}, {X: 4.9, Y: 19.95}} {
 		linked := NormativeScene{Walls: walls, Barriers: panels}.forReceiver(ReceiverInput{Point: point, OwnFacade: key})
 
 		for _, source := range sources {
+			for _, w := range walls {
+				_, mirrored := ComputeReflectionGeometry(source, point, w)
+				insideMirrored += boolCount(mirrored && geo.SideOfLine(w.A, w.B, point) == w.InteriorSide)
+			}
+
 			for name, scene := range map[string][]ReflectingWall{"unlinked": walls, "linked": linked.Walls} {
 				for _, p := range EnumerateReflectionPaths(source, point, scene, MaxReflectionOrder) {
 					last := scene[p.Walls[len(p.Walls)-1]]
@@ -66,23 +73,22 @@ func TestLinkedFacadeRowPathsThroughBuildings(t *testing.T) {
 					through := sampledLegRunsThrough(bounce, point, ownRing)
 
 					if name == "unlinked" {
-						insideUnlinked += boolCount(inside)
-						throughUnlinked += boolCount(through && !inside)
-
-						continue
+						throughUnlinked += boolCount(through)
+						through = false
 					}
 
 					if inside || through {
-						t.Errorf("receiver %v, source %v: path off %v (order %d) reaches it through a building (inside %v, through %v)",
-							point, source, p.Walls, p.Order, inside, through)
+						t.Errorf("%s receiver %v, source %v: path off %v (order %d) reaches it through a building (inside %v, through %v)",
+							name, point, source, p.Walls, p.Order, inside, through)
 					}
 				}
 			}
 		}
 	}
 
-	if insideUnlinked == 0 || throughUnlinked == 0 {
-		t.Errorf("%d inner-side and %d through-the-house paths unlinked: the scene tests nothing", insideUnlinked, throughUnlinked)
+	if insideMirrored == 0 || throughUnlinked == 0 {
+		t.Errorf("%d walls mirror on their inner side, %d paths through the house unlinked: the scene tests nothing",
+			insideMirrored, throughUnlinked)
 	}
 }
 
