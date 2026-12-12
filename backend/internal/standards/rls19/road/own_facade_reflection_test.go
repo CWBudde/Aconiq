@@ -141,7 +141,7 @@ func TestOwnFacade_RLS19_SingleFacade(t *testing.T) {
 	var ownImage, backWallImage bool
 
 	for _, p := range field.appendPaths(nil, source, pointSourceHeightM, receiver, facadeReceiverZ, nil) {
-		_, kept := field.mirroredShielding(&p, source, pointSourceHeightM, receiver, facadeReceiverZ, barriersOf(house), nil)
+		_, kept := field.mirroredShielding(&p, source, pointSourceHeightM, receiver, facadeReceiverZ, barriersOf(house), nil, nil)
 
 		switch {
 		case p.bounces == 1 && p.imagePoint.Y == 2*ownFacadeY:

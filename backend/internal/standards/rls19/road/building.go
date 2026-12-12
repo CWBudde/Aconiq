@@ -78,9 +78,10 @@ func (b Building) Validate() error {
 // calculations. The polygon is auto-closed so all wall edges are checked.
 func (b Building) asBarrier() Barrier {
 	return Barrier{
-		ID:       b.ID,
-		Geometry: closedPolygon(b.Footprint),
-		HeightM:  b.HeightM,
+		ID:          b.ID,
+		Geometry:    closedPolygon(b.Footprint),
+		HeightM:     b.HeightM,
+		buildingRef: b.featureRef(),
 	}
 }
 

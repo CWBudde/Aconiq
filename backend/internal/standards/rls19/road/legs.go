@@ -1,10 +1,6 @@
 package road
 
-import (
-	"slices"
-
-	"github.com/aconiq/backend/internal/geo"
-)
+import "github.com/aconiq/backend/internal/geo"
 
 // The legs of a mirrored path.
 //
@@ -35,6 +31,7 @@ func (f *reflectorField) mirroredShielding(
 	source geo.Point2D, sourceHeightM float64,
 	receiver geo.Point2D, receiverHeightM float64,
 	barriers []Barrier,
+	own *geo.FacadeKey,
 	scratch *pathScratch,
 ) (float64, bool) {
 	route, ok := f.pathLegs(rp, source, receiver)
@@ -42,7 +39,7 @@ func (f *reflectorField) mirroredShielding(
 		return 0, false
 	}
 
-	return legShielding(route[:rp.bounces+2], sourceHeightM, receiverHeightM, barriers, scratch).InsertionLoss, true
+	return legShielding(route[:rp.bounces+2], sourceHeightM, receiverHeightM, barriers, own, scratch).InsertionLoss, true
 }
 
 // pathLegs is the route of a mirrored path: the source, its bounce points and
@@ -88,11 +85,14 @@ func (f *reflectorField) pathLegs(rp *reflectedPath, source, receiver geo.Point2
 	return route, true
 }
 
-// legShielding is computeShielding along a route of several legs.
+// legShielding is computeShielding along a route of several legs. The own
+// facade is open on the last leg, the one that ends at the receiver; an earlier
+// leg through it runs through the house.
 func legShielding(
 	route []geo.Point2D,
 	sourceHeightM, receiverHeightM float64,
 	barriers []Barrier,
+	own *geo.FacadeKey,
 	scratch *pathScratch,
 ) ShieldingResult {
 	var (
@@ -116,6 +116,10 @@ func legShielding(
 
 		for _, index := range legCandidates(from, to, i == last, barriers, scratch) {
 			point, ok := nearestLegCrossing(from, to, barriers, index, edges)
+			if ok && i == last && isOwnRing(&barriers[index], own) {
+				point, ok = nearestCrossingClearOfEnds(from, to, barriers[index].Geometry, own)
+			}
+
 			if !ok {
 				continue
 			}
@@ -130,16 +134,7 @@ func legShielding(
 		travelled += geo.Distance(from, to)
 	}
 
-	slices.SortStableFunc(crossings, func(a, b barrierCrossing) int {
-		switch {
-		case a.distFromSource < b.distFromSource:
-			return -1
-		case a.distFromSource > b.distFromSource:
-			return 1
-		default:
-			return 0
-		}
-	})
+	sortCrossings(crossings)
 
 	if scratch != nil {
 		scratch.barrierCrossings = crossings
@@ -210,12 +205,13 @@ func nearestLegCrossing(from, to geo.Point2D, barriers []Barrier, index int, edg
 		return point, true
 	}
 
-	return nearestCrossingClearOfEnds(from, to, barriers[index].Geometry)
+	return nearestCrossingClearOfEnds(from, to, barriers[index].Geometry, nil)
 }
 
 // nearestCrossingClearOfEnds is the nearest crossing of the leg with line that
-// lies at neither end of it.
-func nearestCrossingClearOfEnds(from, to geo.Point2D, line []geo.Point2D) (geo.Point2D, bool) {
+// lies at neither end of it, and on no edge in the plane of the facade own,
+// which may be nil.
+func nearestCrossingClearOfEnds(from, to geo.Point2D, line []geo.Point2D, own *geo.FacadeKey) (geo.Point2D, bool) {
 	var (
 		best  geo.Point2D
 		bestT float64
@@ -225,7 +221,8 @@ func nearestCrossingClearOfEnds(from, to geo.Point2D, line []geo.Point2D) (geo.P
 	for i := range len(line) - 1 {
 		point, t, ok := geo.SegmentIntersection(from, to, line[i], line[i+1])
 		if !ok || (found && t >= bestT) ||
-			geo.Distance(from, point) < legEndToleranceM || geo.Distance(point, to) < legEndToleranceM {
+			geo.Distance(from, point) < legEndToleranceM || geo.Distance(point, to) < legEndToleranceM ||
+			(own != nil && own.Coplanar(line[i], line[i+1])) {
 			continue
 		}
 
