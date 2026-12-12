@@ -46,8 +46,11 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // source-index cell size left it (the index it sized was built and thrown
 // away). Changing the payload already changes every hash, so a bump buys no
 // invalidation - it buys a greppable reason why every existing shared-chunks
-// entry went cold.
-const chunkCacheFormatVersion = "engine-chunk-v4"
+// entry went cold. v5 is the other kind: the key names no code, so a fix that
+// moves levels for the same inputs - the paths a facade receiver no longer
+// hears through buildings (PLAN.md §1.9) - must bump it, or a run is served
+// the old levels.
+const chunkCacheFormatVersion = "engine-chunk-v5"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}
