@@ -100,6 +100,8 @@ At a point linked to its facade, a run leaves out what its standard does not cou
 
 - RLS-19: paths whose **last** reflection is at the point's own facade.
 - Schall 03: **every** path reflected at it. The facade also does not shield its own point.
+- Both: paths that reach the point through a building, off the inner side of any wall or through
+  its own house.
 
 The own facade is the linked edge and the same building's edges in its plane. A neighbour's facade
 still reflects. A point with no facade link, hand-placed or imported from SoundPLAN, gets none of

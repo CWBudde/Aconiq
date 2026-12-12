@@ -155,6 +155,14 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19 road and Schall 03: an Immissionsort linked to a facade no longer
+  hears paths that reach it through a building: those whose last reflection is on the inner side of
+  any building's wall, a neighbour's back wall in a row say, and those whose last leg runs through
+  its own house. In a closed row the facade's middle now reads free field (RLS-19 was +0.41 dB over
+  it), and the pilot block's windows drop by 0.6 to 3.2 dB (RLS-19) and 1.6 to 5.1 dB (Schall 03).
+  A Schall 03 point exactly on a house corner is no longer shielded by the flank that touches it
+  (−4.4 dB alone). Receivers without a facade link compute bit for bit as before. The engine's
+  shared chunk cache moves to `engine-chunk-v5`, so no run is served the old levels.
 - **numeric**, **breaking** RLS-19 road and Schall 03: the walls of a courtyard cut out of a
   building shield and reflect. Both read the outer outline only, and reflected the street into the
   yard through the house: an RLS-19 receiver there read 17 dB too high in the measured case.
