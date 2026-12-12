@@ -26,8 +26,8 @@ type fanComparison struct {
 func (c *fanComparison) check(source geo.Point2D, sourceHeightM float64, receiver geo.Point2D) {
 	c.t.Helper()
 
-	want := computeShielding(source, sourceHeightM, receiver, 4, c.barriers, nil)
-	got := computeShielding(source, sourceHeightM, receiver, 4, c.barriers, c.scratch)
+	want := computeShielding(source, sourceHeightM, receiver, 4, c.barriers, nil, nil)
+	got := computeShielding(source, sourceHeightM, receiver, 4, c.barriers, nil, c.scratch)
 
 	if got != want {
 		c.t.Fatalf("source %v, receiver %v: fan %+v, unindexed %+v", source, receiver, got, want)

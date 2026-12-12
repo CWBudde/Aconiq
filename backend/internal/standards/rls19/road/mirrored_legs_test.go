@@ -63,7 +63,7 @@ func anyWall(wallSeg) bool { return true }
 func mirroredDz(t *testing.T, field *reflectorField, rp reflectedPath, source, receiver geo.Point2D, barriers []Barrier) float64 {
 	t.Helper()
 
-	dz, ok := field.mirroredShielding(&rp, source, legSourceHeightM, receiver, legReceiverHeightM, barriers, nil)
+	dz, ok := field.mirroredShielding(&rp, source, legSourceHeightM, receiver, legReceiverHeightM, barriers, nil, nil)
 	if !ok {
 		t.Fatalf("path over walls %v left out", rp.walls[:rp.bounces])
 	}
@@ -190,7 +190,7 @@ func TestMirroredLegs_InnerSideBounceIsLeftOut(t *testing.T) {
 	field := newReflectorField(house.asReflectors())
 	rp := pathOff(t, &field, source, receiver, 1, func(w wallSeg) bool { return w.a.Y == 50 && w.b.Y == 50 })
 
-	if _, ok := field.mirroredShielding(&rp, source, legSourceHeightM, receiver, legReceiverHeightM, house.asBarriers(), nil); ok {
+	if _, ok := field.mirroredShielding(&rp, source, legSourceHeightM, receiver, legReceiverHeightM, house.asBarriers(), nil, nil); ok {
 		t.Error("a bounce off the back wall's inner side is kept")
 	}
 }

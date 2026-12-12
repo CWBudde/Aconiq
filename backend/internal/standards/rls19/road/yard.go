@@ -12,11 +12,14 @@ import "github.com/aconiq/backend/internal/geo"
 
 // asBarriers is the building's rings as barriers, the footprint first.
 func (b Building) asBarriers() []Barrier {
+	footprint := b.asBarrier()
 	out := make([]Barrier, 0, 1+len(b.Holes))
-	out = append(out, b.asBarrier())
+	out = append(out, footprint)
 
 	for _, hole := range b.Holes {
-		out = append(out, Barrier{ID: b.ID, Geometry: closedPolygon(hole), HeightM: b.HeightM})
+		ring := footprint
+		ring.Geometry = closedPolygon(hole)
+		out = append(out, ring)
 	}
 
 	return out
