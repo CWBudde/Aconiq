@@ -273,8 +273,9 @@ func writeFlatGeoTIFF(t *testing.T, path string, width, height int, originX, ori
 
 // writeGeoTIFF writes an uncompressed single-strip float32 GeoTIFF sampling
 // surfaceZ at each pixel centre. originX/originY are the upper-left *pixel
-// centre* in the project CRS, which is the tie point the reader expects, so
-// pixel (col, row) sits at (originX + col·pixelSize, originY − row·pixelSize).
+// centre* in the project CRS, so pixel (col, row) sits at (originX +
+// col·pixelSize, originY − row·pixelSize). The file names no raster type, which
+// makes it PixelIsArea: its tie point is the corner half a pixel north-west.
 func writeGeoTIFF(t *testing.T, path string, width, height int, originX, originY, pixelSize float64, surfaceZ func(x, y float64) float64) {
 	t.Helper()
 
@@ -334,8 +335,8 @@ func writeGeoTIFF(t *testing.T, path string, width, height int, originX, originY
 	order.PutUint64(buf[scaleDataOffset+8:], math.Float64bits(pixelSize))
 	order.PutUint64(buf[scaleDataOffset+16:], 0)
 
-	order.PutUint64(buf[tiepointOffset+24:], math.Float64bits(originX))
-	order.PutUint64(buf[tiepointOffset+32:], math.Float64bits(originY))
+	order.PutUint64(buf[tiepointOffset+24:], math.Float64bits(originX-pixelSize/2))
+	order.PutUint64(buf[tiepointOffset+32:], math.Float64bits(originY+pixelSize/2))
 
 	err := os.WriteFile(path, buf, 0o600)
 	if err != nil {

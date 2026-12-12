@@ -63,6 +63,11 @@ func TestImportTerrainEndpoint(t *testing.T) {
 		t.Errorf("expected pixel size [10, 10], got %v", info.PixelSize)
 	}
 
+	// The tie point (100, 200) is the raster's north-west corner.
+	if want := [4]float64{100, 180, 120, 200}; info.Bounds != want {
+		t.Errorf("expected bounds %v, got %v", want, info.Bounds)
+	}
+
 	// Verify artifact was registered.
 	proj, err := store.Load()
 	if err != nil {
@@ -209,7 +214,8 @@ func buildTestGeoTIFF(t *testing.T) []byte {
 	order.PutUint64(buf[scaleDataOffset+8:], math.Float64bits(10))
 	order.PutUint64(buf[scaleDataOffset+16:], 0)
 
-	// Tiepoint: origin at (100, 200).
+	// Tiepoint: (100, 200), the corner of pixel (0,0), because the file names
+	// no raster type and so is PixelIsArea.
 	order.PutUint64(buf[tpDataOffset:], 0)
 	order.PutUint64(buf[tpDataOffset+8:], 0)
 	order.PutUint64(buf[tpDataOffset+16:], 0)

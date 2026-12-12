@@ -311,9 +311,42 @@ func FuzzParseGeoTIFF(f *testing.F) {
 	// A BigTIFF whose 64-bit IFD offset is negative when narrowed to int.
 	f.Add([]byte("II+\x0000000000000\xff"))
 
+	// A GeoKeyDirectory, which buildMinimalGeoTIFF writes last, that declares
+	// far more keys than it holds.
+	manyKeys := buildMinimalGeoTIFF(2, 2, []float32{1, 2, 3, 4}, 100, 200, 10, 10)
+	binary.LittleEndian.PutUint16(manyKeys[len(manyKeys)-10:], 0xFFFF)
+	f.Add(manyKeys)
+
 	f.Fuzz(func(_ *testing.T, data []byte) {
 		// Only panics and runaway allocations are failures here; any error is
 		// an acceptable outcome for arbitrary bytes.
 		_, _ = parseGeoTIFF(data)
+	})
+}
+
+// The whole-file fuzzer reaches the GeoKeyDirectory only through a file that
+// is valid up to its geotransform, so the directory is fuzzed on its own too:
+// whatever its bytes, it is refused or names one of the two raster types.
+func FuzzReadRasterType(f *testing.F) {
+	f.Add([]byte{}, uint16(tiffTypeShort), false)
+	f.Add([]byte{1, 0, 1, 0, 0, 0, 0}, uint16(tiffTypeShort), false)
+	f.Add([]byte{1, 0, 1, 0, 0, 0, 0xFF, 0xFF}, uint16(tiffTypeShort), false)
+	f.Add([]byte{1, 0, 1, 0, 0, 0, 1, 0, 0x01, 0x04, 0, 0, 1, 0, 2, 0}, uint16(tiffTypeShort), false)
+	f.Add([]byte{0, 1, 0, 1, 0, 0, 0, 1, 0x04, 0x01, 0, 0, 0, 1, 0, 2}, uint16(tiffTypeShort), true)
+	f.Add([]byte{1, 0, 1, 0, 0, 0, 1, 0, 0x01, 0x04, 0, 0, 1, 0, 2}, uint16(tiffTypeShort), false)
+	f.Add([]byte{1, 0, 1, 0, 0, 0, 0, 0}, uint16(tiffTypeLong), false)
+
+	f.Fuzz(func(t *testing.T, data []byte, dataType uint16, bigEndian bool) {
+		order := binary.ByteOrder(binary.LittleEndian)
+		if bigEndian {
+			order = binary.BigEndian
+		}
+
+		rasterType, err := readRasterType(map[uint16]ifdEntry{
+			tagGeoKeyDirectory: {tag: tagGeoKeyDirectory, dataType: dataType, data: data},
+		}, order)
+		if err == nil && rasterType != rasterPixelIsArea && rasterType != rasterPixelIsPoint {
+			t.Fatalf("raster type %d without an error", rasterType)
+		}
 	})
 }

@@ -155,6 +155,23 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19 road and Schall 03: an imported terrain (`--terrain`) is no longer
+  read half a cell off. A GeoTIFF's tie point names the upper-left corner of its pixel when the file
+  is `PixelIsArea`, the GeoTIFF default and what Aconiq's own exports write, and the pixel's centre
+  when it is `PixelIsPoint` (`GTRasterTypeGeoKey`). The loader took every tie point for a centre, so
+  a `PixelIsArea` raster lay half a cell too far west and half a cell too far north: 0.5 m each way
+  at 1 m cells, 5 m at 10 m cells. It now reads the key; a file without it is `PixelIsArea`. Every
+  run over such a terrain moves, unless the ground is flat. The ground elevations change by half a
+  cell times the slope along each axis, 5 cm at 1 m cells on a 10 % slope, and next to a step
+  in the ground by up to half the step's height per axis. Measured end to end on a slope of 1:16 across the track, the
+  ground was 0.19 m too low at 8 m cells and 0.94 m at 40 m cells, and a Schall 03 receiver behind a
+  wall read 0.46 dB and 1.39 dB too high; an RLS-19 receiver moved by less than 0.01 dB. Archived
+  runs with such a terrain do not reproduce, though the terrain file and its hash are the same; the
+  project needs no new import. The bounds that `aconiq import --terrain`, `POST
+  /api/v1/import/terrain` and the WASM kernel's `loadTerrain` report move by the same half cell, as
+  do the points of a SoundPLAN export's `terrain.txt`. `PixelIsPoint` terrains, and runs without a
+  terrain, compute bit for bit as before. A file whose GeoKeyDirectory is malformed, or names an
+  unknown raster type, is now refused.
 - **numeric**, **breaking** RLS-19 road: an Immissionsort linked to a facade is no longer shielded by
   that facade when it lies slightly behind it, as a hand-placed point, or one from a model saved in
   degrees, may by a centimetre. The whole house then stood between the point and its street, and it
