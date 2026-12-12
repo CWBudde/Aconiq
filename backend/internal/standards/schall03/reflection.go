@@ -67,10 +67,12 @@ type ReflectingWall struct {
 	// Yard is BarrierSegment.Yard for a wall.
 	Yard int `json:"yard,omitempty"`
 
-	// endsNoPath marks a wall of the receiver's own building whose inner side
-	// faces the receiver: no reflection path may end on it. Set per receiver
-	// by NormativeScene.forReceiver.
+	// endsNoPath marks a building wall whose inner side faces the receiver: no
+	// reflection path may end on it. ownHouse is the receiver's own building,
+	// which no path's last leg may run through. Both are set per receiver by
+	// NormativeScene.forReceiver; see endsPathAt.
 	endsNoPath bool
+	ownHouse   *ownHouse
 }
 
 // Validate checks the wall for geometric and physical validity.
@@ -97,6 +99,12 @@ func (w ReflectingWall) Validate() error {
 // Length returns the wall segment length in metres.
 func (w ReflectingWall) Length() float64 {
 	return geo.Distance(w.A, w.B)
+}
+
+// endsPathAt reports whether a reflection path may end on w with its last
+// bounce at point.
+func (w ReflectingWall) endsPathAt(point geo.Point2D) bool {
+	return !w.endsNoPath && (w.ownHouse == nil || !w.ownHouse.lastLegRunsThrough(point))
 }
 
 // MirrorSource computes the image (mirror) source position by reflecting
@@ -436,7 +444,7 @@ func EnumerateReflectionPaths(source, receiver geo.Point2D, walls []ReflectingWa
 			continue
 		}
 
-		if !w.endsNoPath {
+		if w.endsPathAt(rg.ReflectionPoint) {
 			result = append(result, ReflectionPath{
 				Order:      1,
 				Walls:      []int{i},
@@ -506,7 +514,7 @@ func extendReflectionCandidates(c candidate, receiver geo.Point2D, walls []Refle
 		dRho := c.dRho + Table18AbsorptionLoss(w.Surface)
 		totalDist := rg.DSO + rg.DOR
 
-		if !w.endsNoPath {
+		if w.endsPathAt(rg.ReflectionPoint) {
 			*result = append(*result, ReflectionPath{
 				Order:      order,
 				Walls:      newWalls,
