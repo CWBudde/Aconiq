@@ -387,6 +387,106 @@ func TestLegShieldingByTheReflectingHousesOwnWing(t *testing.T) {
 	assertSpectrum(t, "wing, the other way", back.attenuation(legReceiverH, legSourceH, BeiblattSpectrum{}), want, 1e-9)
 }
 
+// lightWellHouse is an L-shaped house 15 m high with its long wall, wall 4, on
+// y = 0 from x = −80 to 20 and a wing from x = 20 to 60 up to y = 90, and the
+// same house with light wells cut out of it.
+func lightWellHouse(wells ...[]geo.Point2D) ([]ReflectingWall, []BarrierSegment) {
+	outline := []geo.Point2D{
+		{X: -80, Y: -20}, {X: 60, Y: -20}, {X: 60, Y: 90}, {X: 20, Y: 90}, {X: 20, Y: 0}, {X: -80, Y: 0}, {X: -80, Y: -20},
+	}
+
+	walls, panels := yardScene(append([][]geo.Point2D{outline}, wells...))
+	for i := range walls {
+		walls[i].HeightM, panels[i].TopHeightM = 15, 15
+	}
+
+	return walls, panels
+}
+
+// A light well is a hole in the roof. Sound that neither starts, bounces nor
+// ends in it is shielded as by the house without it: no way round leads through
+// the masonry to a corner of the well.
+func TestLegShieldingIsTheSameWithALightWell(t *testing.T) {
+	t.Parallel()
+
+	walls, solid := lightWellHouse()
+	wellWalls, well := lightWellHouse(rectRing(30, 45, 36, 50))
+	source, receiver := geo.Point2D{X: -12.5, Y: 10}, geo.Point2D{X: 75, Y: 320.0 / 3}
+
+	for _, ends := range [][2]geo.Point2D{{source, receiver}, {receiver, source}} {
+		p := onePath(t, ends[0], ends[1], walls, 4) // the bounce is at (−5, 0)
+		q := onePath(t, ends[0], ends[1], wellWalls, 4)
+
+		without, with := newPathShielding(solid), newPathShielding(well)
+		without.along(ends[0], ends[1], p, walls)
+		with.along(ends[0], ends[1], q, wellWalls)
+
+		for _, h := range [][2]float64{{0.5, 4}, {4.5, 4}, {5.5, 12}, {0.5, 1.5}} {
+			want := without.attenuation(h[0], h[1], BeiblattSpectrum{})
+			if want[4] < 19 {
+				t.Fatalf("heights %v: the house shields only %v: the scene tests nothing", h, want)
+			}
+
+			assertSpectrum(t, fmt.Sprintf("%v to %v, heights %v", ends[0], ends[1], h),
+				with.attenuation(h[0], h[1], BeiblattSpectrum{}), want, 1e-9)
+		}
+	}
+}
+
+// The same over random wells, sources and receivers, on the direct path and on
+// every reflected one.
+func TestShieldingIsTheSameWithAnyLightWell(t *testing.T) {
+	t.Parallel()
+
+	walls, solid := lightWellHouse()
+	street := ReflectingWall{A: geo.Point2D{X: -200, Y: 180}, B: geo.Point2D{X: 250, Y: 180}, HeightM: 60}
+
+	var direct, reflected int
+
+	for seed := range uint64(300) {
+		rng := rand.New(rand.NewPCG(seed, 4))
+		x, y := 22+rng.Float64()*25, 2+rng.Float64()*75
+		_, well := lightWellHouse(
+			rectRing(x, y, x+1+rng.Float64()*10, y+1+rng.Float64()*9),
+			rectRing(-75+rng.Float64()*60, -18, -10+rng.Float64()*25, -2-rng.Float64()*10),
+		)
+
+		// Any point but one within the house.
+		outside := func() geo.Point2D {
+			for {
+				p := geo.Point2D{X: -100 + rng.Float64()*200, Y: -40 + rng.Float64()*200}
+				if !geo.PointInPolygonInterior(p, [][]geo.Point2D{{
+					{X: -80, Y: -20}, {X: 60, Y: -20}, {X: 60, Y: 90}, {X: 20, Y: 90}, {X: 20, Y: 0}, {X: -80, Y: 0}, {X: -80, Y: -20},
+				}}) {
+					return p
+				}
+			}
+		}
+
+		source, receiver := outside(), outside()
+
+		want := ComputePathBarrierAttenuation(source, receiver, legSourceH, legReceiverH, solid, BeiblattSpectrum{})
+		got := ComputePathBarrierAttenuation(source, receiver, legSourceH, legReceiverH, well, BeiblattSpectrum{})
+		assertSpectrum(t, fmt.Sprintf("seed %d, direct", seed), got, want, 1e-9)
+
+		direct += boolCount(want != (BeiblattSpectrum{}))
+
+		scene := append(slices.Clone(walls), street)
+		for _, p := range EnumerateReflectionPaths(source, receiver, scene, MaxReflectionOrder) {
+			want := shieldingAlong(source, receiver, &p, scene, solid)
+			assertSpectrum(t, fmt.Sprintf("seed %d, path %v", seed, p.Walls), shieldingAlong(source, receiver, &p, scene, well), want, 1e-9)
+
+			reflected += boolCount(want != (BeiblattSpectrum{}))
+		}
+	}
+
+	t.Logf("%d direct and %d reflected paths shielded", direct, reflected)
+
+	if direct < 50 || reflected < 50 {
+		t.Error("the scenes test too little")
+	}
+}
+
 // Any other obstacle is rounded at its ends as it is on a direct path, also at
 // an end beyond the line of the wall the sound came from: which corners count
 // is settled for the reflecting building alone.

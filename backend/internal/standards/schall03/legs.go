@@ -318,6 +318,10 @@ func isInFront(wall *ReflectingWall, ref, p geo.Point2D) bool {
 // reflecting wall. Those may all lie to one side of the path, and then the
 // building itself closes the other: only a vertex on a side is the way round
 // that side.
+//
+// A courtyard's corners are no way round, for they lie within the building.
+// silhouetteVertices needs no such rule, because the outermost of all vertices
+// is never one of them; among those in front of a wall it may be.
 func outermostInFront(source, receiver geo.Point2D, group obstacleGroup, inFront func(geo.Point2D) bool) []geo.Point2D {
 	dx, dy := receiver.X-source.X, receiver.Y-source.Y
 
@@ -328,6 +332,10 @@ func outermostInFront(source, receiver geo.Point2D, group obstacleGroup, inFront
 	)
 
 	for i := range group.segments {
+		if group.segments[i].Yard != 0 {
+			continue
+		}
+
 		for _, p := range [2]geo.Point2D{group.segments[i].A, group.segments[i].B} {
 			if !inFront(p) {
 				continue
