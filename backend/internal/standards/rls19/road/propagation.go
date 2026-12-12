@@ -417,7 +417,7 @@ func appendSegmentContributions(
 		shielding := computeShielding(
 			seg.MidPoint, sourceHeightM,
 			receiver, effectiveCfg.ReceiverHeightM,
-			effectiveBarriers, scratch,
+			effectiveBarriers, effectiveCfg.OwnFacade, scratch,
 		)
 		barrierLoss = shielding.InsertionLoss
 	}
@@ -573,7 +573,7 @@ func appendReflectedContribs(
 		// Schallquelle kann es sich auch um eine Spiegelschallquelle handeln".
 		// It is found along the path's legs (legs.go).
 		shielding, ok := reflectors.mirroredShielding(
-			rp, source, sourceHeightM, receiver, cfg.ReceiverHeightM, effectiveBarriers, scratch,
+			rp, source, sourceHeightM, receiver, cfg.ReceiverHeightM, effectiveBarriers, cfg.OwnFacade, scratch,
 		)
 		if !ok {
 			continue

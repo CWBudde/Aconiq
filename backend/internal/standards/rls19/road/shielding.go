@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/aconiq/backend/internal/geo"
 )
@@ -82,6 +83,65 @@ func barrierCrossingsAmong(
 	}
 
 	return crossings
+}
+
+// openOwnFacade takes the crossings with the receiver's own facade out of
+// crossings, in place. own may be nil, for a receiver without a facade link.
+//
+// The Immissionsort is in front of its facade, so its facade cannot stand
+// between it and a source. A point that is linked to the facade but lies a
+// centimetre behind it, as one in a model saved with seven decimals of a
+// degree may, would otherwise have the whole house in front of it.
+//
+// A building is one obstacle per ring, of which a ray's nearest crossing
+// counts. So a ring of the own building is crossed anew, without its walls in
+// the facade's plane: the back wall, or a wing beside the facade, shields on.
+// Schall 03 does the same with BarrierSegment.transparent.
+func openOwnFacade(crossings []barrierCrossing, source, receiver geo.Point2D, own *geo.FacadeKey) []barrierCrossing {
+	if own == nil {
+		return crossings
+	}
+
+	kept := crossings[:0]
+
+	for _, c := range crossings {
+		if isOwnRing(c.barrier, own) {
+			point, ok := nearestCrossingClearOfEnds(source, receiver, c.barrier.Geometry, own)
+			if !ok {
+				continue
+			}
+
+			c.point, c.distFromSource = point, geo.Distance(source, point)
+		}
+
+		kept = append(kept, c)
+	}
+
+	sortCrossings(kept)
+
+	return kept
+}
+
+// isOwnRing reports whether b is a ring of the building a receiver's facade
+// link names. The link may be nil.
+func isOwnRing(b *Barrier, own *geo.FacadeKey) bool {
+	return own != nil && own.BuildingRef != "" && b.buildingRef == own.BuildingRef
+}
+
+// sortCrossings orders crossings by their distance from the source. It is
+// stable: which of two equidistant barriers comes first reaches the selected
+// diffraction edge.
+func sortCrossings(crossings []barrierCrossing) {
+	slices.SortStableFunc(crossings, func(a, b barrierCrossing) int {
+		switch {
+		case a.distFromSource < b.distFromSource:
+			return -1
+		case a.distFromSource > b.distFromSource:
+			return 1
+		default:
+			return 0
+		}
+	})
 }
 
 // barrierCandidates narrows the barrier set to those whose bounding box the
@@ -218,6 +278,11 @@ type Barrier struct {
 	ID       string        `json:"id"`
 	Geometry []geo.Point2D `json:"geometry"` // polyline in plan view
 	HeightM  float64       `json:"height_m"` // top-of-barrier height above ground
+
+	// buildingRef is the model feature of the building this is a ring of, or
+	// empty for any other barrier, one that shares a building's ID included.
+	// A receiver's facade link is compared with it (isOwnRing).
+	buildingRef string
 }
 
 // Validate checks a barrier definition.
@@ -275,16 +340,19 @@ func ComputeShielding(
 	receiver geo.Point2D, receiverHeightM float64,
 	barriers []Barrier,
 ) ShieldingResult {
-	return computeShielding(source, sourceHeightM, receiver, receiverHeightM, barriers, nil)
+	return computeShielding(source, sourceHeightM, receiver, receiverHeightM, barriers, nil, nil)
 }
 
-// computeShielding is ComputeShielding with the scratch the propagation walk
-// carries the spatial index in. It is optional and does not change the answer.
-// A mirrored path is shielded along its legs instead (legShielding).
+// computeShielding is ComputeShielding for a receiver linked to the facade own,
+// which does not shield it (openOwnFacade), with the scratch the propagation
+// walk carries the spatial index in. Both are optional, and the scratch does
+// not change the answer. A mirrored path is shielded along its legs instead
+// (legShielding).
 func computeShielding(
 	source geo.Point2D, sourceHeightM float64,
 	receiver geo.Point2D, receiverHeightM float64,
 	barriers []Barrier,
+	own *geo.FacadeKey,
 	scratch *pathScratch,
 ) ShieldingResult {
 	if len(barriers) == 0 {
@@ -303,6 +371,8 @@ func computeShielding(
 
 	// Step 1: find all barrier crossings sorted by distance from source.
 	crossings := barrierCrossingsAmong(source, receiver, barriers, candidates, scratch)
+
+	crossings = openOwnFacade(crossings, source, receiver, own)
 	if len(crossings) == 0 {
 		return ShieldingResult{}
 	}

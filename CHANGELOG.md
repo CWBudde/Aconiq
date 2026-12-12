@@ -155,6 +155,12 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19 road: an Immissionsort linked to a facade is no longer shielded by
+  that facade when it lies slightly behind it, as a hand-placed point, or one from a model saved in
+  degrees, may by a centimetre. The whole house then stood between the point and its street, and it
+  read 27 dB too low in the measured scene. The other walls of the house shield as before, and a
+  receiver without a link computes bit for bit as before. Schall 03 already did this. The engine's
+  shared chunk cache moves to `engine-chunk-v7`.
 - **numeric**, **breaking** RLS-19 road: a reflected path is shielded along its real legs, source to
   bounce to receiver, by every barrier and building, the one it bounced off included, as the
   Gummibandmethode over the unfolded path asks (Anmerkung to Nr. 3.5.5). It was shielded from its
