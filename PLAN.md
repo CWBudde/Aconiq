@@ -665,6 +665,17 @@ stay live:
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
   `chunkCacheFormatVersion` (`engine-chunk-v7`).
 
+### 1.10 GeoTIFF terrain and export
+
+**Live constraint:** a test that writes a GeoTIFF states whether its tie point is a pixel's corner
+(`PixelIsArea`, also meant by a file without the key) or its centre (`PixelIsPoint`).
+
+- [ ] **`ExportCOG` writes unreadable files for small rasters.** An image that fits in one 256×256
+      tile has one `TileOffsets` and one `TileByteCounts` value, which TIFF stores in the entry
+      itself; `buildCOGIFD` writes a pointer there. The raster then reads as garbage. The smallest
+      overview of a larger raster is built the same way and has to be checked with it. **Accept:** a
+      COG of one tile, and every overview of a larger one, reads back cell for cell.
+
 ## Priority 2 — Make the CLI run the normative code
 
 **The gap this priority named is closed**; the open list further down is follow-up work the wiring
@@ -710,7 +721,7 @@ parse and discarding a user's model and runs over a row order is the larger harm
 reads the project CRS off the manifest and projects the model. Browser mode projects the model in
 TypeScript, through `aconiq.transform`, and hands the kernel coordinates that are already metric —
 so a compute request arrives as bare numbers naming no CRS, and the GeoTIFF loader reads the tie
-point and the pixel scale and no GeoKeyDirectory, so the raster names none either. `loadTerrain`
+point, the pixel scale and the raster type but no CRS key, so the raster names none either. `loadTerrain`
 therefore takes the DTM's CRS as a required second argument, and a request computing over a loaded
 terrain must carry `projection` (`project_crs`, `compute_crs`, `applied`) or it is refused. Anything
 new that crosses into the kernel and needs to know where the model sits has to be handed the same

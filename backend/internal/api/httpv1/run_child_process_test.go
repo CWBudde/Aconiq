@@ -55,9 +55,9 @@ func TestHelperProcessCLIChild(t *testing.T) {
 	case "run-killed":
 		// A run killed mid-computation — out of memory, or past the
 		// interrupt grace — after a warning that carries an error attribute
-		// but did not fail the run (a terrain DTM that would not load).
+		// but did not fail it. No run logs one today; this is the import's.
 		writeChild(os.Stderr, `time=t level=INFO msg="command started" command="aconiq run" args=[]`+"\n")
-		writeChild(os.Stderr, `time=t level=WARN msg="terrain DTM load failed, continuing without terrain" error="open dtm.tif: no such file or directory"`+"\n")
+		writeChild(os.Stderr, `time=t level=WARN msg="could not update model dump after traffic merge" error="open dump.json: permission denied"`+"\n")
 		killSelf()
 	case "run-panicked":
 		// What the Go runtime writes for an unrecovered panic, after the

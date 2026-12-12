@@ -116,8 +116,7 @@ type logRecord struct {
 // records under --json — and ends a failed command with ERROR records that
 // carry the error and whether it was the user's. The reason is the error of
 // the last such record. Records at other levels are not the failure, even
-// with an error attribute: a WARN that terrain would not load is a run that
-// went on without it.
+// with an error attribute: a WARN is something the command went on after.
 //
 // A child that logged but never logged a failure was stopped by something
 // other than itself. Killed, it says nothing more and the reason is "" — the

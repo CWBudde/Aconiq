@@ -97,9 +97,9 @@ interface Window {
     standards: () => string;
     /**
      * The CRS is a required second argument: the Go GeoTIFF loader reads the
-     * tie point and the pixel scale and no GeoKeyDirectory, so the raster does
-     * not say what it is in, and a compute request carries bare numbers. See
-     * `AconiqKernel.loadTerrain`.
+     * tie point, the pixel scale and the raster type but no CRS key, so it
+     * does not learn what the raster is in, and a compute request carries bare
+     * numbers. See `AconiqKernel.loadTerrain`.
      */
     loadTerrain: (data: Uint8Array, crs: string) => string;
     // Throws an `Error` on a raster Go cannot read, or a missing CRS. A

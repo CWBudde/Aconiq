@@ -8,18 +8,23 @@ import (
 	"testing"
 )
 
+// buildMinimalGeoTIFF writes an uncompressed float32 raster whose pixel (0,0)
+// is centred at (originX, originY), and says so: its GeoKeyDirectory names
+// RasterPixelIsPoint.
 func buildMinimalGeoTIFF(width, height int, pixels []float32, originX, originY, pixelSizeX, pixelSizeY float64) []byte {
 	order := binary.LittleEndian
 	bytesPerPixel := 4
 	pixelDataSize := width * height * bytesPerPixel
 
 	pixelOffset := 8
-	numTags := 9
+	numTags := 10
 	ifdOffset := pixelOffset + pixelDataSize
 	ifdSize := 2 + numTags*12 + 4
 	scaleDataOffset := ifdOffset + ifdSize
 	tpDataOffset := scaleDataOffset + 24
-	totalSize := tpDataOffset + 48
+	geoKeyOffset := tpDataOffset + 48
+	geoKeys := rasterTypeKeys(rasterPixelIsPoint)
+	totalSize := geoKeyOffset + 2*len(geoKeys)
 
 	buf := make([]byte, totalSize)
 
@@ -56,6 +61,7 @@ func buildMinimalGeoTIFF(width, height int, pixels []float32, originX, originY, 
 	writeTag(tagSampleFormat, tiffTypeShort, 1, sampleFormatFloat)
 	writeTag(tagModelPixelScale, tiffTypeDouble, 3, uint32(scaleDataOffset))
 	writeTag(tagModelTiepoint, tiffTypeDouble, 6, uint32(tpDataOffset))
+	writeTag(tagGeoKeyDirectory, tiffTypeShort, uint32(len(geoKeys)), uint32(geoKeyOffset))
 
 	// Next IFD = 0.
 	order.PutUint32(buf[pos:], 0)
@@ -72,6 +78,10 @@ func buildMinimalGeoTIFF(width, height int, pixels []float32, originX, originY, 
 	order.PutUint64(buf[tpDataOffset+24:], math.Float64bits(originX))
 	order.PutUint64(buf[tpDataOffset+32:], math.Float64bits(originY))
 	order.PutUint64(buf[tpDataOffset+40:], 0) // geoZ
+
+	for i, v := range geoKeys {
+		order.PutUint16(buf[geoKeyOffset+2*i:], v)
+	}
 
 	return buf
 }

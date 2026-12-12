@@ -44,9 +44,9 @@ func slopedDegreeDTM(t *testing.T) []byte {
 }
 
 // Loading declares the CRS because nothing else can: the GeoTIFF loader reads
-// the tie point and the pixel scale, not the GeoKeyDirectory, and the compute
-// request carries bare coordinates. The info that comes back is the browser's
-// only description of the grid it just handed over.
+// the tie point, the pixel scale and the raster type, not the CRS keys, and the
+// compute request carries bare coordinates. The info that comes back is the
+// browser's only description of the grid it just handed over.
 func TestLoadTerrainAnswersWithTheGridsOwnExtent(t *testing.T) {
 	t.Parallel()
 

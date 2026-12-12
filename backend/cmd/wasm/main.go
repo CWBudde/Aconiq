@@ -693,8 +693,8 @@ func standardsFunc(_ js.Value, _ []js.Value) any {
 // throws on failure — see syncThrowSource.
 //
 // The CRS is a second argument rather than something the kernel works out: the
-// GeoTIFF loader reads the tie point and the pixel scale and no
-// GeoKeyDirectory, so the file does not say what it is in, and the request that
+// GeoTIFF loader reads the tie point, the pixel scale and the raster type but
+// no CRS key, so it does not learn what the file is in, and the request that
 // later queries it carries coordinates that name no CRS either. The caller is
 // the only one who knows, so the caller states it.
 func loadTerrainFunc(_ js.Value, args []js.Value) any {

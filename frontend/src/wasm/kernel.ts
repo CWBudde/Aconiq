@@ -230,9 +230,10 @@ export interface AconiqKernel {
    * Load a GeoTIFF DTM into the kernel, replacing whatever was loaded before.
    *
    * `crs` names the CRS the raster's own coordinates are in, and it is
-   * required. The Go loader reads the tie point and the pixel scale and no
-   * GeoKeyDirectory, so the file does not say; and a {@link ComputeRequest}
-   * carries bare numbers, so the request does not say either. Without it every
+   * required. The Go loader reads the tie point, the pixel scale and the
+   * raster type but no CRS key, so it does not learn it from the file; and a
+   * {@link ComputeRequest} carries bare numbers, so the request does not say
+   * either. Without it every
    * elevation query would be a query into an unknown CRS — which is how a DTM
    * in degrees comes to be asked about metres, miss on every lookup, and be
    * read as sea level.

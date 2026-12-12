@@ -15,7 +15,9 @@ import (
 
 // flatGeoTIFF writes a DTM of constant elevation covering the model used by
 // the datum tests below: 20 × 20 cells of 50 m, upper-left pixel centre at
-// (-100, 400), so the grid spans roughly x ∈ [-125, 825], y ∈ [-575, 425].
+// (-100, 400), so the grid spans x ∈ [-125, 875], y ∈ [-575, 425]. The file
+// names no raster type, which makes it PixelIsArea: its tie point is the
+// corner half a pixel north-west of that centre.
 //
 // It is the smallest thing that makes an elevated site reachable through the
 // CLI: `aconiq import --terrain` is the only way ReceiverTerrainZ becomes
@@ -80,8 +82,8 @@ func flatGeoTIFF(t *testing.T, dir string, elevationM float64) string {
 	order.PutUint64(buf[scaleDataOffset+8:], math.Float64bits(pixelSize))
 	order.PutUint64(buf[scaleDataOffset+16:], 0)
 
-	order.PutUint64(buf[tiepointOffset+24:], math.Float64bits(originX))
-	order.PutUint64(buf[tiepointOffset+32:], math.Float64bits(originY))
+	order.PutUint64(buf[tiepointOffset+24:], math.Float64bits(originX-pixelSize/2))
+	order.PutUint64(buf[tiepointOffset+32:], math.Float64bits(originY+pixelSize/2))
 
 	path := filepath.Join(dir, "terrain.tif")
 

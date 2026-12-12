@@ -61,6 +61,50 @@ type gridModel struct {
 	pixelSizeY float64 // positive; Y decreases downward
 	noData     float64
 	hasNoData  bool
+
+	// edgeTolX and edgeTolY are how far past its outer edge the grid still
+	// answers, in cells; see edgeTolerance.
+	edgeTolX, edgeTolY float64
+}
+
+// maxEdgeTolerance caps edgeTolerance, in cells. Real rasters stay below it:
+// 0.1 m cells at a UTM northing come to 8e-8. It is there for a header whose
+// cells are smaller than its coordinates can resolve.
+const maxEdgeTolerance = 1e-6
+
+// edgeTolerance is the error, in cells, with which a point on the outer edge
+// of a grid reaches ElevationAt's bounds check: the edge runs from first to
+// last in world coordinates, in cells of pixelSize.
+//
+// The edge is half a cell from a pixel centre, and neither the stored centre,
+// nor the edge as a caller computes it, nor their difference is exact. Each
+// step is off by at most one unit in the last place of the largest coordinate
+// on the edge, or of the extent, which is at most twice that. Those add up to
+// about five units; eight leave some room. At a UTM northing that is 7
+// nanometres, so nothing that is measurably outside gets in.
+func edgeTolerance(first, last, pixelSize float64) float64 {
+	const units = 8
+
+	largest := max(math.Abs(first), math.Abs(last))
+	unit := math.Nextafter(largest, math.Inf(1)) - largest
+
+	tolerance := units * unit / pixelSize
+	if tolerance < maxEdgeTolerance {
+		return tolerance
+	}
+
+	// Also the answer for NaN, which a coordinate that is not finite gives and
+	// against which no point would be outside.
+	return maxEdgeTolerance
+}
+
+// withEdgeTolerance completes a grid whose place and size are set.
+func withEdgeTolerance(g gridModel) *gridModel {
+	bounds := g.Bounds()
+	g.edgeTolX = edgeTolerance(bounds[0], bounds[2], g.pixelSizeX)
+	g.edgeTolY = edgeTolerance(bounds[1], bounds[3], g.pixelSizeY)
+
+	return &g
 }
 
 func (g *gridModel) Bounds() [4]float64 {
@@ -85,8 +129,11 @@ func (g *gridModel) ElevationAt(x, y float64) (float64, bool) {
 	px := (x - g.originX) / g.pixelSizeX
 	py := (g.originY - y) / g.pixelSizeY
 
-	// Check bounds with a half-pixel margin (data covers pixel centers).
-	if px < -0.5 || px > float64(g.width)-0.5 || py < -0.5 || py > float64(g.height)-0.5 {
+	// Check bounds with a half-pixel margin (data covers pixel centers), and
+	// the rounding of a point on the edge. Such a point reads the edge cell, as
+	// the clamping below gives it for the whole margin.
+	if px < -0.5-g.edgeTolX || px > float64(g.width)-0.5+g.edgeTolX ||
+		py < -0.5-g.edgeTolY || py > float64(g.height)-0.5+g.edgeTolY {
 		return 0, false
 	}
 

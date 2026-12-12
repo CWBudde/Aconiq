@@ -74,7 +74,10 @@ one JSON document. `--help` and `--version` are the exceptions: they print text 
   merged into the existing model; `--receiver-mode facade` places its points at the sensitive ones,
   and the map draws, moves and deletes them in each building's facade elevation
   ([guide](docs/guides/facade-immissionsorte.md), [Anleitung](docs/guides/facade-immissionsorte.de.md))
-- **GeoTIFF** digital terrain models via `--terrain`, queried with bilinear interpolation
+- **GeoTIFF** digital terrain models via `--terrain`, queried with bilinear interpolation between the
+  cell centres. The file's `GTRasterTypeGeoKey` says whether its tie point is a cell's corner
+  (`PixelIsArea`, also assumed when the key is missing) or its centre (`PixelIsPoint`). Its CRS is
+  not read: the elevations must be in the project CRS
 
 The official **LGLN LoD2 buildings** for a box in Lower Saxony load through `aconiq import
 --from-lgln` or the web UI's Import page (against `aconiq serve`). Both find the 1 km CityGML
