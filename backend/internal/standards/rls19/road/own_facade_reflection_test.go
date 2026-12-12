@@ -16,10 +16,8 @@ import (
 // entry Schallimmission / Immissionsort, Anmerkung). A receiver that carries
 // the link (geo.PointReceiver.OwnFacade) leaves those paths out, and the ones
 // that reach it through its own building: own_facade_link_test.go. A receiver
-// that stands at a facade without saying so still counts them all, because
-// nothing here guesses a facade from where a point lies. What remains open for
-// both is the rest of the per-building shielding exclusion (conformance
-// declaration, Nr. 3.6): paths that run through any other building.
+// that stands at a facade without saying so still counts its own facade,
+// because nothing here guesses a facade from where a point lies.
 //
 // These tests measure what the missing link adds and PIN it. The tolerances
 // are NOT a conformance tolerance and must never be read as one: they hold the
@@ -28,13 +26,21 @@ import (
 // rather than passing inside the band. Every value below is the same on amd64
 // and arm64.
 //
-// Measured on 2026-10-22, LrDay, sampleSource traffic:
+// Measured on 2026-10-22, and again on 2026-12-12 once a mirrored path was
+// shielded along its legs (legs.go), LrDay, sampleSource traffic:
 //
-//	single facade, as a Building (what the CLI builds)  +3.293 dB over free field
+//	single facade, as a Building (what the CLI builds)  +2.750 dB over free field
 //	single facade, as a reflector line                   +2.750 dB
+//	single facade, as a line before its building         +2.750 dB
 //	canyon, own facade removed                           −2.758 dB
 //	coplanar neighbour line, 0.10 m from the party wall  +0.147 dB on top of the own facade
-//	coplanar neighbour Building                          −0.681 dB (it shields the own image)
+//	coplanar neighbour Building                          +0.147 dB
+//
+// Before the legs, the three models of one facade disagreed: +3.293, +2.750
+// and +0.012 dB, and the neighbour Building read −0.681 dB. Each was the image
+// ray, shielded from the image source, meeting a building in the half of it
+// that is only a mirror, or not meeting the back wall it bounced off from
+// inside.
 
 const (
 	ownFacadeY        = 20.0 // the receiver's own facade lies on y = 20
@@ -43,7 +49,8 @@ const (
 	facadeBuildingTop = 10.0
 
 	// pinnedToleranceDB is below the smallest nonzero effect pinned here,
-	// the +0.012 dB a barrier-shielded image keeps.
+	// and below the 0.011 dB the linked canyon moved by when its legs came
+	// in (own_facade_link_test.go).
 	pinnedToleranceDB = 0.005
 )
 
@@ -123,46 +130,47 @@ func TestOwnFacade_RLS19_SingleFacade(t *testing.T) {
 	assertPinned(t, "own facade as a reflector line, over free field", line-free, 2.750)
 
 	// The facade as a Building, which is what the CLI builds from a model.
-	// A path never shields itself on its own reflector, and that exclusion
-	// is per building (conformance declaration, Nr. 3.6), so the back wall's
-	// image reaches the receiver through the building and adds the rest.
+	// The search still finds the back wall's image, from the wall's inner
+	// side; that path runs through the building and is left out (pathLegs).
 	building := facadeReceiverLevel(t, receiver, sources, facadeScene{buildings: []Building{house}})
-	assertPinned(t, "own facade as a Building, over free field", building-free, 3.293)
+	assertPinned(t, "own facade as a Building, over free field", building-free, 2.750)
 
-	paths := computeReflectedPaths(
-		geo.Point2D{X: 0, Y: 0}, pointSourceHeightM,
-		receiver, facadeReceiverZ,
-		[]Reflector{house.asReflector()},
-	)
+	source := geo.Point2D{X: 0, Y: 0}
+	field := newReflectorField([]Reflector{house.asReflector()})
 
 	var ownImage, backWallImage bool
 
-	for _, p := range paths {
+	for _, p := range field.appendPaths(nil, source, pointSourceHeightM, receiver, facadeReceiverZ, nil) {
+		_, kept := field.mirroredShielding(&p, source, pointSourceHeightM, receiver, facadeReceiverZ, barriersOf(house), nil)
+
 		switch {
 		case p.bounces == 1 && p.imagePoint.Y == 2*ownFacadeY:
-			ownImage = true
+			ownImage = kept
 		case p.bounces == 1 && p.imagePoint.Y == 2*(ownFacadeY+10):
 			backWallImage = true
+
+			if kept {
+				t.Error("the back wall's image, seen from inside, is kept")
+			}
 		}
 	}
 
 	if !ownImage {
-		t.Errorf("no first-order path off the own facade among %d: the pinned defect is gone", len(paths))
+		t.Error("no first-order path off the own facade kept: the pinned defect is gone")
 	}
 
 	if !backWallImage {
-		t.Errorf("no first-order path off the back wall among %d: the per-building shielding exclusion changed", len(paths))
+		t.Error("no first-order path off the back wall found: the scene tests nothing")
 	}
 
 	// The same facade modelled as a separate reflector in front of its own
-	// building as a barrier: the building now shields the image, because the
-	// two carry different IDs. The two models of one facade disagree by the
-	// whole effect, so a fix must not rely on either.
+	// building as a barrier, under another ID. Its legs run in front of the
+	// building, so the three models of one facade agree.
 	shielded := facadeReceiverLevel(t, receiver, sources, facadeScene{
 		reflectors: []Reflector{front},
 		barriers:   []Barrier{house.asBarrier()},
 	})
-	assertPinned(t, "reflector line in front of its own building as a barrier, over free field", shielded-free, 0.012)
+	assertPinned(t, "reflector line in front of its own building as a barrier, over free field", shielded-free, 2.750)
 }
 
 // A street canyon: the own facade on y = 20, an opposite facade on y = −20,
@@ -236,15 +244,15 @@ func TestOwnFacade_RLS19_CoplanarNeighbour(t *testing.T) {
 	plane1 := facadeReceiverLevel(t, oneMetre, sources, facadeScene{reflectors: []Reflector{own, neighbour}})
 	assertPinned(t, "neighbour facade line on top of the own facade, 1 m from the party wall", plane1-ownOnly1, 0)
 
-	// As Buildings, the neighbour's footprint lies across the own image's
-	// unfolded leg behind the facade plane and shields part of it, so adding
-	// the neighbour LOWERS the level. Shielding is tested along the whole
-	// image → receiver segment, including the part that is only a mirror.
+	// As Buildings, the neighbour reflects as its line does. Its footprint
+	// lies across the own image's unfolded ray behind the facade plane, which
+	// once shielded the own image and lowered the level by 0.681 dB; along
+	// the real legs it is in front of no path.
 	ownBuilding := facadeReceiverLevel(t, nearWall, sources, facadeScene{
 		buildings: []Building{facadeBuilding("house", -5, 5)},
 	})
 	block := facadeReceiverLevel(t, nearWall, sources, facadeScene{
 		buildings: []Building{facadeBuilding("house", -5, 5), facadeBuilding("neighbour", 5, 15)},
 	})
-	assertPinned(t, "neighbour Building on top of the own Building, 0.10 m from the party wall", block-ownBuilding, -0.681)
+	assertPinned(t, "neighbour Building on top of the own Building, 0.10 m from the party wall", block-ownBuilding, 0.147)
 }

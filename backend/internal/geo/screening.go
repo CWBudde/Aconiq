@@ -444,6 +444,24 @@ func NewRayEdges[T any](obstacles []T, polyline func(T) []Point2D) *RayEdges {
 // Len is the number of obstacles the edges were laid out from.
 func (e *RayEdges) Len() int { return len(e.first) - 1 }
 
+// NearestCrossing is the crossing of the segment p1→p2 with obstacle i that
+// lies nearest to p1, and the edge it is on. It answers as
+// LineStringIntersectsSegment over the obstacle's polyline does, to the bit,
+// through the kernel AppendRayEdgeCrossings runs, and unlike that it drops no
+// crossing at either end of the segment: the caller decides what a graze is.
+func (e *RayEdges) NearestCrossing(i int, p1, p2 Point2D) (Point2D, int, bool) {
+	lo, hi := e.first[i], e.first[i+1]
+	dx1 := p2.X - p1.X
+	dy1 := p2.Y - p1.Y
+
+	t, segment := nearestEdgeCrossing(e.x[lo:hi], e.y[lo:hi], e.dx[lo:hi], e.dy[lo:hi], p1, dx1, dy1)
+	if segment < 0 {
+		return Point2D{}, -1, false
+	}
+
+	return Point2D{X: p1.X + t*dx1, Y: p1.Y + t*dy1}, segment, true
+}
+
 // AppendRayEdgeCrossings is AppendRayCrossings over obstacles already laid
 // out as RayEdges. It answers with the same crossings, to the bit and in the
 // same order, and carries the same contract on candidates: ascending, and a

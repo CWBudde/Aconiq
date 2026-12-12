@@ -23,15 +23,14 @@ type fanComparison struct {
 	paths, shielded int
 }
 
-func (c *fanComparison) check(source geo.Point2D, sourceHeightM float64, receiver geo.Point2D, exclude []string) {
+func (c *fanComparison) check(source geo.Point2D, sourceHeightM float64, receiver geo.Point2D) {
 	c.t.Helper()
 
-	exclusion := exclusionByID(c.barriers, exclude)
-	want := computeShielding(source, sourceHeightM, receiver, 4, c.barriers, exclusion, nil)
-	got := computeShielding(source, sourceHeightM, receiver, 4, c.barriers, exclusion, c.scratch)
+	want := computeShielding(source, sourceHeightM, receiver, 4, c.barriers, nil)
+	got := computeShielding(source, sourceHeightM, receiver, 4, c.barriers, c.scratch)
 
 	if got != want {
-		c.t.Fatalf("source %v, receiver %v, exclude %v: fan %+v, unindexed %+v", source, receiver, exclude, got, want)
+		c.t.Fatalf("source %v, receiver %v: fan %+v, unindexed %+v", source, receiver, got, want)
 	}
 
 	c.paths++
@@ -78,7 +77,6 @@ func TestFanShieldingMatchesUnindexedOnCity(t *testing.T) {
 	)
 
 	comparison := fanComparison{t: t, barriers: scene.barriers, scratch: scene.newScratch()}
-	rng := rand.New(rand.NewPCG(5, 6))
 	stride := exhaustiveStride(13)
 
 	for r, receiver := range receivers {
@@ -87,17 +85,14 @@ func TestFanShieldingMatchesUnindexedOnCity(t *testing.T) {
 		for _, source := range scene.sources {
 			for _, seg := range source.segments {
 				if count%stride == 0 {
-					comparison.check(seg.MidPoint, 0.5, receiver, nil)
+					comparison.check(seg.MidPoint, 0.5, receiver)
 
-					// The same ray, as a mirrored path off a building would
-					// arrive: with that building excluded, from a point well
-					// beyond the Teilstück.
-					building := city.buildings[rng.IntN(len(city.buildings))]
+					// The same ray from a point well beyond the Teilstück.
 					far := geo.Point2D{
 						X: receiver.X + 3*(seg.MidPoint.X-receiver.X),
 						Y: receiver.Y + 3*(seg.MidPoint.Y-receiver.Y),
 					}
-					comparison.check(far, 0.5, receiver, []string{building.ID})
+					comparison.check(far, 0.5, receiver)
 				}
 
 				count++
@@ -176,15 +171,15 @@ func TestFanShieldingMatchesUnindexedOnRandomScenes(t *testing.T) {
 		comparison := fanComparison{t: t, barriers: barriers, scratch: &pathScratch{}}
 
 		for range 60 {
-			comparison.check(box(), uniform(rng, 0.5, 3), receiver, nil)
+			comparison.check(box(), uniform(rng, 0.5, 3), receiver)
 		}
 
 		// Rays that run along a barrier edge, from beyond its end, and from
 		// a vertex.
 		for _, barrier := range barriers[:10] {
 			a, b := barrier.Geometry[0], barrier.Geometry[1]
-			comparison.check(geo.Point2D{X: 2*b.X - a.X, Y: 2*b.Y - a.Y}, 0.5, receiver, nil)
-			comparison.check(a, 0.5, receiver, []string{barrier.ID})
+			comparison.check(geo.Point2D{X: 2*b.X - a.X, Y: 2*b.Y - a.Y}, 0.5, receiver)
+			comparison.check(a, 0.5, receiver)
 		}
 
 		// Far sources, as image sources are.
@@ -194,7 +189,7 @@ func TestFanShieldingMatchesUnindexedOnRandomScenes(t *testing.T) {
 			comparison.check(geo.Point2D{
 				X: receiver.X + distance*math.Cos(angle),
 				Y: receiver.Y + distance*math.Sin(angle),
-			}, 0.5, receiver, nil)
+			}, 0.5, receiver)
 		}
 
 		total.paths += comparison.paths

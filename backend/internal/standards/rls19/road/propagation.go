@@ -417,7 +417,7 @@ func appendSegmentContributions(
 		shielding := computeShielding(
 			seg.MidPoint, sourceHeightM,
 			receiver, effectiveCfg.ReceiverHeightM,
-			effectiveBarriers, reflectorExclusion{}, scratch,
+			effectiveBarriers, scratch,
 		)
 		barrierLoss = shielding.InsertionLoss
 	}
@@ -569,19 +569,14 @@ func appendReflectedContribs(
 		hmRefl := (sourceHeightM + (receiverZ - cfg.ReceiverTerrainZ)) / 2.0
 		attRefl := computeAttenuation(rp.planDistM, rp.slantDistM, hmRefl, cfg)
 
-		var shielding float64
-
-		if reflectors.isYardPath(rp, source, receiver) {
-			route, ok := reflectors.yardPathLegs(rp, source, receiver)
-			if !ok {
-				continue
-			}
-
-			shielding = routeShielding(
-				route[:rp.bounces+2], sourceHeightM, cfg.ReceiverHeightM, effectiveBarriers, scratch,
-			).InsertionLoss
-		} else {
-			shielding = reflectedPathShielding(rp, sourceHeightM, receiver, effectiveBarriers, reflectors, cfg, scratch)
+		// D_z of a Spiegelschallquelle, per RLS-19 Nr. 3.5: "Bei der
+		// Schallquelle kann es sich auch um eine Spiegelschallquelle handeln".
+		// It is found along the path's legs (legs.go).
+		shielding, ok := reflectors.mirroredShielding(
+			rp, source, sourceHeightM, receiver, cfg.ReceiverHeightM, effectiveBarriers, scratch,
+		)
+		if !ok {
+			continue
 		}
 
 		attRefl = applyShielding(attRefl, shielding)
@@ -593,36 +588,4 @@ func appendReflectedContribs(
 
 		sums.add(baseDayDB-attRefl.Total, baseNightDB-attRefl.Total)
 	}
-}
-
-// reflectedPathShielding returns D_z for one mirrored path, measured from the
-// image source, per RLS-19 Nr. 3.5: "Bei der Schallquelle kann es sich auch um
-// eine Spiegelschallquelle handeln" (Nr. 3.5).
-// The barriers a mirrored path bounced off are dropped from the calculation —
-// see dropExcludedBarriers. A reflected ray crosses its own reflector by
-// construction, which is what the reflection search tests for, so counting
-// that crossing as a diffraction edge would invent a shielding loss exactly
-// where the standard sees a reflection. Buildings are barrier and reflector at
-// once under one ID (Building.asBarrier and Building.asReflector), which is
-// why the identity travels with the path.
-//
-// The exclusion is per reflector, not per facade: another wall of the *same*
-// building does not shield that building's own mirrored path. That direction
-// over-predicts the level and is declared in the conformance document. At a
-// receiver linked to a facade, leftOutAtFacade has already left out the paths
-// that would reach it through its own building that way.
-func reflectedPathShielding(
-	rp *reflectedPath,
-	sourceHeightM float64,
-	receiver geo.Point2D,
-	effectiveBarriers []Barrier,
-	reflectors *reflectorField,
-	cfg PropagationConfig,
-	scratch *pathScratch,
-) float64 {
-	return computeShielding(
-		rp.imagePoint, sourceHeightM,
-		receiver, cfg.ReceiverHeightM,
-		effectiveBarriers, reflectors.exclusion(rp), scratch,
-	).InsertionLoss
 }

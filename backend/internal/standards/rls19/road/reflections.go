@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 
 	"github.com/aconiq/backend/internal/geo"
 )
@@ -72,11 +71,6 @@ type Reflector struct {
 	// as such belongs to no building, whatever its ID.
 	buildingRef string
 	interior    geo.LineSide
-
-	// yards are the courtyards of the Building the walls belong to, nil when
-	// it has none, and yardWall marks the walls of one of them.
-	yards    *yardRings
-	yardWall bool
 }
 
 // Validate checks a reflector definition.
@@ -135,13 +129,11 @@ func (r Reflector) effectiveLoss() float64 {
 
 // reflectedPath holds one reflected sound path from source to receiver.
 //
-// imagePoint and reflectorClasses exist so the path can be attenuated like any
-// other path. RLS-19 Nr. 3.5 states that the source of a propagation
-// calculation may itself be a Spiegelschallquelle, so the mirrored path takes
-// the same Eq. 11 chain the direct one does — and the shielding calculation
-// needs the image position to run from, plus the identity of the surfaces it
-// bounced off, because a reflected ray crosses its own reflector by
-// construction. See dropExcludedBarriers.
+// RLS-19 Nr. 3.5 states that the source of a propagation calculation may
+// itself be a Spiegelschallquelle, so the mirrored path takes the same Eq. 11
+// chain the direct one does. Its walls are what its legs are rebuilt from for
+// the shielding (legs.go); reflectorClasses name the reflectors it bounced
+// off.
 type reflectedPath struct {
 	planDistM  float64 // plan-view distance of the full reflected path [m]
 	slantDistM float64 // 3D slant distance [m]
@@ -183,10 +175,6 @@ type wallSeg struct {
 	interior      geo.LineSide
 	buildingClass int32
 
-	// yards and yardWall are the Reflector's.
-	yards    *yardRings
-	yardWall bool
-
 	// bbox is the segment's own bounding box, kept so that a prune can reject
 	// the wall without touching its endpoints again.
 	bbox geo.BBox
@@ -215,7 +203,6 @@ func reflectorWalls(reflectors []Reflector) []wallSeg {
 		for i := range len(r.Geometry) - 1 {
 			wall := newWallSeg(r.Geometry[i], r.Geometry[i+1], r.ID, loss, r.HeightM)
 			wall.buildingRef, wall.interior = r.buildingRef, r.interior
-			wall.yards, wall.yardWall = r.yards, r.yardWall
 			walls = append(walls, wall)
 		}
 	}
@@ -267,13 +254,8 @@ type reflectorField struct {
 	walls []wallSeg
 	grid  *geo.BBoxGrid
 
-	// classOf maps every owner ID to its class, and barrierClass gives, per
-	// barrier of the set the field was bound to, the class of the owner that
-	// shares the barrier's ID — or noReflectorClass when no wall's owner
-	// does. A building is barrier and reflector at once under one ID, so this
-	// is how a mirrored path recognises its own reflector among the barriers.
-	classOf      map[string]int32
-	barrierClass []int32
+	// classOf maps every owner ID to its class.
+	classOf map[string]int32
 
 	// buildingOf maps every building the walls belong to, by the feature a
 	// receiver's facade link names it by, to its class.
@@ -281,9 +263,6 @@ type reflectorField struct {
 
 	// houses holds, per building class, the walls of that building.
 	houses map[int32]*geo.House
-
-	// hasYards says that some wall belongs to a building with a courtyard.
-	hasYards bool
 
 	// all is 0..len(walls)-1, the candidate list that narrows nothing. It is
 	// held rather than built so that the unindexed path allocates nothing per
@@ -337,14 +316,12 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 		grid: buildBBoxGrid(len(walls), func(i int) (geo.BBox, bool) {
 			return walls[i].bbox, walls[i].bbox.IsFinite() && walls[i].bbox.IsValid()
 		}),
-		classOf:      classOf,
-		barrierClass: nil,
-		buildingOf:   buildingOf,
-		houses:       houses,
-		hasYards:     slices.ContainsFunc(walls, func(w wallSeg) bool { return w.yards != nil }),
-		all:          appendAllIndices(nil, len(walls)),
-		bounds:       geo.BBox{},
-		boundsOK:     false,
+		classOf:    classOf,
+		buildingOf: buildingOf,
+		houses:     houses,
+		all:        appendAllIndices(nil, len(walls)),
+		bounds:     geo.BBox{},
+		boundsOK:   false,
 	}
 
 	if len(walls) > 0 {
@@ -360,40 +337,9 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 	return field
 }
 
-// noReflectorClass is the class of a barrier no wall's owner shares an ID
-// with. Owner classes are wall indices and never negative, so it matches no
-// mirrored path's reflector.
-const noReflectorClass int32 = -1
-
 // noBuildingClass is the class of a wall that is not a building's. Building
 // classes are wall indices, like owner classes.
 const noBuildingClass int32 = -1
-
-// bindBarriers records, per barrier, the class of the reflector that shares
-// its ID. The field's mirrored paths can only be shielded against the barrier
-// set it was bound to: their exclusion indexes barrierClass by barrier index.
-func (f *reflectorField) bindBarriers(barriers []Barrier) {
-	f.barrierClass = make([]int32, len(barriers))
-
-	for i := range barriers {
-		class, ok := f.classOf[barriers[i].ID]
-		if !ok {
-			class = noReflectorClass
-		}
-
-		f.barrierClass[i] = class
-	}
-}
-
-// exclusion names the barriers rp's shielding must leave out: those that
-// share an ID with a reflector the path bounced off.
-func (f *reflectorField) exclusion(rp *reflectedPath) reflectorExclusion {
-	return reflectorExclusion{
-		barrierClass: f.barrierClass,
-		classes:      rp.reflectorClasses,
-		count:        rp.bounces,
-	}
-}
 
 // ownFacade is a receiver's facade link, resolved against one field. The zero
 // value is a receiver without a link, or with one to a building that has no
@@ -426,14 +372,12 @@ func (f *reflectorField) ownFacade(key *geo.FacadeKey) ownFacade {
 //     Anmerkung, leaves these out, whatever the path did before: opposite →
 //     own goes, own → opposite stays.
 //   - Its last bounce is on the inner side of any building's wall: the back or
-//     side wall of a neighbour in a row, or of the own building.
+//     side wall of a neighbour in a row, or of the own building. pathLegs
+//     leaves such a path out at every receiver too.
 //   - Its last leg, from that bounce to the receiver, runs through the own
-//     building: off a party wall seen from the neighbour's side, say.
-//
-// The last two reach the receiver through a building, and only count anywhere
-// because the shielding exclusion is per building (see
-// reflectedPathShielding). They are left out only at a linked receiver, so
-// that every other receiver computes as it did (PLAN.md §1.9).
+//     building: off a party wall seen from the neighbour's side, say. Its
+//     legs would shield such a path; the receiver stands on the building's
+//     outside, so the path does not reach it at all.
 //
 // What is left is a wall the receiver sees from outside over open ground, the
 // wing of its own L-shaped building included, which reflects like any other.

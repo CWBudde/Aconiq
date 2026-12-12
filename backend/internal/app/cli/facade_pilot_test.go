@@ -266,9 +266,10 @@ func TestFacadePilotAloneReadsFreeField(t *testing.T) {
 }
 
 // The levels of the whole block, at its windows. What is pinned is today's
-// result to a hundredth of a decibel, not a conformance claim: a mirrored
+// result to a hundredth of a decibel, not a conformance claim: both modules
+// keep declared deviations (docs/conformance/), and under Schall 03 a mirrored
 // path's earlier legs still run through the walls of the building it bounced
-// off (docs/conformance/rls19-konformitaetserklaerung.md).
+// off.
 func TestFacadePilotLevels(t *testing.T) {
 	t.Parallel()
 

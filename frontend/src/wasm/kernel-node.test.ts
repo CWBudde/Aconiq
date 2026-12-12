@@ -158,8 +158,14 @@ describe.skipIf(skipReason !== null)("Node WASM kernel loader", () => {
       return outputs[0]?.Indicators.lr_day ?? NaN;
     };
 
-    // Solid, the block's back wall mirrors the road into it at full strength.
-    expect(await level([ring(25, 55)])).toBeLessThan((await level()) - 10);
+    // The hole's walls reflect into the yard what reaches it over the roof:
+    // +3.14 dB over the same point inside the solid block, which an unread
+    // hole would give exactly. (Solid, the point once heard the back wall's
+    // inner side mirror the road at full strength; no such path exists.)
+    expect((await level([ring(25, 55)])) - (await level())).toBeCloseTo(
+      3.143,
+      2,
+    );
   });
 
   it("estimates a run of the same request without computing it", async () => {

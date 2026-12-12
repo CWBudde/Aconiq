@@ -649,19 +649,20 @@ a corner, shields nothing. A lone house and the middle of a closed row read free
 (`TestFacadePilotAloneReadsFreeField`, `row_facade_test.go` in both modules). Four constraints stay
 live:
 
-- **A receiver without a link computes bit for bit as before**, its known errors included; the
-  unlinked pins in both `own_facade_reflection_test.go` hold that. A link that names no building
-  of the scene computes as no link.
+- **The rules above change nothing at a receiver without a link**; the unlinked pins in both
+  `own_facade_reflection_test.go` hold that. A link that names no building of the scene computes
+  as no link. (RLS-19's leg shielding, below in Priority 8, moved every receiver's levels; it is
+  not a facade rule.)
 - **The own facade is the linked edge and the same building's edges within
   `geo.FacadeCoplanarToleranceM` of its plane** — decided 2026-12-11; a neighbour across a party
   wall is not part of it. Walls are matched by building and geometry, never by the key's indices,
   which are canonical where the walls are not.
 - **The Schall 03 panels of the own facade stay in the obstacle** and only their crossings are
   ignored: without them the ring opens, and its ends become lateral diffraction edges.
-- **Only a mirrored path's last leg is checked for running through a building**; its earlier legs
-  are the per-facade exclusion Priority 8's correctness-debt item asks for. The shared chunk cache
-  key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v5`).
+- **In Schall 03, only a mirrored path's last leg is checked for running through a building**;
+  its earlier legs are Priority 2's unmirrored-obstacles item. RLS-19 shields every leg (#154).
+  The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
+  `chunkCacheFormatVersion` (`engine-chunk-v6`).
 
 Open:
 
@@ -2316,13 +2317,11 @@ before the pages they protect are cut apart.
       and `--memprofile` write pprof profiles, on a failed or cancelled run too, and
       `just repro-linden DIR` reruns the scene from `SOURCE_PROJECT` or a fresh OSM import (which
       has no calc-area). Measure every change to the per-pair cost against it.
-- [ ] **Correctness debt the reflection reading exposed, and it is _slower_, not faster.** The
-      Anmerkung to Nr. 3.5.5 requires mirrored paths to raise _Spiegelbeugungskanten_ and be run
-      through the Gummibandmethode over the whole unfolded path. That is exactly declared deviation
-      3 ("obstacles are not mirrored into the unfolded frame, so only the last leg is exact"), and
-      closing it means mirroring barriers into the unfolded frame. It is the change in this area
-      with a sentence of the standard behind it. Likewise per-facade rather than per-reflector
-      exclusion in `dropExcludedBarriers`, which closes deviation 2.
+- [ ] **Regenerate `city-levels-full.golden.json` on amd64.** RLS-19's leg shielding (#154) moved
+      the synthetic city's levels; `city-levels.golden.json` was rewritten from `go-ci`'s amd64 log,
+      but the full city's golden is opt-in (`ACONIQ_EXHAUSTIVE_REFLECTION_CHECK=1`), runs in no CI
+      job, and still holds the old levels. Rewrite it in the linux/amd64 container with
+      `ACONIQ_REWRITE_SOURCE_SIDE_GOLDENS=1 UPDATE_GOLDEN=1`; until then that test fails when run.
 - [x] **A grid run sends its receivers as a descriptor, not as JSON objects** (#106). The
       request carries `grid: {origin_x, origin_y, resolution_m, width, height, height_m}` and
       `rls19RoadGrid` answers with indicators only; the receiver-list path stays as the reference

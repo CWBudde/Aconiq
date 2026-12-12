@@ -18,11 +18,13 @@ import (
 // level here must still come out of it unchanged. Where the property tests
 // compare the searches path by path, this compares what a user reads.
 //
-// It has been rewritten once, deliberately, when the acceptance test both
-// searches share changed: a specular point a rounding past a facade end now
-// counts, and a two-bounce path through a corner does not (see
-// reflectionEndToleranceM). The rewrite ran on amd64, with the property tests
-// holding the two searches to the same paths under the new test.
+// It has been rewritten twice, deliberately. Once when the acceptance test
+// both searches share changed: a specular point a rounding past a facade end
+// now counts, and a two-bounce path through a corner does not (see
+// reflectionEndToleranceM). And once when a mirrored path came to be shielded
+// along its legs (legs.go), which moves levels and not paths. Both rewrites
+// ran on amd64, with the property tests holding the two searches to the same
+// paths.
 
 // assertSourceSideGolden compares levels against a golden that the source-side
 // search wrote, and refuses to let `just update-golden` rewrite it.
