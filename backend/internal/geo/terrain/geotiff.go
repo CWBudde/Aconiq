@@ -426,7 +426,7 @@ func buildGrid(data []byte, order binary.ByteOrder, entries []ifdEntry) (*gridMo
 		return nil, fmt.Errorf("parse geotransform: %w", err)
 	}
 
-	g := &gridModel{
+	g := withEdgeTolerance(gridModel{
 		data:       grid,
 		width:      iWidth,
 		height:     iHeight,
@@ -434,7 +434,7 @@ func buildGrid(data []byte, order binary.ByteOrder, entries []ifdEntry) (*gridMo
 		originY:    originY,
 		pixelSizeX: pxSizeX,
 		pixelSizeY: pxSizeY,
-	}
+	})
 
 	// Parse nodata.
 	if nd, ok := tags[tagGDALNoData]; ok {
