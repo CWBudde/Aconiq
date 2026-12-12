@@ -50,8 +50,9 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // moves levels for the same inputs - the paths a facade receiver no longer
 // hears through buildings (PLAN.md §1.9) - must bump it, or a run is served
 // the old levels. v6 is the same kind: RLS-19 shields a mirrored path along
-// its legs.
-const chunkCacheFormatVersion = "engine-chunk-v6"
+// its legs. So is v7: the own facade no longer shields an RLS-19 receiver that
+// is linked to it and lies slightly behind it.
+const chunkCacheFormatVersion = "engine-chunk-v7"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}
