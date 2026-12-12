@@ -155,6 +155,16 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19 road: a reflected path is shielded along its real legs, source to
+  bounce to receiver, by every barrier and building, the one it bounced off included, as the
+  Gummibandmethode over the unfolded path asks (Anmerkung to Nr. 3.5.5). It was shielded from its
+  image source with the buildings it bounced off left out, so a path that ran back through such a
+  building, or bounced off the inside of one of its walls, arrived unshielded; and an obstacle on
+  an earlier leg was missed. Every level the change moves goes down. Behind a building it is large:
+  the K2 acceptance case, a receiver behind a row of buildings, drops 21.2 dB, and the pilot block's
+  yard window 18.4 dB. In front of a facade it is small: a receiver 5 cm before a lone building's
+  wall now reads +2.75 dB over free field, where it read +3.29 dB. Scenes without reflectors compute
+  bit for bit as before. The engine's shared chunk cache moves to `engine-chunk-v6`.
 - **numeric**, **breaking** RLS-19 road and Schall 03: an Immissionsort linked to a facade no longer
   hears paths that reach it through a building: those whose last reflection is on the inner side of
   any building's wall, a neighbour's back wall in a row say, and those whose last leg runs through
