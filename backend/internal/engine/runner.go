@@ -51,8 +51,10 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // hears through buildings (PLAN.md §1.9) - must bump it, or a run is served
 // the old levels. v6 is the same kind: RLS-19 shields a mirrored path along
 // its legs. So is v7: the own facade no longer shields an RLS-19 receiver that
-// is linked to it and lies slightly behind it.
-const chunkCacheFormatVersion = "engine-chunk-v7"
+// is linked to it and lies slightly behind it. And v8: Schall 03 finds every
+// reflected path of two and three bounces and no other, and shields it along its
+// legs.
+const chunkCacheFormatVersion = "engine-chunk-v8"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}

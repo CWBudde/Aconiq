@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/terrain"
@@ -47,13 +46,12 @@ type ReflectingWall struct {
 	Surface WallSurfaceType `json:"surface"`  // acoustic surface category (Table 18)
 	// ObstacleID names the physical obstacle this facade belongs to, in the
 	// same namespace as BarrierSegment.ObstacleID.  A building is reflector
-	// and obstacle at once, and a mirrored ray crosses its own reflector by
-	// construction, so the identity has to travel with the path: without it
-	// the facade diffracts the very reflection it produced.
+	// and obstacle at once: it shields the paths it reflects like any other,
+	// but a corner of it behind the reflecting facade is no way round it for
+	// the sound in front (pathLeg.lateralCorners).
 	//
-	// An empty ObstacleID means "this wall belongs to no named obstacle", so
-	// a scene built before obstacle identity existed keeps its exact previous
-	// behaviour: nothing is excluded from its reflected paths.
+	// An empty ObstacleID means "this wall belongs to no named obstacle", and
+	// then every corner counts.
 	ObstacleID string `json:"obstacle_id,omitempty"`
 	// BuildingRef is the building feature this wall is part of, as a receiver's
 	// facade link names it (geo.FacadeKey.BuildingRef), and empty on anything
@@ -146,8 +144,8 @@ func MirrorSource(source geo.Point2D, wall ReflectingWall) (geo.Point2D, bool) {
 type ReflectionGeometry struct {
 	ReflectionPoint geo.Point2D // point on wall where reflection occurs
 	ImageSource     geo.Point2D // mirror source position
-	DSO             float64     // source-to-reflection-point distance [m]
-	DOR             float64     // reflection-point-to-receiver distance [m]
+	DSO             float64     // distance travelled from the source to the reflection point [m]
+	DOR             float64     // distance yet to travel from there to the receiver [m]
 	Beta            float64     // angle between reflected path and wall normal [rad]
 	LMin            float64     // smallest wall dimension (min of length, height) [m]
 }
@@ -262,7 +260,7 @@ func segmentLineIntersection(p1, p2, s1, s2 geo.Point2D) (geo.Point2D, bool) {
 // compute.go, Gl. 6, 8-16) but:
 //   - Uses the reflected path distance instead of the direct distance
 //   - Applies the cumulative absorption loss D_ρ from wall reflections (Gl. 28)
-//   - No barrier diffraction (use ReflectedSubsegmentContribWithBarriers for barrier support)
+//   - No barrier diffraction
 //
 // dp:              horizontal reflected path distance [m]
 // stepLen:         subsegment length [m]
@@ -278,119 +276,14 @@ func ReflectedSubsegmentContrib(
 ) float64 {
 	// Gl. 28: the image source level includes D_ρ; the rest of the chain is the
 	// direct-path kernel, here without barriers.
-	return subsegmentContrib(
-		emission, elevationM, receiver, geo.Point2D{},
-		dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM,
-		nil,
-	)
-}
-
-// ReflectedSubsegmentContribWithBarriers is like ReflectedSubsegmentContrib but
-// includes barrier attenuation along the reflected path.  imageSource must be
-// the fully unfolded origin of that path — the source mirrored across every wall
-// it bounces off, which ReflectionPath.EffectiveSource returns — so that the
-// diffraction check runs along the ray dp measures.
-//
-// excludeObstacleIDs names the obstacles the path bounced off; their panels are
-// dropped from the barrier set before the diffraction check, see
-// barriersExcludingObstacles.
-func ReflectedSubsegmentContribWithBarriers(
-	emission *StreckeEmissionResult,
-	elevationM float64,
-	receiver ReceiverInput,
-	imageSource geo.Point2D,
-	dp, stepLen, sinDelta2, waterFractionW float64,
-	dRho, groundOffsetM float64,
-	barriers []BarrierSegment,
-	excludeObstacleIDs []string,
-) float64 {
-	barriers = barriersExcludingObstacles(barriers, excludeObstacleIDs)
-	if len(barriers) == 0 {
-		return ReflectedSubsegmentContrib(emission, elevationM, receiver, dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM)
-	}
-
-	// Gl. 28 for D_ρ, and the diffraction check along the unfolded ray
-	// imageSource → receiver.
-	return subsegmentContrib(
-		emission, elevationM, receiver, imageSource,
-		dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM,
-		barriers,
-	)
-}
-
-// barriersExcludingObstacles drops the panels of the obstacles a mirrored path
-// bounced off.
-//
-// A reflected ray crosses its own reflector by construction — that crossing is
-// what ComputeReflectionGeometry solves for — so counting it as a diffraction
-// edge would invent a shielding loss exactly where the standard sees a
-// reflection.  A building is obstacle and reflector at once
-// (appendSchall03Building emits both from one footprint under one ObstacleID),
-// which is why the identity travels with the path.
-//
-// The exclusion is per obstacle, not per facade: another wall of the *same*
-// building does not shield that building's own mirrored path.  That direction
-// over-predicts the level and is declared in the conformance document.
-//
-// A panel with an empty ObstacleID belongs to no named obstacle and is never
-// excluded, so a scene built before obstacle identity existed is unchanged.
-func barriersExcludingObstacles(barriers []BarrierSegment, ids []string) []BarrierSegment {
-	if len(ids) == 0 || len(barriers) == 0 {
-		return barriers
-	}
-
-	excluded := false
-
-	for _, b := range barriers {
-		if b.ObstacleID != "" && slices.Contains(ids, b.ObstacleID) {
-			excluded = true
-
-			break
-		}
-	}
-
-	if !excluded {
-		return barriers
-	}
-
-	kept := make([]BarrierSegment, 0, len(barriers))
-
-	for _, b := range barriers {
-		if b.ObstacleID == "" || !slices.Contains(ids, b.ObstacleID) {
-			kept = append(kept, b)
-		}
-	}
-
-	return kept
-}
-
-// reflectionPathObstacleIDs returns the obstacles a path bounced off, in bounce
-// order and without repeats.  Walls that belong to no named obstacle contribute
-// nothing, so the result is empty for a scene without obstacle identity and
-// barriersExcludingObstacles then returns the barrier slice untouched.
-func reflectionPathObstacleIDs(rp ReflectionPath, walls []ReflectingWall) []string {
-	var ids []string
-
-	for _, idx := range rp.Walls {
-		if idx < 0 || idx >= len(walls) {
-			continue
-		}
-
-		id := walls[idx].ObstacleID
-		if id == "" || slices.Contains(ids, id) {
-			continue
-		}
-
-		ids = append(ids, id)
-	}
-
-	return ids
+	return subsegmentContrib(emission, elevationM, receiver, dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM, nil)
 }
 
 // MaxReflectionOrder is the maximum number of bounces per Schall 03.
 const MaxReflectionOrder = 3
 
-// ReflectionPath describes one validated multi-order reflection path.
+// ReflectionPath describes one validated multi-order reflection path, with the
+// points it bounces at.
 type ReflectionPath struct {
 	Order      int                  // reflection order (1 = single bounce, 2 = double, etc.)
 	Walls      []int                // indices into the walls slice, one per bounce
@@ -400,20 +293,12 @@ type ReflectionPath struct {
 }
 
 // EffectiveSource is the fully unfolded origin of the path — the image source of
-// the *last* bounce, which is what a barrier along the path must be checked
-// against.  For order 1 it is Geometries[0].ImageSource; for higher orders it is
-// not, because Geometries[0].ImageSource is only the first mirror.
+// the *last* bounce, the source mirrored over every wall of the path in order.
+// The straight line from there to the receiver is the path unfolded: TotalDist
+// long, and the one its last leg lies on.
 //
-// EnumerateReflectionPaths mirrors the running image source once per bounce
-// (each ReflectionGeometry is solved from the previous image source), so the
-// last ImageSource is the source reflected across every wall of the path in
-// order.  That is also the point TotalDist measures from: TotalDist equals
-// geo.Distance(EffectiveSource(), receiver).  Propagation distance and
-// diffraction ray therefore describe one and the same ray.
-//
-// A path with no geometries cannot occur — the enumerator appends a geometry per
-// bounce and never emits an order-0 path — but the method is exported, so an
-// empty path returns the zero point rather than panicking.
+// A path has at least one bounce, but the method is exported, so an empty path
+// returns the zero point rather than panicking.
 func (p ReflectionPath) EffectiveSource() geo.Point2D {
 	if len(p.Geometries) == 0 {
 		return geo.Point2D{}
@@ -451,49 +336,9 @@ func ComputeReflectedLineSourceLpAeq(
 	waterFractionW float64,
 	walls []ReflectingWall,
 ) float64 {
-	return reflectedLineSourceLpAeq(emission, centerline, elevationM, receiver, waterFractionW, walls, nil, nil)
-}
-
-// reflectedLineSourceLpAeq is ComputeReflectedLineSourceLpAeq with the run's
-// terrain model in hand.  See reflectedPathGroundOffset for which ground a
-// mirrored path is measured against, and eachSubsegment for done.
-func reflectedLineSourceLpAeq(
-	emission *StreckeEmissionResult,
-	centerline []geo.Point2D,
-	elevationM float64,
-	receiver ReceiverInput,
-	waterFractionW float64,
-	walls []ReflectingWall,
-	dtm terrain.Model,
-	done <-chan struct{},
-) float64 {
-	if len(walls) == 0 {
-		return math.Inf(-1)
-	}
-
-	search := newReflectionSearch(receiver.Point, walls, MaxReflectionOrder)
-
-	var total numeric.CompensatedSum
-
-	eachSubsegment(done, centerline, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
-		paths := search.from(pt)
-		if len(paths) == 0 {
-			return
-		}
-
-		groundOffsetM := reflectedPathGroundOffset(dtm, pt, receiver)
-
-		for _, rp := range paths {
-			reflDist, sd2 := reflectedRayTerms(pt, rp, tvX, tvY, tvLen)
-
-			total.Add(ReflectedSubsegmentContrib(
-				emission, elevationM, receiver,
-				reflDist, stepLen, sd2, waterFractionW, rp.DRho, groundOffsetM,
-			))
-		}
-	})
-
-	return lineSourceLevel(total.Sum())
+	return reflectedLineSourceLpAeqWithBarriers(
+		emission, centerline, elevationM, receiver, waterFractionW, walls, nil, nil, nil,
+	)
 }
 
 // reflectedPathGroundOffset resolves the ground under a *mirrored* path.
@@ -550,18 +395,7 @@ func reflectedRayTerms(pt geo.Point2D, rp ReflectionPath, tvX, tvY, tvLen float6
 
 // ComputeReflectedLineSourceLpAeqWithBarriers is like
 // ComputeReflectedLineSourceLpAeq but includes barrier attenuation on reflected
-// paths.
-//
-// For each reflected path the barrier check runs from the path's
-// EffectiveSource — the image source of the *last* bounce, i.e. the source
-// mirrored across every wall of the path.  That is the origin of the fully
-// unfolded ray, and the one the path's TotalDist is measured from, so the
-// diffraction check and the propagation distance describe the same ray at every
-// order.  The first bounce's image source would only do for order 1; for two or
-// three bounces it is a ray the sound never travels.
-//
-// The obstacles the path bounced off are excluded from the barrier set — a
-// facade must not diffract its own reflection.
+// paths, found on each path's real legs; see legs.go.
 func ComputeReflectedLineSourceLpAeqWithBarriers(
 	emission *StreckeEmissionResult,
 	centerline []geo.Point2D,
@@ -578,7 +412,9 @@ func ComputeReflectedLineSourceLpAeqWithBarriers(
 
 // reflectedLineSourceLpAeqWithBarriers is
 // ComputeReflectedLineSourceLpAeqWithBarriers with the run's terrain model in
-// hand, stopped by done as eachSubsegment describes.
+// hand.  See reflectedPathGroundOffset for which ground a mirrored path is
+// measured against, and eachSubsegment for done.  Both barriers and dtm may be
+// nil.
 func reflectedLineSourceLpAeqWithBarriers(
 	emission *StreckeEmissionResult,
 	centerline []geo.Point2D,
@@ -594,13 +430,12 @@ func reflectedLineSourceLpAeqWithBarriers(
 		return math.Inf(-1)
 	}
 
-	if len(barriers) == 0 {
-		return reflectedLineSourceLpAeq(emission, centerline, elevationM, receiver, waterFractionW, walls, dtm, done)
-	}
-
-	yards := yardPanels(barriers)
-
 	search := newReflectionSearch(receiver.Point, walls, MaxReflectionOrder)
+
+	var shielding *pathShielding
+	if len(barriers) > 0 {
+		shielding = newPathShielding(barriers)
+	}
 
 	var total numeric.CompensatedSum
 
@@ -612,28 +447,16 @@ func reflectedLineSourceLpAeqWithBarriers(
 
 		groundOffsetM := reflectedPathGroundOffset(dtm, pt, receiver)
 
-		for _, rp := range paths {
-			reflDist, sd2 := reflectedRayTerms(pt, rp, tvX, tvY, tvLen)
+		for i := range paths {
+			rp := &paths[i]
+			reflDist, sd2 := reflectedRayTerms(pt, *rp, tvX, tvY, tvLen)
 
-			if isYardPath(rp, walls, yards, pt, receiver.Point) {
-				route, ok := yardPathRoute(rp, walls, pt, receiver.Point)
-				if ok {
-					total.Add(subsegmentContribAlong(
-						emission, elevationM, receiver, geo.Point2D{}, route,
-						reflDist, stepLen, sd2, waterFractionW, rp.DRho, groundOffsetM,
-						barriers,
-					))
-				}
-
-				continue
+			if shielding != nil {
+				shielding.along(pt, receiver.Point, rp, walls)
 			}
 
-			total.Add(ReflectedSubsegmentContribWithBarriers(
-				emission, elevationM, receiver,
-				rp.EffectiveSource(),
-				reflDist, stepLen, sd2, waterFractionW, rp.DRho, groundOffsetM,
-				barriers,
-				reflectionPathObstacleIDs(rp, walls),
+			total.Add(subsegmentContrib(
+				emission, elevationM, receiver, reflDist, stepLen, sd2, waterFractionW, rp.DRho, groundOffsetM, shielding,
 			))
 		}
 	})

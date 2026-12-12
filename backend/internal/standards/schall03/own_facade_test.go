@@ -62,8 +62,8 @@ func TestOwnFacadeCrossingIsIgnoredBeforeTheCornerDedupe(t *testing.T) {
 		t.Fatalf("linked: want one crossing, of the flank (panel 1), got %+v", crossed)
 	}
 
-	want := obstacleLateralCandidates(source, receiver, obstacleGroups(panels, crossed)[0])
-	got := obstacleLateralCandidates(source, receiver, obstacleGroups(scene.Barriers, crossed)[0])
+	want := obstacleLateralCandidates(source, receiver, obstacleOf(panels, &crossed[0].Barrier))
+	got := obstacleLateralCandidates(source, receiver, obstacleOf(scene.Barriers, &crossed[0].Barrier))
 
 	if !slices.Equal(got, want) || len(scene.Barriers) != len(panels) {
 		t.Errorf("lateral candidates %v, want the whole ring's %v", got, want)

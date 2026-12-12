@@ -155,6 +155,21 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** Schall 03: reflected paths are found and shielded as the sound runs. Of the
+  paths with two and three bounces only the last bounce was checked, so some were counted that miss
+  an earlier wall or pass it through the inside of a building, and others were missed because a
+  shorter path over the same walls does not exist. Every bounce now has to lie on its wall, on the
+  outer side of a building's, and every wall has to be large enough for Gl. 27; D_Ir looks along the
+  real first leg. And a path is shielded along its real legs, track to bounce to receiver, by every
+  barrier and building, the one it bounced off included, over the top and round the ends (Nr. 6.5).
+  It was shielded along one straight ray from its image source with the obstacles where they are, so
+  a screen between the track and a reflecting wall was missed and one behind the wall counted, and
+  the reflecting building was left out. Levels move both ways where walls reflect: −4.64 dB at a
+  receiver with a 4 m screen before it and a reflecting wall behind it (CI-safe
+  `b2_barrier_with_wall`), +0.11 and −0.08 dB at the facade pilot's street windows, −0.07 dB in a
+  canyon, and 5 cm before a reflecting house +2.52 dB over free field, where it read +3.24 dB. Scenes
+  without reflecting walls compute bit for bit as before. The engine's shared chunk cache moves to
+  `engine-chunk-v8`.
 - **numeric**, **breaking** RLS-19 road: an Immissionsort linked to a facade is no longer shielded by
   that facade when it lies slightly behind it, as a hand-placed point, or one from a model saved in
   degrees, may by a centimetre. The whole house then stood between the point and its street, and it

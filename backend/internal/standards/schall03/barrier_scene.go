@@ -143,23 +143,38 @@ const coincidentCrossingToleranceM = 1e-9
 // crossing that is kept is the next wall's. Nor is a panel that passes through
 // a linked receiver crossed where the ray ends on it.
 func FindBarrierCrossings(source, receiver geo.Point2D, barriers []BarrierSegment) []BarrierCrossing {
-	var crossings []BarrierCrossing
+	leg := directLeg(source, receiver)
 
-	for i, b := range barriers {
-		if b.transparent {
+	return leg.appendCrossings(nil, barriers)
+}
+
+// appendCrossings appends the panels that stand across the leg to crossings,
+// which must be empty, sorted by their distance along the path. The panels of
+// the receiver's own facade are open to the leg that ends at the receiver and
+// to no other: an earlier one runs through the house. A panel through the
+// receiver itself is met at the end of the ray, where only that leg runs.
+func (l *pathLeg) appendCrossings(crossings []BarrierCrossing, barriers []BarrierSegment) []BarrierCrossing {
+	for i := range barriers {
+		b := &barriers[i]
+		if b.transparent && l.endsPath() {
 			continue
 		}
 
-		pt, _, ok := geo.SegmentIntersection(source, receiver, b.A, b.B)
-		if !ok || b.touchesReceiver && geo.Distance(pt, receiver) <= receiverTouchToleranceM {
+		pt, _, ok := geo.SegmentIntersection(l.source, l.receiver, b.A, b.B)
+		if !ok || b.touchesReceiver && geo.Distance(pt, l.receiver) <= receiverTouchToleranceM {
+			continue
+		}
+
+		distM := geo.Distance(l.source, pt)
+		if distM <= l.fromM+bounceTouchM || distM >= l.toM-bounceTouchM {
 			continue
 		}
 
 		crossings = append(crossings, BarrierCrossing{
 			Point:          pt,
 			BarrierIdx:     i,
-			DistFromSource: geo.Distance(source, pt),
-			Barrier:        b,
+			DistFromSource: distM,
+			Barrier:        *b,
 		})
 	}
 
@@ -415,7 +430,7 @@ func multiEdgeGeometry(
 // if neither endpoint provides a valid lateral path.
 //
 // A single segment is the degenerate obstacle: both of its endpoints are free
-// ends, so this is obstacleLateralAbar over a one-panel obstacle and there is
+// ends, so this is leastLateralAbar over a one-panel obstacle and there is
 // one rule for lateral diffraction, not two.
 func ComputeLateralDiffraction(
 	source, receiver geo.Point2D,
@@ -436,7 +451,10 @@ func ComputeLateralDiffraction(
 		topHeightM: barrier.TopHeightM,
 	}
 
-	return obstacleLateralAbar(source, receiver, sourceHeightM, receiverHeightM, directDist, group)
+	return leastLateralAbar(
+		source, receiver, obstacleLateralCandidates(source, receiver, group),
+		sourceHeightM, receiverHeightM, group.topHeightM, directDist,
+	)
 }
 
 // obstacleGroup is one physical obstacle: every panel that carries the same
@@ -446,9 +464,7 @@ type obstacleGroup struct {
 	topHeightM float64
 }
 
-// obstacleGroups collects the obstacles that the obstructing crossings belong
-// to, in order of first obstruction (crossings are sorted by distance from the
-// source, so the order does not depend on map iteration).
+// obstacleOf is the obstacle that panel belongs to.
 //
 // A named obstacle is taken from the full barrier slice, not from the
 // crossings: a ray through a closed footprint crosses two of its four edges,
@@ -456,46 +472,30 @@ type obstacleGroup struct {
 // lateral path may round.  A panel with an empty ObstacleID is an obstacle of
 // its own, which is what keeps a scene built before obstacle identity existed
 // byte-identical.
-func obstacleGroups(barriers []BarrierSegment, obstructing []BarrierCrossing) []obstacleGroup {
-	groups := make([]obstacleGroup, 0, len(obstructing))
-	seen := make(map[string]struct{}, len(obstructing))
-
-	for _, c := range obstructing {
-		id := c.Barrier.ObstacleID
-
-		if id == "" {
-			groups = append(groups, obstacleGroup{
-				segments:   []BarrierSegment{c.Barrier},
-				topHeightM: c.Barrier.TopHeightM,
-			})
-
-			continue
-		}
-
-		if _, ok := seen[id]; ok {
-			continue
-		}
-
-		seen[id] = struct{}{}
-
-		group := obstacleGroup{}
-
-		for _, b := range barriers {
-			if b.ObstacleID != id {
-				continue
-			}
-
-			group.segments = append(group.segments, b)
-
-			if b.TopHeightM > group.topHeightM {
-				group.topHeightM = b.TopHeightM
-			}
-		}
-
-		groups = append(groups, group)
+func obstacleOf(barriers []BarrierSegment, panel *BarrierSegment) obstacleGroup {
+	if panel.ObstacleID == "" {
+		return obstacleGroup{segments: []BarrierSegment{*panel}, topHeightM: panel.TopHeightM}
 	}
 
-	return groups
+	group := obstacleGroup{}
+
+	for i := range barriers {
+		b := &barriers[i]
+		if b.ObstacleID != panel.ObstacleID {
+			continue
+		}
+
+		group.segments = append(group.segments, *b)
+		group.topHeightM = max(group.topHeightM, b.TopHeightM)
+	}
+
+	return group
+}
+
+// contains reports whether a reflecting wall, which may be nil, is part of the
+// obstacle. A wall or an obstacle without a name is part of nothing.
+func (g obstacleGroup) contains(wall *ReflectingWall) bool {
+	return wall != nil && wall.ObstacleID != "" && wall.ObstacleID == g.segments[0].ObstacleID
 }
 
 // vertexKey quantises a plan-view coordinate so that two panels meeting at a
@@ -523,6 +523,16 @@ func makeVertexKey(p geo.Point2D) vertexKey {
 // are the two outermost silhouette vertices seen from the source→receiver line,
 // one to each side, taken as the extremes of the signed perpendicular offset.
 func obstacleLateralCandidates(source, receiver geo.Point2D, group obstacleGroup) []geo.Point2D {
+	if ends := freeEnds(group); len(ends) > 0 {
+		return ends
+	}
+
+	return silhouetteVertices(source, receiver, group)
+}
+
+// freeEnds is the vertices that exactly one panel of the obstacle touches. A
+// closed obstacle has none.
+func freeEnds(group obstacleGroup) []geo.Point2D {
 	degree := make(map[vertexKey]int, 2*len(group.segments))
 
 	for _, s := range group.segments {
@@ -530,34 +540,17 @@ func obstacleLateralCandidates(source, receiver geo.Point2D, group obstacleGroup
 		degree[makeVertexKey(s.B)]++
 	}
 
-	var (
-		candidates []geo.Point2D
-		taken      = make(map[vertexKey]struct{}, len(degree))
-	)
+	var ends []geo.Point2D
 
 	for _, s := range group.segments {
 		for _, p := range [2]geo.Point2D{s.A, s.B} {
-			key := makeVertexKey(p)
-
-			if degree[key] != 1 {
-				continue
+			if degree[makeVertexKey(p)] == 1 {
+				ends = append(ends, p)
 			}
-
-			if _, ok := taken[key]; ok {
-				continue
-			}
-
-			taken[key] = struct{}{}
-
-			candidates = append(candidates, p)
 		}
 	}
 
-	if len(candidates) > 0 {
-		return candidates
-	}
-
-	return silhouetteVertices(source, receiver, group)
+	return ends
 }
 
 // silhouetteVertices returns the vertex furthest to each side of the
@@ -604,21 +597,21 @@ func silhouetteVertices(source, receiver geo.Point2D, group obstacleGroup) []geo
 	return []geo.Point2D{left, right}
 }
 
-// obstacleLateralAbar returns the dominant lateral diffraction path around one
-// obstacle: the candidate Seitenkante with the least attenuation.  The height
-// is the obstacle's greatest top height, because a path that rounds a corner
-// passes the whole obstacle.
-func obstacleLateralAbar(
+// leastLateralAbar returns the dominant lateral diffraction path around one
+// obstacle: the corner, of those a path may round, with the least attenuation.
+// topHeightM is the obstacle's greatest top height, because a path that rounds
+// a corner passes the whole obstacle.
+func leastLateralAbar(
 	source, receiver geo.Point2D,
-	sourceHeightM, receiverHeightM, directDist float64,
-	group obstacleGroup,
+	corners []geo.Point2D,
+	sourceHeightM, receiverHeightM, topHeightM, directDist float64,
 ) (BeiblattSpectrum, bool) {
 	var bestAbar BeiblattSpectrum
 
 	found := false
 
-	for _, endpoint := range obstacleLateralCandidates(source, receiver, group) {
-		abar, ok := lateralPathAbar(source, receiver, endpoint, sourceHeightM, receiverHeightM, group.topHeightM, directDist)
+	for _, corner := range corners {
+		abar, ok := lateralPathAbar(source, receiver, corner, sourceHeightM, receiverHeightM, topHeightM, directDist)
 		if !ok {
 			continue
 		}
@@ -724,7 +717,7 @@ func energeticTotalSpectrum(s BeiblattSpectrum) float64 {
 }
 
 // ComputePathBarrierAttenuation computes the barrier attenuation A_bar for a
-// single source→receiver propagation path, considering all barriers in the scene.
+// single straight source→receiver path, considering all barriers in the scene.
 // Returns a per-band BeiblattSpectrum of attenuation values (dB, ≥ 0).
 // Returns a zero spectrum if no barriers obstruct the path.
 func ComputePathBarrierAttenuation(
@@ -733,69 +726,10 @@ func ComputePathBarrierAttenuation(
 	barriers []BarrierSegment,
 	agrBandValues BeiblattSpectrum,
 ) BeiblattSpectrum {
-	if len(barriers) == 0 {
-		return BeiblattSpectrum{}
-	}
+	shielding := newPathShielding(barriers)
+	shielding.direct(source, receiver)
 
-	totalHorizDist := geo.Distance(source, receiver)
-	if totalHorizDist <= 0 {
-		return BeiblattSpectrum{}
-	}
-
-	// 1. Find all crossings in plan view.
-	crossings := FindBarrierCrossings(source, receiver, barriers)
-	if len(crossings) == 0 {
-		return BeiblattSpectrum{}
-	}
-
-	// 2. Filter to only obstructing crossings.
-	var obstructing []BarrierCrossing
-
-	for _, c := range crossings {
-		if IsObstructing(c, sourceHeightM, receiverHeightM, totalHorizDist) {
-			obstructing = append(obstructing, c)
-		}
-	}
-
-	if len(obstructing) == 0 {
-		return BeiblattSpectrum{}
-	}
-
-	// 3. Select significant diffraction edges via rubber band.
-	edges := SelectDiffractionEdges(sourceHeightM, receiverHeightM, totalHorizDist, obstructing)
-	if len(edges) == 0 {
-		return BeiblattSpectrum{}
-	}
-
-	// 4. Compute top-diffraction BarrierGeometry and A_bar.
-	geom := ComputeBarrierGeometryFromEdges(edges, sourceHeightM, receiverHeightM, totalHorizDist)
-	topAbar := ComputeAbar(geom, agrBandValues)
-
-	// 5. Compute lateral diffraction once per obstructing *obstacle*, not once
-	// per panel: a footprint split into wall panels would otherwise offer a
-	// path around the end of a single panel, which runs straight through the
-	// building, and the per-band minimum below would take it.
-	// Use the minimum A_bar per band across top and all lateral paths.
-	bestAbar := topAbar
-
-	dh := receiverHeightM - sourceHeightM
-	directDist := math.Sqrt(totalHorizDist*totalHorizDist + dh*dh)
-
-	for _, group := range lateralObstacles(obstacleGroups(barriers, obstructing), source, receiver) {
-		latAbar, ok := obstacleLateralAbar(source, receiver, sourceHeightM, receiverHeightM, directDist, group)
-		if !ok {
-			continue
-		}
-
-		// Per-band minimum.
-		for f := range NumBeiblattOctaveBands {
-			if latAbar[f] < bestAbar[f] {
-				bestAbar[f] = latAbar[f]
-			}
-		}
-	}
-
-	return bestAbar
+	return shielding.attenuation(sourceHeightM, receiverHeightM, agrBandValues)
 }
 
 // IsObstructing reports whether a barrier crossing actually obstructs the
