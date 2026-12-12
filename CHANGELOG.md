@@ -160,10 +160,13 @@ with results produced after them.
   Gummibandmethode over the unfolded path asks (Anmerkung to Nr. 3.5.5). It was shielded from its
   image source with the buildings it bounced off left out, so a path that ran back through such a
   building, or bounced off the inside of one of its walls, arrived unshielded; and an obstacle on
-  an earlier leg was missed. Every level the change moves goes down. Behind a building it is large:
+  an earlier leg was missed, while one behind the reflector was counted. Behind a building levels
+  drop, and by much:
   the K2 acceptance case, a receiver behind a row of buildings, drops 21.2 dB, and the pilot block's
   yard window 18.4 dB. In front of a facade it is small: a receiver 5 cm before a lone building's
-  wall now reads +2.75 dB over free field, where it read +3.29 dB. Scenes without reflectors compute
+  wall now reads +2.75 dB over free field, where it read +3.29 dB. Among other buildings a level can
+  also rise a little, where the image ray crossed a building behind the reflector that the path
+  never meets: +0.017 dB at one receiver of the synthetic city. Scenes without reflectors compute
   bit for bit as before. The engine's shared chunk cache moves to `engine-chunk-v6`.
 - **numeric**, **breaking** RLS-19 road and Schall 03: an Immissionsort linked to a facade no longer
   hears paths that reach it through a building: those whose last reflection is on the inner side of

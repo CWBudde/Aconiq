@@ -2307,6 +2307,11 @@ before the pages they protect are cut apart.
       and `--memprofile` write pprof profiles, on a failed or cancelled run too, and
       `just repro-linden DIR` reruns the scene from `SOURCE_PROJECT` or a fresh OSM import (which
       has no calc-area). Measure every change to the per-pair cost against it.
+- [ ] **Regenerate `city-levels-full.golden.json` on amd64.** RLS-19's leg shielding (#154) moved
+      the synthetic city's levels; `city-levels.golden.json` was rewritten from `go-ci`'s amd64 log,
+      but the full city's golden is opt-in (`ACONIQ_EXHAUSTIVE_REFLECTION_CHECK=1`), runs in no CI
+      job, and still holds the old levels. Rewrite it in the linux/amd64 container with
+      `ACONIQ_REWRITE_SOURCE_SIDE_GOLDENS=1 UPDATE_GOLDEN=1`; until then that test fails when run.
 - [x] **A grid run sends its receivers as a descriptor, not as JSON objects** (#106). The
       request carries `grid: {origin_x, origin_y, resolution_m, width, height, height_m}` and
       `rls19RoadGrid` answers with indicators only; the receiver-list path stays as the reference
