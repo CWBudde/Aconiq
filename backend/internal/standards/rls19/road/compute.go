@@ -132,7 +132,6 @@ func prepareScene(sources []RoadSource, barriers []Barrier, cfg PropagationConfi
 	}
 
 	reflectors := newReflectorField(buildingReflectors(cfg.Reflectors, cfg.Buildings))
-	reflectors.bindBarriers(effectiveBarriers)
 
 	return &Scene{
 		sources:        prepared,

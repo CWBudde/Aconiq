@@ -84,15 +84,17 @@ func TestReflectedPath_BarrierLeavesTheDirectPathAlone(t *testing.T) {
 	}
 }
 
-// TestReflectedPath_ReflectorDoesNotShieldItself pins the exclusion in
-// dropExcludedBarriers. A building is barrier and reflector at once, and the
-// mirrored ray crosses its own reflecting facade by construction — so without
-// the exclusion the building would invent a diffraction edge exactly where the
-// standard sees a reflection.
+// TestReflectedPath_ReflectorDoesNotShieldItself: a building is barrier and
+// reflector at once, and a mirrored path touches its reflecting facade at the
+// bounce by construction. That touch must not count as a diffraction edge
+// (nearestLegCrossing), or the building would invent a shielding loss exactly
+// where the standard sees a reflection.
 //
-// The assertion is an exact equality against the same surface modelled as a
-// pure reflector: in this geometry the building shields nothing on the direct
-// path, so the two scenes must agree bit for bit.
+// The assertion is an exact equality against the road-facing facade alone as
+// a pure reflector. In this geometry the building shields nothing on the
+// direct path, and that facade is the only wall a road path can bounce off
+// from outside; every other bounce is on a wall's inner side and does not
+// exist. So the two scenes must agree bit for bit.
 func TestReflectedPath_ReflectorDoesNotShieldItself(t *testing.T) {
 	t.Parallel()
 
@@ -110,7 +112,7 @@ func TestReflectedPath_ReflectorDoesNotShieldItself(t *testing.T) {
 
 	asReflector := DefaultPropagationConfig()
 	asReflector.Reflectors = []Reflector{{
-		ID: "block", Geometry: closedPolygon(footprint), HeightM: 12, ReflectionLossDB: 0.5,
+		ID: "block", Geometry: []geo.Point2D{footprint[2], footprint[3]}, HeightM: 12, ReflectionLossDB: 0.5,
 	}}
 
 	building, err := ComputeReceiverLevels(receiver, []RoadSource{source}, nil, asBuilding)

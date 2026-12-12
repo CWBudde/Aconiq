@@ -15,15 +15,21 @@ import (
 // pinned in own_facade_reflection_test.go.
 //
 // Measured on 2026-12-11, and on 2026-12-12 for the paths through buildings
-// (PLAN.md §1.9), LrDay, sampleSource traffic unless a test says
+// (PLAN.md §1.9) and once more when a mirrored path came to be shielded along
+// its legs (legs.go), LrDay, sampleSource traffic unless a test says
 // otherwise; the same on arm64 and on js/wasm, which like amd64 fuses no
 // multiply-adds:
 //
 //	                                              unlinked    linked
-//	lone Building, over free field                +3.293 dB    0 dB
-//	own Building in two abutting parts            +2.886 dB    0 dB
-//	canyon, own Building, over opposite alone     +3.331 dB   +0.025 dB
-//	L-shaped own Building, over its shield alone  +6.962 dB   +2.210 dB
+//	lone Building, over free field                +2.750 dB    0 dB
+//	own Building in two abutting parts            +2.750 dB    0 dB
+//	canyon, own Building, over opposite alone     +2.758 dB   +0.014 dB
+//	L-shaped own Building, over its shield alone  +4.959 dB   +2.210 dB
+//
+// The unlinked column was +3.293, +2.886, +3.331 and +6.962 dB, and the linked
+// canyon +0.025 dB, before the legs: paths off a wall of the house seen from
+// inside, its back wall from the road say, reached the receiver unshielded
+// because the house's walls did not shield its own mirrored paths.
 //
 // On a 600 m road, over free field:
 //
@@ -35,9 +41,7 @@ import (
 // before the link also left out the paths that end on the inner side of any
 // building's wall, or whose last leg runs through the own building
 // (leftOutAtFacade). What the neighbour Building keeps is its coplanar facade,
-// which reflects as the neighbour line does. An unlinked receiver still hears
-// those paths: they are the per-building shielding exclusion (conformance
-// declaration, Nr. 3.6).
+// which reflects as the neighbour line does.
 
 // equalToleranceDB is for two levels that are the same sum of the same
 // contributions, one of them with more obstacles in the scene.
@@ -200,7 +204,7 @@ func TestLinkedFacade_SplitAtACollinearVertex(t *testing.T) {
 	parts := facadeScene{buildings: []Building{west, east}}
 
 	unlinked := linkedLevel(t, facadeReceiver(0, nil), sources, parts)
-	assertPinned(t, "two parts, unlinked, over free field", unlinked-free, 2.886)
+	assertPinned(t, "two parts, unlinked, over free field", unlinked-free, 2.750)
 
 	var linkedParts float64
 
@@ -240,8 +244,8 @@ func TestLinkedFacade_Canyon(t *testing.T) {
 	unlinked := linkedLevel(t, facadeReceiver(0, nil), sources, scene)
 	linked := linkedLevel(t, facadeReceiver(0, link), sources, scene)
 
-	assertPinned(t, "canyon, unlinked, over the opposite facade alone", unlinked-oppositeOnly, 3.331)
-	assertPinned(t, "canyon, linked, over the opposite facade alone", linked-oppositeOnly, 0.025)
+	assertPinned(t, "canyon, unlinked, over the opposite facade alone", unlinked-oppositeOnly, 2.758)
+	assertPinned(t, "canyon, linked, over the opposite facade alone", linked-oppositeOnly, 0.014)
 
 	// The paths themselves: what survives is what ends on the opposite facade.
 	field := newReflectorField(buildingReflectors([]Reflector{opposite}, []Building{house}))
@@ -329,7 +333,7 @@ func TestLinkedFacade_OwnWingStillReflects(t *testing.T) {
 		unlinked := linkedLevel(t, facadeReceiver(3, nil), sources, scene)
 		linked := linkedLevel(t, facadeReceiver(3, link), sources, scene)
 
-		assertPinned(t, name+" L, unlinked, over its shield alone", unlinked-shieldOnly, 6.962)
+		assertPinned(t, name+" L, unlinked, over its shield alone", unlinked-shieldOnly, 4.959)
 		assertPinned(t, name+" L, linked, over its shield alone", linked-shieldOnly, 2.210)
 	}
 
