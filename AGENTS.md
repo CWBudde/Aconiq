@@ -208,8 +208,8 @@ worth knowing before writing browser-mode code:
   homography of its own; it only composes the answer with the drawing's scale into a CSS
   `matrix3d`.
 - **`loadTerrain(data, crs)`** takes the DTM's own CRS as a second argument, and requires it. The
-  GeoTIFF loader in `internal/geo/terrain` reads the tie point (33922) and the pixel scale (33550)
-  and no GeoKeyDirectory, so the raster does not say what it is in; and the browser projects the
+  GeoTIFF loader in `internal/geo/terrain` reads the tie point (33922), the pixel scale (33550) and
+  the raster type but no CRS key, so the raster does not say what it is in; and the browser projects the
   model itself, through `transform`, so a compute request reaches the kernel as bare numbers that
   name no CRS either. The caller is the only one who knows. A request computing over a loaded
   terrain must therefore also carry `projection` (`project_crs`, `compute_crs`, `applied`) — the

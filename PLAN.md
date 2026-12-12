@@ -140,8 +140,6 @@ levels breaking, so these belong together, ideally before or with the first tag:
 - Whether a deleted run's export bundle keeps addressable artifact refs (P8, Phase D).
 - An uncovered DTM query reads 0 m in RLS-19 on both targets; keep it or refuse like Schall 03
   (P2). Either way both targets move in one commit.
-- Whether a run refuses when its stored terrain cannot be read, instead of warning and computing
-  without it (P1, §1.10).
 - The exit-code kind of an Overpass upstream failure, today `KindUserInput` (P8, Phase D).
 - Validation from the Go kernel plus `POST /api/v1/validate`, and whether to run it per keystroke
   over the network (P8, Phase F).
@@ -672,16 +670,14 @@ stay live:
 Closed: the GeoTIFF loader took every tie point for a pixel's centre, so a `PixelIsArea` terrain, the
 format's default, lay half a cell too far west and north. It now reads `GTRasterTypeGeoKey`, and a
 file without the key is `PixelIsArea`. **Live constraint:** a test that writes a GeoTIFF has to say
-which of the two it means. Found on the way and still open:
+which of the two it means. A run refuses when its stored terrain cannot be read; it used to warn
+and compute over flat ground. Found on the way and still open:
 
 - [ ] **`ExportCOG` writes unreadable files for small rasters.** An image that fits in one 256×256
       tile has one `TileOffsets` and one `TileByteCounts` value, which TIFF stores in the entry
       itself; `buildCOGIFD` writes a pointer there. The raster then reads as garbage. The smallest
       overview of a larger raster is built the same way and has to be checked with it. **Accept:** a
       COG of one tile, and every overview of a larger one, reads back cell for cell.
-- [ ] **A run whose stored terrain cannot be read computes without it.** `loadRunTerrain` logs a
-      warning and goes on over flat ground, so the levels are those of another model and only
-      `run.log` says so. Refusing the run is the likely answer, and a decision (see Open decisions).
 
 ## Priority 2 — Make the CLI run the normative code
 
