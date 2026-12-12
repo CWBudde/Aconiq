@@ -552,7 +552,7 @@ func appendReflectedContribs(
 	for k := range reflPaths {
 		rp := &reflPaths[k]
 
-		if reflectors.endsOnOwnFacade(rp, receiver, own) {
+		if reflectors.leftOutAtFacade(rp, receiver, own) {
 			continue
 		}
 
@@ -609,7 +609,7 @@ func appendReflectedContribs(
 // The exclusion is per reflector, not per facade: another wall of the *same*
 // building does not shield that building's own mirrored path. That direction
 // over-predicts the level and is declared in the conformance document. At a
-// receiver linked to a facade, endsOnOwnFacade has already left out the paths
+// receiver linked to a facade, leftOutAtFacade has already left out the paths
 // that would reach it through its own building that way.
 func reflectedPathShielding(
 	rp *reflectedPath,

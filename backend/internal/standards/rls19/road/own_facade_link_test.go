@@ -14,27 +14,30 @@ import (
 // link takes out of a level, and what it must leave in. The unlinked case is
 // pinned in own_facade_reflection_test.go.
 //
-// Measured on 2026-12-11, LrDay, sampleSource traffic unless a test says
+// Measured on 2026-12-11, and on 2026-12-12 for the paths through buildings
+// (PLAN.md §1.9), LrDay, sampleSource traffic unless a test says
 // otherwise; the same on arm64 and on js/wasm, which like amd64 fuses no
 // multiply-adds:
 //
 //	                                              unlinked    linked
 //	lone Building, over free field                +3.293 dB    0 dB
-//	own Building in two abutting parts            +2.886 dB   +0.173 dB
+//	own Building in two abutting parts            +2.886 dB    0 dB
 //	canyon, own Building, over opposite alone     +3.331 dB   +0.025 dB
 //	L-shaped own Building, over its shield alone  +6.962 dB   +2.210 dB
 //
 // On a 600 m road, over free field:
 //
 //	neighbour line, 0.10 m from the party wall                +0.264 dB
-//	neighbour Building, 0.10 m from the party wall            +0.583 dB
-//	between two neighbours, at the middle of the own facade   +0.411 dB
+//	neighbour Building, 0.10 m from the party wall            +0.264 dB
+//	between two neighbours, at the middle of the own facade    0 dB
 //
-// The last two, and the two abutting parts, are mostly paths that end on
-// another building's back or side wall, or on a party wall seen from its
-// outer side, and run through a building to get there. The link does not
-// reach them: they are the per-building shielding exclusion of every receiver
-// (conformance declaration, Nr. 3.6), not a reflection at the own facade.
+// The last two, and the two abutting parts, were +0.583, +0.411 and +0.173 dB
+// before the link also left out the paths that end on the inner side of any
+// building's wall, or whose last leg runs through the own building
+// (leftOutAtFacade). What the neighbour Building keeps is its coplanar facade,
+// which reflects as the neighbour line does. An unlinked receiver still hears
+// those paths: they are the per-building shielding exclusion (conformance
+// declaration, Nr. 3.6).
 
 // equalToleranceDB is for two levels that are the same sum of the same
 // contributions, one of them with more obstacles in the scene.
@@ -205,11 +208,11 @@ func TestLinkedFacade_SplitAtACollinearVertex(t *testing.T) {
 		got := linkedLevel(t, facadeReceiver(0, link), sources, facadeScene{buildings: []Building{house}})
 		assertSameLevel(t, "one footprint, against free field", got, free)
 
-		// Not quite free field: the parts abut, and a path off the back wall
-		// and then the party wall between them ends on the side of that wall
-		// that is outside one part and inside the other.
+		// The parts abut. A path off the back wall and then the party wall
+		// between them ends on the side of that wall that is outside one part
+		// and inside the other; its last leg runs through the house.
 		linkedParts = linkedLevel(t, facadeReceiver(0, link), sources, parts)
-		assertPinned(t, "two parts, linked, over free field", linkedParts-free, 0.173)
+		assertPinned(t, "two parts, linked, over free field", linkedParts-free, 0)
 	}
 
 	// Two buildings of their own, linked to the western one: the eastern half
@@ -251,7 +254,7 @@ func TestLinkedFacade_Canyon(t *testing.T) {
 	for _, path := range field.appendPaths(nil, geo.Point2D{}, pointSourceHeightM, receiver, facadeReceiverZ, nil) {
 		last := path.reflectorClasses[path.bounces-1]
 
-		if dropped := field.endsOnOwnFacade(&path, receiver, own); dropped != (last == houseClass) {
+		if dropped := field.leftOutAtFacade(&path, receiver, own); dropped != (last == houseClass) {
 			t.Errorf("path over classes %v, %d bounces: dropped = %v", path.reflectorClasses, path.bounces, dropped)
 		}
 
@@ -290,13 +293,13 @@ func TestLinkedFacade_CoplanarNeighbour(t *testing.T) {
 	asBuilding := linkedLevel(t, receiver, sources, facadeScene{
 		buildings: []Building{house, facadeBuilding("neighbour", 5, 15)},
 	})
-	assertPinned(t, "linked, neighbour Building, 0.10 m from the party wall", asBuilding-alone, 0.583)
+	assertPinned(t, "linked, neighbour Building, 0.10 m from the party wall", asBuilding-alone, 0.264)
 
 	row := linkedLevel(t, facadeReceiver(0, receiver.OwnFacade), sources, facadeScene{
 		buildings: []Building{facadeBuilding("west", -15, -5), house, facadeBuilding("east", 5, 15)},
 	})
 	free := linkedLevel(t, facadeReceiver(0, nil), sources, facadeScene{})
-	assertPinned(t, "linked, between two neighbour Buildings, over free field", row-free, 0.411)
+	assertPinned(t, "linked, between two neighbour Buildings, over free field", row-free, 0)
 }
 
 // An L-shaped house whose wing reaches forward to the road, beside the facade
@@ -335,7 +338,7 @@ func TestLinkedFacade_OwnWingStillReflects(t *testing.T) {
 	kept := 0
 
 	for _, path := range field.appendPaths(nil, geo.Point2D{X: -10}, pointSourceHeightM, receiver, facadeReceiverZ, nil) {
-		if field.endsOnOwnFacade(&path, receiver, field.ownFacade(link)) {
+		if field.leftOutAtFacade(&path, receiver, field.ownFacade(link)) {
 			continue
 		}
 
@@ -558,5 +561,37 @@ func TestOwnFacadeStaysOutOfTheConfigJSON(t *testing.T) {
 	field, ok := reflect.TypeFor[PropagationConfig]().FieldByName("OwnFacade")
 	if !ok || field.Tag.Get("json") != "-" {
 		t.Errorf("PropagationConfig.OwnFacade: found %v, json tag %q, want \"-\"", ok, field.Tag.Get("json"))
+	}
+}
+
+// A receiver on a facade rounds to a nanometre in front of it or behind it, and
+// that takes away nothing of what the house across the street reflects to it
+// (PLAN.md §1.9). A centimetre behind, the own facade still shields the point:
+// that is an open item there, and not the paths' doing.
+func TestLinkedFacade_RoundingKeepsTheReflectionAcross(t *testing.T) {
+	t.Parallel()
+
+	sources := []RoadSource{sampleSource()}
+	house := facadeBuilding("house", -5, 5)
+	across := Building{ID: "across", HeightM: facadeBuildingTop, Footprint: []geo.Point2D{
+		{X: -40, Y: -16}, {X: 40, Y: -16}, {X: 40, Y: -6}, {X: -40, Y: -6},
+	}}
+
+	level := func(behindM float64, buildings ...Building) float64 {
+		receiver := facadeReceiver(1, streetFacade("house", -5, 5))
+		receiver.Point.Y = ownFacadeY + behindM
+
+		return linkedLevel(t, receiver, sources, facadeScene{buildings: buildings})
+	}
+
+	free, want := level(0, house), level(-1e-9, house, across)
+	if want < free+0.5 {
+		t.Fatalf("the house across adds %+.3f dB: the scene tests nothing", want-free)
+	}
+
+	for _, behindM := range []float64{0, 1e-9} {
+		if got := level(behindM, house, across); !(math.Abs(got-want) <= 1e-6) {
+			t.Errorf("%g m behind the facade: %.6f dB, want %.6f dB", behindM, got, want)
+		}
 	}
 }

@@ -67,7 +67,11 @@ import (
 //	                             diffraction edge is lost, which errs loud
 //	coplanar neighbour wall, 0.10 m from the party wall   0 dB at 0 m; at 0.05 m
 //	                             +0.052 dB on arm64, +0.089 dB without fused multiply-add
-//	coplanar neighbour building  +0.121 dB at 0 m, +0.175 dB at 0.05 m
+//	coplanar neighbour building  0 dB at 0 m; at 0.05 m what the wall alone gives,
+//	                             +0.052 dB on arm64. It was +0.121 and +0.175 dB
+//	                             until paths off the neighbour's back wall, seen
+//	                             from inside, and through the own house were left
+//	                             out (2026-12-12)
 
 const (
 	ownFacadeY      = 20.0
@@ -531,9 +535,11 @@ func TestOwnFacade_Schall03_Linked_CoplanarNeighbour(t *testing.T) {
 	houseWalls, houseFootprint := linkedHouse("house", -5, 5)
 	nbWalls, nbFootprint := linkedHouse("neighbour", 5, 15)
 
-	for _, c := range []struct{ y, wall, building float64 }{
-		{ownFacadeY, 0, 0.121},
-		{ownFacadeY - 0.05, 0.070, 0.176},
+	for _, c := range []struct{ y, wall, building, buildingTolerance float64 }{
+		{ownFacadeY, 0, 0, coplanarToleranceDB},
+		// The building keeps what its wall reflects, which differs between
+		// the architectures as the wall's does.
+		{ownFacadeY - 0.05, 0.070, 0.070, linkedNeighbourWallToleranceDB},
 	} {
 		receiver := geo.Point2D{X: 4.9, Y: c.y}
 		what := fmt.Sprintf("%.2g m in front, 0.10 m from the party wall: ", ownFacadeY-c.y)
@@ -545,7 +551,7 @@ func TestOwnFacade_Schall03_Linked_CoplanarNeighbour(t *testing.T) {
 		assertMeasured(t, what+"neighbour building, over free field",
 			linkedLevel(t, receiver, own, track,
 				append(slices.Clone(houseWalls), nbWalls...), append(slices.Clone(houseFootprint), nbFootprint...))-free,
-			c.building, coplanarToleranceDB)
+			c.building, c.buildingTolerance)
 	}
 }
 
@@ -632,4 +638,69 @@ func TestOwnFacade_Schall03_Linked_DoesNotLeakBetweenReceivers(t *testing.T) {
 	if !slices.Equal(walls, wallsBefore) || !slices.Equal(footprint, footprintBefore) {
 		t.Error("computing a linked receiver changed the caller's scene")
 	}
+}
+
+// A linked receiver exactly on a corner of its house: the flank, and at a party
+// wall the neighbour's walls, meet the point but stand behind it. A ray from
+// the open side touches them only at the receiver, and no ray through a
+// building reaches the point without crossing another of its walls first, so
+// the touch shields nothing (PLAN.md §1.9). It shielded −4.5 dB alone.
+func TestOwnFacade_Schall03_Linked_CornerIsNotShieldedByItsFlank(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 100)
+	own := streetFacade("house", -5, 5)
+	walls, footprint := linkedHouse("house", -5, 5)
+	_, neighbour := linkedHouse("neighbour", 5, 15)
+
+	for _, x := range []float64{-5, 5} {
+		receiver := geo.Point2D{X: x, Y: ownFacadeY}
+		free := facadeLevel(t, receiver, track, nil, nil)
+		what := fmt.Sprintf("corner x = %g: ", x)
+
+		assertMeasured(t, what+"footprint, over free field",
+			linkedLevel(t, receiver, own, track, nil, footprint)-free, 0, freeFieldToleranceDB)
+		assertMeasured(t, what+"walls and footprint, over free field",
+			linkedLevel(t, receiver, own, track, walls, footprint)-free, 0, freeFieldToleranceDB)
+	}
+
+	receiver := geo.Point2D{X: 5, Y: ownFacadeY}
+	free := facadeLevel(t, receiver, track, nil, nil)
+
+	assertMeasured(t, "corner at the party wall, both footprints, over free field",
+		linkedLevel(t, receiver, own, track, nil, append(slices.Clone(footprint), neighbour...))-free, 0, freeFieldToleranceDB)
+
+	// Unlinked, the point stays where the generator never puts one: shielded.
+	if unlinked := facadeLevel(t, receiver, track, nil, footprint) - free; unlinked > -1 {
+		t.Errorf("unlinked corner %+.3f dB over free field: the scene tests nothing", unlinked)
+	}
+}
+
+// A receiver on a facade rounds to a nanometre in front of it or behind it, and
+// a saved model may put it a centimetre behind. None of that takes away what
+// the house across the line reflects to it (PLAN.md §1.9).
+func TestOwnFacade_Schall03_Linked_RoundingKeepsTheReflectionAcross(t *testing.T) {
+	t.Parallel()
+
+	track := facadeTrack(t, 100)
+	own := streetFacade("house", -5, 5)
+	houseWalls, houseFootprint := linkedHouse("house", -5, 5)
+	acrossWalls, acrossFootprint := linkedBuilding("across",
+		geo.Point2D{X: -40, Y: -16}, geo.Point2D{X: 40, Y: -16}, geo.Point2D{X: 40, Y: -6}, geo.Point2D{X: -40, Y: -6})
+	walls, footprint := slices.Concat(houseWalls, acrossWalls), slices.Concat(houseFootprint, acrossFootprint)
+
+	level := func(behindM float64) float64 {
+		return linkedLevel(t, geo.Point2D{X: 1, Y: ownFacadeY + behindM}, own, track, walls, footprint)
+	}
+
+	free := linkedLevel(t, geo.Point2D{X: 1, Y: ownFacadeY}, own, track, houseWalls, houseFootprint)
+
+	want := level(-1e-9)
+	if want < free+0.5 {
+		t.Fatalf("the house across adds %+.3f dB: the scene tests nothing", want-free)
+	}
+
+	assertMeasured(t, "on the facade", level(0)-want, 0, 1e-6)
+	assertMeasured(t, "a nanometre behind", level(1e-9)-want, 0, 1e-6)
+	assertMeasured(t, "a centimetre behind", level(0.01)-want, 0, 0.01)
 }

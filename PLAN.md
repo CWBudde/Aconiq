@@ -638,30 +638,40 @@ Cost: a DTM-attached run is ~28 % slower on the propagation path (25 m nominal s
 64 intervals). Only projects that import a DTM pay it; a geographic project pays more, because every
 sample goes through `terrainInComputeCRS`.
 
-### 1.9 Facade Immissionsorte and their own facade — fixed, two follow-ups open
+### 1.9 Facade Immissionsorte and their own facade
 
 A receiver's facade link now reaches the compute (`geo.PointReceiver.OwnFacade`): RLS-19 leaves out
 the paths whose last reflection is on the own facade, Schall 03 every path touching it, and a
-Schall 03 point is not shielded by the facade it stands on (#151). A lone house reads free field,
-end to end (`TestFacadePilotAloneReadsFreeField`). Three constraints stay live:
+Schall 03 point is not shielded by the facade it stands on (#151). Both also leave out, at a linked
+receiver only, a path whose last reflection is on the inner side of any building's wall or whose
+last leg runs through the own building, and a Schall 03 panel through the point itself, the flank at
+a corner, shields nothing. A lone house and the middle of a closed row read free field, end to end
+(`TestFacadePilotAloneReadsFreeField`, `row_facade_test.go` in both modules). Four constraints stay
+live:
 
 - **A receiver without a link computes bit for bit as before**, its known errors included; the
-  unlinked pins in both `own_facade_reflection_test.go` hold that.
+  unlinked pins in both `own_facade_reflection_test.go` hold that. A link that names no building
+  of the scene computes as no link.
 - **The own facade is the linked edge and the same building's edges within
   `geo.FacadeCoplanarToleranceM` of its plane** — decided 2026-12-11; a neighbour across a party
   wall is not part of it. Walls are matched by building and geometry, never by the key's indices,
   which are canonical where the walls are not.
 - **The Schall 03 panels of the own facade stay in the obstacle** and only their crossings are
   ignored: without them the ring opens, and its ends become lateral diffraction edges.
+- **Only a mirrored path's last leg is checked for running through a building**; its earlier legs
+  are the per-facade exclusion Priority 8's correctness-debt item asks for. The shared chunk cache
+  key names no code, so a fix that moves levels for the same inputs bumps
+  `chunkCacheFormatVersion` (`engine-chunk-v5`).
 
-- [ ] **In a closed row the neighbours still reach the receiver through buildings.** +0.41 dB over
-      free field at mid-facade, +0.58 dB at the party wall (RLS-19; over-prediction), by the
-      per-reflector shielding exclusion of declared deviation Nr. 3.6. This is the pilot's case.
-      Dropping every path whose last leg crosses the own building would catch part of it; the rest
-      is the per-facade exclusion Priority 8's correctness-debt item asks for.
-- [ ] **A linked Schall 03 receiver exactly on a house corner is still shielded**, −4.5 dB alone and
-      about −19 dB beside a neighbour, because the flank touches the point. Unsafe direction. The
-      generator places no point there; a custom receiver can.
+Open:
+
+- [ ] **RLS-19: a linked receiver slightly behind its facade is shielded by it.** Facade mode places
+      a point on the facade to the nanometre, but a hand-placed or re-imported one can lie a
+      centimetre behind it, and the own facade then screens it: −18 dB at 0.01 m in front of a
+      street with a house across. Schall 03 ignores the own facade's crossings already
+      (`BarrierSegment.transparent`). **Accept:** the 0.01 m case added to
+      `TestLinkedFacade_RoundingKeepsTheReflectionAcross` reads within 0.01 dB of the point on the
+      facade, as it does in the Schall 03 twin; unlinked receivers stay bit for bit.
 
 ## Priority 2 — Make the CLI run the normative code
 

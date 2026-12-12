@@ -287,21 +287,24 @@ put both on one chain.
   one placed by `--receiver-mode facade`, or a custom receiver with `facade` —
   gets that exclusion. The facade is read as the linked footprint edge and every
   edge of the same building within 0.05 m of its plane; a neighbour's facade
-  across a party wall is not part of it. A path whose last reflection is on the
-  inner side of another wall of the same building is left out too: it has run
-  through the building. A lone building's street facade then reads free field.
-  What stays, all of it over-prediction:
+  across a party wall is not part of it. Two kinds of path have run through a
+  building to reach such a receiver, and are left out too: one whose last
+  reflection is on the inner side of a wall of any building, a neighbour's back
+  wall in a row say, and one whose last leg runs through the receiver's own
+  building, off a neighbour's party wall seen from the own side. A lone
+  building's street facade then reads free field, and so does the middle of a
+  closed row's facade (+0.41 dB before these two rules). What stays, all of it
+  over-prediction:
   - **A receiver without a link** — hand-placed, or imported from SoundPLAN —
     counts its own facade: +3.29 dB over free field, measured 0.05 m in front of
     a 10 m high building 20 m from the road.
-  - **In a closed row, the neighbours still reach the receiver through
-    buildings**, by the per-reflector exclusion above: +0.41 dB over free field
-    at mid-facade between two neighbours and +0.58 dB 0.1 m from the party wall,
-    of which the neighbour's coplanar facade is at most +0.26 dB.
-  - **Abutting parts of one building** leave +0.17 dB, by way of the wall
-    between them.
+  - **A mirrored path's earlier legs** still run through the building it bounced
+    off, by the per-reflector exclusion above; only the last leg is checked.
+    0.1 m from a party wall the neighbour adds +0.26 dB, which is what its
+    coplanar facade reflects, as it should.
 
-  `own_facade_reflection_test.go` and `own_facade_link_test.go` pin these.
+  `own_facade_reflection_test.go`, `own_facade_link_test.go` and
+  `row_facade_test.go` pin these.
 
 ### Not reachable from the CLI
 

@@ -105,6 +105,8 @@ An einem Punkt mit Fassadenverknüpfung lässt die Berechnung weg, was die Norm 
 
 - RLS-19: Wege, deren **letzte** Reflexion an der eigenen Fassade liegt.
 - Schall 03: **jeden** an ihr reflektierten Weg. Die Fassade schirmt den eigenen Punkt auch nicht ab.
+- Beide: Wege, die den Punkt durch ein Gebäude erreichen, von der Innenseite einer Wand oder durch
+  das eigene Haus.
 
 Eigene Fassade sind die verknüpfte Kante und die Kanten desselben Gebäudes in ihrer Ebene. Die
 Fassade eines Nachbarn reflektiert weiterhin. Ein Punkt ohne Verknüpfung, von Hand gesetzt oder aus

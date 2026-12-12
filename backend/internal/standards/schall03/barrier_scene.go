@@ -63,7 +63,16 @@ type BarrierSegment struct {
 	// obstacle, but a ray that crosses it is not obstructed. Set per receiver
 	// by NormativeScene.forReceiver.
 	transparent bool
+
+	// touchesReceiver marks a panel that passes through a linked receiver's
+	// point, as a flank does at a corner: a ray's touch at that point is no
+	// crossing. Set per receiver by NormativeScene.forReceiver.
+	touchesReceiver bool
 }
+
+// receiverTouchToleranceM is how close to a linked receiver a panel's touch
+// counts as at the receiver: a rounding error, not a position.
+const receiverTouchToleranceM = 1e-6
 
 // Validate checks the barrier segment for geometric and physical validity.
 func (b BarrierSegment) Validate() error {
@@ -131,7 +140,8 @@ const coincidentCrossingToleranceM = 1e-9
 //
 // A panel of the receiver's own facade is not crossed at all. It is left out
 // here, before the merge, so that at a corner it shares with the next wall the
-// crossing that is kept is the next wall's.
+// crossing that is kept is the next wall's. Nor is a panel that passes through
+// a linked receiver crossed where the ray ends on it.
 func FindBarrierCrossings(source, receiver geo.Point2D, barriers []BarrierSegment) []BarrierCrossing {
 	var crossings []BarrierCrossing
 
@@ -141,7 +151,7 @@ func FindBarrierCrossings(source, receiver geo.Point2D, barriers []BarrierSegmen
 		}
 
 		pt, _, ok := geo.SegmentIntersection(source, receiver, b.A, b.B)
-		if !ok {
+		if !ok || b.touchesReceiver && geo.Distance(pt, receiver) <= receiverTouchToleranceM {
 			continue
 		}
 
