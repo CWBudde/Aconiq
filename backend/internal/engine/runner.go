@@ -49,8 +49,9 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // entry went cold. v5 is the other kind: the key names no code, so a fix that
 // moves levels for the same inputs - the paths a facade receiver no longer
 // hears through buildings (PLAN.md §1.9) - must bump it, or a run is served
-// the old levels.
-const chunkCacheFormatVersion = "engine-chunk-v5"
+// the old levels. v6 is the same kind: RLS-19 shields a mirrored path along
+// its legs.
+const chunkCacheFormatVersion = "engine-chunk-v6"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}
