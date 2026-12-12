@@ -660,10 +660,11 @@ stay live:
 - **The Schall 03 panels of the own facade stay in the obstacle** and only their crossings are
   ignored: without them the ring opens, and its ends become lateral diffraction edges. RLS-19 has
   one barrier per ring, and crosses the own ring anew without them (`openOwnFacade`).
-- **In Schall 03, only a mirrored path's last leg is checked for running through a building**;
-  its earlier legs are Priority 2's unmirrored-obstacles item. RLS-19 shields every leg (#154).
+- **Only a mirrored path's last leg may not run through the own building**; an earlier one may, and
+  is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
+  #154, Schall 03 since `engine-chunk-v8`).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v7`).
+  `chunkCacheFormatVersion` (`engine-chunk-v8`).
 
 ## Priority 2 — Make the CLI run the normative code
 
@@ -776,16 +777,6 @@ byte at both refusal sites. Four things it leaves live:
       true. Constraint on that work: `ComputeYardPointSourceImmission` still evaluates Gl. 15's
       flat-ground `h_m`, because no caller can hand it a DTM — whatever makes it reachable has to
       thread one in, the way `NormativeScene.Terrain` does for the Strecken chain.
-- [ ] **Obstacles are not mirrored into a reflection's unfolded frame.** Found while fixing the
-      order-≥2 origin, which is closed: `ReflectionPath.EffectiveSource` is now the last bounce's
-      image source, so the diffraction check and `TotalDist` describe one ray, and a barrier across
-      an order-2 path moved a measured 0.5549 dB where it had been worth **exactly 0.0000 dB**.
-      What is still approximate is the other half. `ComputePathBarrierAttenuation` receives the
-      unfolded source but the panels at their **real** coordinates, so only the final leg — last
-      reflection point to receiver — is exact; every earlier leg is tested against unmirrored
-      obstacles, at every order including the first. Declared as deviation 3 in the conformance
-      declaration. Closing it means mirroring the obstacle set per leg, which is a larger change
-      than the origin fix was, and the sign of the error has not been established.
 - [ ] **The SoundPLAN import produces no DTM, so the Schall 03 ground-datum fix does not reach it.**
       `import_soundplan.go` records only the _name_ of the file the elevation data came from
       (`GeoTmp.geo`, `Höhen.txt`, `.dgm`) in its import report, and registers no `artifact-terrain` —
