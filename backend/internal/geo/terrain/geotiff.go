@@ -797,6 +797,10 @@ func readRasterType(tags map[uint16]ifdEntry, order binary.ByteOrder) (uint16, e
 		return 0, fmt.Errorf("GeoKeyDirectory declares %d keys but holds %d", numKeys, entries-1)
 	}
 
+	if len(entry.data)%entrySize != 0 {
+		return 0, fmt.Errorf("GeoKeyDirectory is %d bytes, not whole keys of %d", len(entry.data), entrySize)
+	}
+
 	for i := range numKeys {
 		key := entry.data[(i+1)*entrySize : (i+2)*entrySize]
 		if order.Uint16(key[0:2]) != geoKeyGTRasterType {
@@ -808,6 +812,11 @@ func readRasterType(tags map[uint16]ifdEntry, order binary.ByteOrder) (uint16, e
 		location := order.Uint16(key[2:4])
 		if location != 0 {
 			return 0, fmt.Errorf("GTRasterTypeGeoKey has its value in tag %d, want it in the GeoKeyDirectory", location)
+		}
+
+		count := order.Uint16(key[4:6])
+		if count != 1 {
+			return 0, fmt.Errorf("GTRasterTypeGeoKey has %d values, want 1", count)
 		}
 
 		return checkRasterType(order.Uint16(key[6:8]))
