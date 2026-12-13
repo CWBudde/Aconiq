@@ -508,8 +508,8 @@ func parseSchall03FzComposition(where string, object map[string]any) ([]schall03
 // interior vertex of a three-point barrier is a Seitenkante, and since
 // barrierDz is 10·lg(3 + …) any z > 0 however small caps the whole wall at
 // about 4.8 dB per band.  The ReflectingWall a reflective barrier emits carries
-// the same ObstacleID, so the panel does not diffract the reflection it just
-// produced.
+// the same ObstacleID: round the obstacle a path bounced off, only a free end in
+// front of the wall counts.
 func appendSchall03Barriers(scene *schall03NormativeScene, feature modelgeojson.Feature, featureIndex int) error {
 	if feature.HeightM == nil || *feature.HeightM <= 0 {
 		return validationErrorf("barrier feature %q requires height_m > 0", feature.ID)
@@ -596,10 +596,8 @@ func appendSchall03Barriers(scene *schall03NormativeScene, feature modelgeojson.
 // footprint's outermost silhouette vertex, never the end of a single wall
 // panel, which would run straight through the building.  Courtyards are part of
 // that obstacle, their panels numbered by BarrierSegment.Yard.  The footprint's
-// ReflectingWalls carry that same ObstacleID, because a facade is obstacle and
-// reflector at once and a mirrored ray crosses its own reflector by
-// construction — without the shared identity, opting a building into reflection
-// would make its own footprint shield the reflection off it.  Reflective is
+// ReflectingWalls carry that same ObstacleID: round the building a path bounced
+// off, only a corner in front of the wall counts, a wing's say.  Reflective is
 // left false — Gl. 20's D_refl is scoped to reflektierende Schallschutzwände
 // mit absorbierendem Sockel, and a house is not a Schallschutzwand.
 func appendSchall03Building(scene *schall03NormativeScene, feature modelgeojson.Feature, featureIndex int) error {

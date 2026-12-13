@@ -156,13 +156,11 @@ func TestYard_NoBounceOffAnInnerSide(t *testing.T) {
 
 	// Wall 2 is the outer back wall, wall 6 the yard's far wall.
 	for wall, want := range map[int]bool{2: false, 6: true} {
-		geometry, ok := ComputeReflectionGeometry(source, receiver, walls[wall])
-		if !ok {
+		if _, ok := ComputeReflectionGeometry(source, receiver, walls[wall]); !ok {
 			t.Fatalf("wall %d mirrors nothing", wall)
 		}
 
-		path := ReflectionPath{Order: 1, Walls: []int{wall}, Geometries: []ReflectionGeometry{geometry}}
-		if _, got := yardPathRoute(path, walls, source, receiver); got != want {
+		if got := hasPath(EnumerateReflectionPaths(source, receiver, walls, 1), wall); got != want {
 			t.Errorf("a bounce off wall %d counts: %v, want %v", wall, got, want)
 		}
 	}

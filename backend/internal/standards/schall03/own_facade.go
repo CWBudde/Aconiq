@@ -9,7 +9,7 @@ import (
 // forReceiver is the scene as one receiver hears it: the caller's scene for a
 // receiver that stands at no facade, and otherwise a scene in which the
 // receiver's own facade neither reflects to it nor shields it, and no path
-// reaches it through a building.
+// reaches it through its own house.
 //
 // 16. BImSchV Anlage 2 Nr. 2.2.10 puts the Immissionsort "auf der Fassade" and
 // leaves out reflections "an der zugehörigen Fassade". The own facade is every
@@ -18,12 +18,10 @@ import (
 //
 //   - Reflection: the own facade's walls are taken out before any path is
 //     enumerated, so no path of any order touches one.
-//   - Inner faces: a path that ends on the inner side of a building's wall, the
-//     own building's or a neighbour's back wall in a row, has run through that
-//     building to get there. Such a wall ends no path (ReflectingWall.endsNoPath).
 //   - Through the own house: a path whose last leg runs through the own
-//     building, off a neighbour's party wall seen from the own side say, ends
-//     nowhere either (ownHouse).
+//     building, off a neighbour's party wall seen from the own side say, is
+//     none (ownHouse). That no path bounces off the inner side of a building's
+//     wall holds at every receiver; see reflection_search.go.
 //   - Shielding: the own facade's panels stay in the scene, because the lateral
 //     paths round the whole obstacle, and a ring with a gap would offer them
 //     its ends. Only their crossings are ignored (BarrierSegment.transparent).
@@ -71,8 +69,6 @@ func (s NormativeScene) forReceiver(receiver ReceiverInput) NormativeScene {
 			continue
 		}
 
-		w.endsNoPath = w.InteriorSide != geo.LineSideNone &&
-			geo.SideOfLine(w.A, w.B, receiver.Point) == w.InteriorSide
 		w.ownHouse = own
 
 		walls = append(walls, w)

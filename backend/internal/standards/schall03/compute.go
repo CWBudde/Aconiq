@@ -91,21 +91,18 @@ func normativeSinDelta2(rvX, rvY, dp, tvX, tvY, tvLen float64) float64 {
 	return math.Max(0, 1-cosTheta*cosTheta)
 }
 
-// subsegmentContrib is the single normative propagation kernel behind all four
-// Schall 03 subsegment entry points.  It returns the total linear acoustic
+// subsegmentContrib is the single normative propagation kernel behind every
+// Schall 03 path, direct and reflected.  It returns the total linear acoustic
 // power contribution from one track subsegment step to a receiver, summed over
 // all height levels h and octave bands f (Gl. 6, 8-16).
 //
-// The four entry points differ in exactly two additive dB terms:
+// The paths differ in exactly two additive dB terms:
 //
 //   - dRho, the cumulative absorption loss of a reflected path — Gl. 28: the
 //     image source level includes D_ρ.  It is 0 for a direct path.
-//   - abarBands[f], the barrier attenuation along the ray, computed only when
-//     barriers is non-empty.  With no barriers it contributes nothing.
-//
-// rayOrigin is where the diffraction ray starts: the real subsegment source
-// point for a direct path, the fully unfolded image source for a reflected one.
-// It is read only when barriers is non-empty.
+//   - abarBands[f], the barrier attenuation along the path (Nr. 6.5), read from
+//     shielding.  A nil shielding is a scene without barriers: it contributes
+//     nothing and costs no diffraction check.
 //
 // waterFractionW is the fraction [0, 1] of the horizontal source–receiver path
 // that crosses water bodies (Wasserflächen). It splits dp into a land portion
@@ -125,28 +122,8 @@ func subsegmentContrib(
 	emission *StreckeEmissionResult,
 	elevationM float64,
 	receiver ReceiverInput,
-	rayOrigin geo.Point2D,
 	dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM float64,
-	barriers []BarrierSegment,
-) float64 {
-	return subsegmentContribAlong(
-		emission, elevationM, receiver, rayOrigin, nil,
-		dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM,
-		barriers,
-	)
-}
-
-// subsegmentContribAlong is subsegmentContrib with a choice of diffraction
-// check: along the straight ray, or, where route is not nil, along the legs of
-// a yard path (yard.go).
-func subsegmentContribAlong(
-	emission *StreckeEmissionResult,
-	elevationM float64,
-	receiver ReceiverInput,
-	rayOrigin geo.Point2D,
-	route []geo.Point2D,
-	dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM float64,
-	barriers []BarrierSegment,
+	shielding *pathShielding,
 ) float64 {
 	dI := directivityDI(sinDelta2)
 	log10Step := math.Log10(stepLen)
@@ -176,12 +153,10 @@ func subsegmentContribAlong(
 			agrVal += agrB(path.MeanHeightM, path.SlantDistanceM)
 		}
 
-		// Barrier attenuation for this height level, along rayOrigin → receiver.
-		// Stays zero — and costs no diffraction check — when the scene carries
-		// no barriers.
+		// Barrier attenuation for this height level.
 		var abarBands BeiblattSpectrum
 
-		if len(barriers) > 0 {
+		if shielding != nil {
 			var agrBands BeiblattSpectrum
 
 			for f := range NumBeiblattOctaveBands {
@@ -190,13 +165,7 @@ func subsegmentContribAlong(
 
 			// BarrierSegment.TopHeightM is a height above ground, so the path
 			// ends go over in that same datum.
-			if route != nil {
-				abarBands = routeBarrierAttenuation(route, path.SourceHeightM, path.ReceiverHeightM, barriers, agrBands)
-			} else {
-				abarBands = ComputePathBarrierAttenuation(
-					rayOrigin, receiver.Point, path.SourceHeightM, path.ReceiverHeightM, barriers, agrBands,
-				)
-			}
+			abarBands = shielding.attenuation(path.SourceHeightM, path.ReceiverHeightM, agrBands)
 		}
 
 		for f := range NumBeiblattOctaveBands {
@@ -224,11 +193,7 @@ func normativeSubsegmentContrib(
 	receiver ReceiverInput,
 	dp, stepLen, sinDelta2, waterFractionW, groundOffsetM float64,
 ) float64 {
-	return subsegmentContrib(
-		emission, elevationM, receiver, geo.Point2D{},
-		dp, stepLen, sinDelta2, waterFractionW, 0, groundOffsetM,
-		nil,
-	)
+	return subsegmentContrib(emission, elevationM, receiver, dp, stepLen, sinDelta2, waterFractionW, 0, groundOffsetM, nil)
 }
 
 // eachSubsegment splits every leg of a track centerline into integration steps
@@ -344,28 +309,6 @@ func ComputeNormativeReceiverLevels(
 	return ComputeNormativeReceiverLevelsForScene(receiver, NormativeScene{Segments: segments})
 }
 
-// normativeSubsegmentContribWithBarriers is like normativeSubsegmentContrib but
-// includes barrier attenuation.  The barriers slice and subsegment source point
-// are needed to compute the path-specific barrier geometry.
-func normativeSubsegmentContribWithBarriers(
-	emission *StreckeEmissionResult,
-	elevationM float64,
-	receiver ReceiverInput,
-	sourcePoint geo.Point2D,
-	dp, stepLen, sinDelta2, waterFractionW, groundOffsetM float64,
-	barriers []BarrierSegment,
-) float64 {
-	if len(barriers) == 0 {
-		return normativeSubsegmentContrib(emission, elevationM, receiver, dp, stepLen, sinDelta2, waterFractionW, groundOffsetM)
-	}
-
-	return subsegmentContrib(
-		emission, elevationM, receiver, sourcePoint,
-		dp, stepLen, sinDelta2, waterFractionW, 0, groundOffsetM,
-		barriers,
-	)
-}
-
 // normativeLineSourceLpAeqWithBarriers integrates emission along a track
 // centerline with barrier attenuation on each subsegment's direct path.
 func normativeLineSourceLpAeqWithBarriers(
@@ -382,13 +325,17 @@ func normativeLineSourceLpAeqWithBarriers(
 		return normativeLineSourceLpAeq(emission, centerline, elevationM, receiver, waterFractionW, dtm, done)
 	}
 
+	shielding := newPathShielding(barriers)
+
 	var total numeric.CompensatedSum
 
 	eachSubsegment(done, centerline, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
 		dp, sd2 := directRayTerms(receiver, pt, tvX, tvY, tvLen)
 		groundOffsetM := resolvePathGroundOffset(dtm, pt, receiver)
-		total.Add(normativeSubsegmentContribWithBarriers(
-			emission, elevationM, receiver, pt, dp, stepLen, sd2, waterFractionW, groundOffsetM, barriers,
+
+		shielding.direct(pt, receiver.Point)
+		total.Add(subsegmentContrib(
+			emission, elevationM, receiver, dp, stepLen, sd2, waterFractionW, 0, groundOffsetM, shielding,
 		))
 	})
 

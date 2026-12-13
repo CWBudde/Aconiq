@@ -1,6 +1,7 @@
 package schall03_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -287,33 +288,29 @@ func TestNormativeReceiverBehindBuildingFootprint(t *testing.T) {
 	}
 }
 
-// A barrier on a SECOND-order reflected path shields it.
+// A barrier on a SECOND-order reflected path shields it where the sound meets
+// it, and one that only the unfolded ray meets does not.
 //
 // The reflected level is computed through ComputeReflectedLineSourceLpAeqWithBarriers
 // directly rather than through ComputeNormativeReceiverLevelsWithScene, so the
-// direct contribution — which dominates the total and which the barrier here
-// does not touch — cannot dilute the assertion.
+// direct contribution — which dominates the total and which the barriers here
+// do not touch — cannot dilute the assertion.
 //
-// Geometry.  A canyon of two parallel reflectors at y = +40 and y = −20 around a
-// track on y = 0, with the receiver at y = 30.  The paths the enumerator finds
-// unfold to these origins (see TestReflectionPathEffectiveSourceIsTheUnfoldedOrigin
-// for why the unfolded origin is the last bounce's image):
+// Geometry.  A short track at (−200, 0) and a receiver at (200, 30), between a
+// reflector on y = +80 from x = −165 to −75 and one on y = −80.  The north wall
+// is too far from the middle to reflect to the receiver by itself, so the paths
+// are the one over the south wall, and the one over the north and then the
+// south wall, which unfolds to the image (−200, −320).
 //
-//	order 1 via y=+40 → image at y =  80, ray reaches y ≤  80
-//	order 1 via y=−20 → image at y = −40, ray reaches y ≤  30
-//	order 2 via y=−20 then y=+40 → image at y = 120, ray reaches y ≤ 120
-//
-// The barrier stands at y = 100, in the strip that only the order-2 unfolded ray
-// crosses.  It is therefore invisible to every first-order path and visible to
-// the second-order one, which is exactly the distinction the effective-source
-// choice makes.  Handing the barrier check the FIRST bounce's image instead
-// leaves this barrier unseen and the level unchanged; that regression is what
-// this test catches.
+//   - The screen at y = 40 stands on the first leg to the north wall and the
+//     second, on the way back down: only the second-order path meets it.
+//   - The screen at y = −200 stands beyond the south wall, where the image is
+//     and no sound ever runs.
 func TestSecondOrderReflectedPathObstructedByBarrier(t *testing.T) {
 	t.Parallel()
 
 	// A flat spectrum on all three Teilquelle heights: the assertion is about
-	// which ray the diffraction check follows, not about emission tables.
+	// which way the diffraction check follows, not about emission tables.
 	emission := &schall03.StreckeEmissionResult{
 		PerHeight: map[int]schall03.BeiblattSpectrum{
 			1: {90, 90, 90, 90, 90, 90, 90, 90},
@@ -322,96 +319,51 @@ func TestSecondOrderReflectedPathObstructedByBarrier(t *testing.T) {
 		},
 	}
 
-	centerline := []geo.Point2D{{X: -100, Y: 0}, {X: 100, Y: 0}}
+	source := geo.Point2D{X: -200, Y: 0}
+	centerline := []geo.Point2D{{X: -202, Y: 0}, {X: -198, Y: 0}}
 
 	receiver := schall03.ReceiverInput{
-		ID: "r1", Point: geo.Point2D{X: 0, Y: 30}, HeightM: 3.5,
+		ID: "r1", Point: geo.Point2D{X: 200, Y: 30}, HeightM: 3.5,
 	}
 
 	walls := []schall03.ReflectingWall{
-		{A: geo.Point2D{X: -150, Y: 40}, B: geo.Point2D{X: 150, Y: 40}, HeightM: 15, Surface: schall03.WallSurfaceHard},
-		{A: geo.Point2D{X: -150, Y: -20}, B: geo.Point2D{X: 150, Y: -20}, HeightM: 15, Surface: schall03.WallSurfaceHard},
+		{A: geo.Point2D{X: -165, Y: 80}, B: geo.Point2D{X: -75, Y: 80}, HeightM: 90, Surface: schall03.WallSurfaceHard},
+		{A: geo.Point2D{X: -400, Y: -80}, B: geo.Point2D{X: 400, Y: -80}, HeightM: 90, Surface: schall03.WallSurfaceHard},
 	}
 
-	// Guard the premise: the scene must actually produce a second-order path,
-	// and no first-order unfolded ray may reach the barrier line.
-	assertSecondOrderReachesBarrierLine(t, centerline, receiver, walls, 100)
-
-	barriers := []schall03.BarrierSegment{
-		{
-			A: geo.Point2D{X: -250, Y: 100}, B: geo.Point2D{X: 250, Y: 100},
-			TopHeightM: 8, BaseHeightM: 0,
-		},
+	// Guard the premise.
+	paths := schall03.EnumerateReflectionPaths(source, receiver.Point, walls, schall03.MaxReflectionOrder)
+	if got := fmt.Sprint(pathWalls(paths)); got != "[[1] [0 1]]" {
+		t.Fatalf("paths %v, want the south wall's and the one over both walls", got)
 	}
 
-	free := schall03.ComputeReflectedLineSourceLpAeqWithBarriers(
-		emission, centerline, 0, receiver, 0, walls, nil,
-	)
+	level := func(barriers ...schall03.BarrierSegment) float64 {
+		return schall03.ComputeReflectedLineSourceLpAeqWithBarriers(
+			emission, centerline, 0, receiver, 0, walls, barriers,
+		)
+	}
 
-	shielded := schall03.ComputeReflectedLineSourceLpAeqWithBarriers(
-		emission, centerline, 0, receiver, 0, walls, barriers,
-	)
-
+	free := level()
 	if math.IsInf(free, -1) {
 		t.Fatal("expected a finite reflected level without barriers")
 	}
 
-	// A margin, not a bare ">": before this was fixed the barrier was invisible
-	// to every path and the two levels were bit-identical, so any movement at all
-	// would pass an inequality — including a movement that is only a rounding
-	// step.  0.2 dB is well inside the ~0.55 dB this scene actually produces.
+	// A margin, not a bare ">": a movement that is only a rounding step must
+	// not pass.
 	const wantInsertionLossDB = 0.2
 
-	got := free - shielded
-	if got < wantInsertionLossDB {
-		t.Errorf("a barrier across the order-2 unfolded ray must reduce the reflected level by at least "+
+	shielded := level(schall03.BarrierSegment{
+		A: geo.Point2D{X: -250, Y: 40}, B: geo.Point2D{X: 100, Y: 40}, TopHeightM: 20,
+	})
+	if got := free - shielded; got < wantInsertionLossDB {
+		t.Errorf("a barrier across the order-2 path must reduce the reflected level by at least "+
 			"%.2f dB: got %.4f dB (free=%.4f, shielded=%.4f)", wantInsertionLossDB, got, free, shielded)
 	}
-}
 
-// assertSecondOrderReachesBarrierLine checks the premise of the test above: over
-// the whole centerline at least one order-2 path exists whose unfolded ray
-// crosses y = barrierY, and no order-1 unfolded ray gets that far.  Without this
-// the test could pass for the wrong reason if the geometry ever drifted.
-func assertSecondOrderReachesBarrierLine(
-	t *testing.T,
-	centerline []geo.Point2D,
-	receiver schall03.ReceiverInput,
-	walls []schall03.ReflectingWall,
-	barrierY float64,
-) {
-	t.Helper()
-
-	secondOrderCrossings := 0
-
-	// Sample along the centerline the way the integrator does, rather than only
-	// at its vertices: the enumerator's answer depends on where on the track the
-	// source sits.
-	const samples = 41
-
-	a := centerline[0]
-	b := centerline[len(centerline)-1]
-
-	for i := range samples {
-		frac := float64(i) / float64(samples-1)
-		pt := geo.Point2D{X: a.X + (b.X-a.X)*frac, Y: a.Y + (b.Y-a.Y)*frac}
-
-		for _, rp := range schall03.EnumerateReflectionPaths(pt, receiver.Point, walls, schall03.MaxReflectionOrder) {
-			reach := math.Max(rp.EffectiveSource().Y, receiver.Point.Y)
-			if reach < barrierY {
-				continue
-			}
-
-			if rp.Order == 1 {
-				t.Fatalf("an order-1 path already reaches y=%g (image %v) — the barrier no longer isolates order ≥ 2",
-					barrierY, rp.EffectiveSource())
-			}
-
-			secondOrderCrossings++
-		}
-	}
-
-	if secondOrderCrossings == 0 {
-		t.Fatalf("no reflected path of order ≥ 2 reaches y=%g — the barrier would shield nothing", barrierY)
+	beyond := level(schall03.BarrierSegment{
+		A: geo.Point2D{X: -500, Y: -200}, B: geo.Point2D{X: 500, Y: -200}, TopHeightM: 20,
+	})
+	if beyond != free {
+		t.Errorf("a barrier beyond the reflecting wall changed the reflected level: %.6f dB, %.6f dB without it", beyond, free)
 	}
 }
