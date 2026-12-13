@@ -74,6 +74,77 @@ func ExportGeoTIFF(basePath string, raster *results.Raster, gt GeoTransform, crs
 	return exportRasterBands(basePath, raster, gt, crs, ".tif", writeGeoTIFFFile)
 }
 
+// maxGeoTIFFCells is the most float64 cells one strip can hold: classic TIFF
+// counts a strip's bytes in 32 bits.
+const maxGeoTIFFCells = math.MaxUint32 / 8
+
+// EncodeGeoTIFF returns the bytes of a single-band float64 PixelIsArea GeoTIFF,
+// the file ExportGeoTIFF writes for the same raster.
+//
+// data is row-major with the southernmost row first, as a results.Raster counts
+// its rows; the file holds them north to south. gt places the north-west corner
+// of the grid, so its PixelSizeY is negative. An empty crs means that the file
+// declares none.
+func EncodeGeoTIFF(data []float64, width, height int, nodata float64, gt GeoTransform, crs string) ([]byte, error) {
+	err := validateGeoTIFFGrid(len(data), width, height, gt)
+	if err != nil {
+		return nil, err
+	}
+
+	epsgCode, err := geoKeyEPSGCode(crs)
+	if err != nil {
+		return nil, err
+	}
+
+	return buildGeoTIFF(data, width, height, nodata, gt, epsgCode), nil
+}
+
+// validateGeoTIFFGrid refuses a grid that buildGeoTIFF cannot encode or that no
+// reader could place.
+func validateGeoTIFFGrid(cells, width, height int, gt GeoTransform) error {
+	if width <= 0 || height <= 0 {
+		return fmt.Errorf("a GeoTIFF of %dx%d cells has no area", width, height)
+	}
+
+	// Divided, because the product of the two can wrap.
+	if width > maxGeoTIFFCells/height {
+		return fmt.Errorf("a raster of %dx%d cells is too large for a GeoTIFF (maximum %d cells)", width, height, maxGeoTIFFCells)
+	}
+
+	if cells != width*height {
+		return fmt.Errorf("a raster of %dx%d needs %d cells, got %d cells", width, height, width*height, cells)
+	}
+
+	if !isPositiveFinite(gt.PixelSizeX) || !isPositiveFinite(-gt.PixelSizeY) {
+		return fmt.Errorf("invalid GeoTIFF cell size %g x %g: want a positive width and a negative height", gt.PixelSizeX, gt.PixelSizeY)
+	}
+
+	if !isFinite(gt.OriginX) || !isFinite(gt.OriginY) {
+		return fmt.Errorf("invalid GeoTIFF origin (%g, %g)", gt.OriginX, gt.OriginY)
+	}
+
+	return nil
+}
+
+func isPositiveFinite(v float64) bool {
+	return v > 0 && isFinite(v)
+}
+
+// geoKeyEPSGCode resolves a CRS to the EPSG code the GeoKeys carry, 0 for none.
+func geoKeyEPSGCode(crs string) (int, error) {
+	epsgCode, err := parseEPSGCode(crs)
+	if err != nil {
+		return 0, err
+	}
+
+	err = validateGeoKeyEPSG(epsgCode)
+	if err != nil {
+		return 0, err
+	}
+
+	return epsgCode, nil
+}
+
 // exportRasterBands is a shared helper that iterates bands and writes each via the provided writer function.
 func exportRasterBands(
 	basePath string,
@@ -97,12 +168,7 @@ func exportRasterBands(
 		return nil, fmt.Errorf("create output directory: %w", err)
 	}
 
-	epsgCode, err := parseEPSGCode(crs)
-	if err != nil {
-		return nil, err
-	}
-
-	err = validateGeoKeyEPSG(epsgCode)
+	epsgCode, err := geoKeyEPSGCode(crs)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +208,11 @@ func exportRasterBands(
 
 // writeGeoTIFFFile writes a single-band float64 GeoTIFF.
 func writeGeoTIFFFile(path string, data []float64, width int, height int, nodata float64, gt GeoTransform, epsgCode int) error {
+	return writeTIFFBytes(path, buildGeoTIFF(data, width, height, nodata, gt, epsgCode))
+}
+
+// buildGeoTIFF assembles a single-band float64 GeoTIFF in memory.
+func buildGeoTIFF(data []float64, width int, height int, nodata float64, gt GeoTransform, epsgCode int) []byte {
 	// Image data: float64 little-endian, row-major, top-to-bottom.
 	// GeoTIFF convention: row 0 is the northernmost row.
 	// Our raster is stored Y=0 at the bottom (MinY), so we flip rows.
@@ -215,7 +286,7 @@ func writeGeoTIFFFile(path string, data []float64, width int, height int, nodata
 	// Image data.
 	copy(buf[imageDataOffset:], imageBytes)
 
-	return writeTIFFBytes(path, buf)
+	return buf
 }
 
 // writeTIFFBytes writes the assembled TIFF/COG bytes to disk, wrapping any error.

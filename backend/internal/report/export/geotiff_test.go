@@ -1,13 +1,17 @@
 package export
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/results"
 )
 
@@ -537,5 +541,310 @@ func TestExportGeoTIFFStillAcceptsAnAbsentCRS(t *testing.T) {
 
 	if len(paths) != 1 {
 		t.Fatalf("wrote %d files, want 1", len(paths))
+	}
+}
+
+// geoTIFFByteCases are rasters whose files differ in every part of the layout
+// that depends on the input: the GeoKeys (projected, geographic, none) and a
+// nodata value that fits into its tag entry or does not. The digests are those
+// of the files ExportGeoTIFF wrote before the encoding was split from the
+// writing. The bytes are integers and copied float64 bits, so they are the
+// same on every architecture.
+func geoTIFFByteCases() []geoTIFFByteCase {
+	return []geoTIFFByteCase{
+		{
+			name: "projected CRS", width: 4, height: 3, nodata: -9999, crs: "EPSG:25832",
+			gt:     GeoTransform{OriginX: 500000, OriginY: 5700030, PixelSizeX: 10, PixelSizeY: -10},
+			sha256: "32d67ac58801608df4ed5c69b060250b7f45c907dbaceb421dce46a7abed9410",
+		},
+		{
+			name: "geographic CRS", width: 3, height: 2, nodata: -9999, crs: "EPSG:4326",
+			gt:     GeoTransform{OriginX: 9.5, OriginY: 52.5, PixelSizeX: 0.25, PixelSizeY: -0.125},
+			sha256: "31f1a3e09d8d59599ae63ce8096583ea62c982b12cca0175bbc43ffd5f1f82c7",
+		},
+		{
+			name: "no CRS and a nodata value inside its tag", width: 2, height: 5, nodata: -1, crs: "",
+			gt:     GeoTransform{OriginX: -16, OriginY: 4, PixelSizeX: 1, PixelSizeY: -2},
+			sha256: "9cf1fa0efd35d9ed1f1983fd90d879fe768ac534cde3102f3584ffda3d058376",
+		},
+	}
+}
+
+type geoTIFFByteCase struct {
+	name          string
+	width, height int
+	nodata        float64
+	crs           string
+	gt            GeoTransform
+	sha256        string
+}
+
+// data is the case's raster, row-major from the south. Every cell differs, and
+// the cell after the first is nodata.
+func (c geoTIFFByteCase) data() []float64 {
+	data := make([]float64, c.width*c.height)
+	for i := range data {
+		data[i] = 45.5 + float64(i*i)
+	}
+
+	data[1] = c.nodata
+
+	return data
+}
+
+// exportBytes writes the case through ExportGeoTIFF and reads the file back.
+func (c geoTIFFByteCase) exportBytes(t *testing.T) []byte {
+	t.Helper()
+
+	bandNames := []string{"Lden"}
+
+	raster, err := results.NewRaster(results.RasterMetadata{
+		Width: c.width, Height: c.height, Bands: 1, NoData: c.nodata,
+		Units: results.UniformUnits(bandNames, results.UnitDecibel), BandNames: bandNames,
+	})
+	if err != nil {
+		t.Fatalf("create raster: %v", err)
+	}
+
+	for i, value := range c.data() {
+		err = raster.Set(i%c.width, i/c.width, 0, value)
+		if err != nil {
+			t.Fatalf("set raster: %v", err)
+		}
+	}
+
+	paths, err := ExportGeoTIFF(filepath.Join(t.TempDir(), "out"), raster, c.gt, c.crs)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	written, err := os.ReadFile(paths[0])
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+
+	return written
+}
+
+// TestExportGeoTIFFBytes pins the exported file to the byte.
+func TestExportGeoTIFFBytes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range geoTIFFByteCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := fmt.Sprintf("%x", sha256.Sum256(tc.exportBytes(t)))
+			if got != tc.sha256 {
+				t.Errorf("sha256 = %s, want %s", got, tc.sha256)
+			}
+		})
+	}
+}
+
+// TestEncodeGeoTIFFIsTheExportedFile pins that a caller who takes the bytes
+// gets the file ExportGeoTIFF writes for the same raster.
+func TestEncodeGeoTIFFIsTheExportedFile(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range geoTIFFByteCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			encoded, err := EncodeGeoTIFF(tc.data(), tc.width, tc.height, tc.nodata, tc.gt, tc.crs)
+			if err != nil {
+				t.Fatalf("EncodeGeoTIFF: %v", err)
+			}
+
+			if !bytes.Equal(encoded, tc.exportBytes(t)) {
+				t.Error("the encoded bytes are not those of the exported file")
+			}
+		})
+	}
+}
+
+// TestEncodeGeoTIFFRoundTrip pins that the terrain loader reads every encoded
+// cell back at its centre, for the shapes that could trip it as well: one cell,
+// one row, one column.
+func TestEncodeGeoTIFFRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	const nodata = -9999
+
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		cellX, cellY  float64
+		nodataCells   []int
+	}{
+		{name: "one cell", width: 1, height: 1, cellX: 2, cellY: 2},
+		{name: "one nodata cell", width: 1, height: 1, cellX: 2, cellY: 2, nodataCells: []int{0}},
+		{name: "one row", width: 5, height: 1, cellX: 2, cellY: 2, nodataCells: []int{2}},
+		{name: "one column", width: 1, height: 5, cellX: 2, cellY: 2, nodataCells: []int{2}},
+		{name: "a grid with gaps", width: 7, height: 6, cellX: 2, cellY: 2, nodataCells: []int{0, 17, 41}},
+		{name: "cells that are not square", width: 4, height: 3, cellX: 2.5, cellY: 0.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := make([]float64, tc.width*tc.height)
+			for i := range data {
+				// Not linear in the neighbours, and with a full mantissa, so
+				// that neither a blend of cells nor a rounded value passes.
+				data[i] = 60 + float64(i*i)/3
+			}
+
+			for _, i := range tc.nodataCells {
+				data[i] = nodata
+			}
+
+			gt := GeoTransform{OriginX: 500000, OriginY: 5800030, PixelSizeX: tc.cellX, PixelSizeY: -tc.cellY}
+
+			encoded, err := EncodeGeoTIFF(data, tc.width, tc.height, nodata, gt, "EPSG:25832")
+			if err != nil {
+				t.Fatalf("EncodeGeoTIFF: %v", err)
+			}
+
+			model, err := terrain.LoadFromBytes(encoded)
+			if err != nil {
+				t.Fatalf("LoadFromBytes: %v", err)
+			}
+
+			assertCellsReadBack(t, model, data, tc.width, nodata, gt)
+		})
+	}
+}
+
+// assertCellsReadBack checks the loaded model against data, row-major from the
+// south: the cells it enumerates, and the height it answers at their centres.
+func assertCellsReadBack(t *testing.T, model terrain.Model, data []float64, width int, nodata float64, gt GeoTransform) {
+	t.Helper()
+
+	height := len(data) / width
+
+	if got := model.Info().GridSize; got != [2]int{width, height} {
+		t.Fatalf("GridSize = %v, want %dx%d", got, width, height)
+	}
+
+	stored := make(map[[2]float64]float64, len(data))
+
+	err := terrain.EachCell(model, func(x, y, z float64) error {
+		stored[[2]float64{x, y}] = z
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("EachCell: %v", err)
+	}
+
+	holds := func(col, row int) bool {
+		return col >= width || row < 0 || data[row*width+col] != nodata
+	}
+
+	for i, want := range data {
+		col, row := i%width, i/width
+		x := gt.OriginX + (float64(col)+0.5)*gt.PixelSizeX
+		y := gt.OriginY + (float64(height-1-row)+0.5)*gt.PixelSizeY
+
+		z, isStored := stored[[2]float64{x, y}]
+		elevation, isAnswered := model.ElevationAt(x, y)
+
+		if want == nodata {
+			if isStored || isAnswered {
+				t.Errorf("nodata cell (%d, %d) reads %v (%v) and %v (%v)", col, row, z, isStored, elevation, isAnswered)
+			}
+
+			continue
+		}
+
+		if !isStored || z != want {
+			t.Errorf("cell (%d, %d) is stored as %v (%v), want %v", col, row, z, isStored, want)
+		}
+
+		// ElevationAt answers nothing as soon as one of the four cells it reads
+		// is nodata, and at a centre those are the cell and its neighbours to
+		// the east and south, though they weigh nothing there.
+		if !holds(col+1, row) || !holds(col, row-1) || !holds(col+1, row-1) {
+			continue
+		}
+
+		if !isAnswered || elevation != want {
+			t.Errorf("cell (%d, %d) reads %v (%v) at its centre, want %v", col, row, elevation, isAnswered, want)
+		}
+	}
+}
+
+// TestEncodeGeoTIFFRefusals pins the input checks. The bytes reach a caller
+// that stores them, so a raster that cannot be placed or does not fit the
+// format must fail here and not as a panic or an unreadable file.
+func TestEncodeGeoTIFFRefusals(t *testing.T) {
+	t.Parallel()
+
+	good := GeoTransform{OriginX: 500000, OriginY: 5800030, PixelSizeX: 2, PixelSizeY: -2}
+
+	with := func(change func(*GeoTransform)) GeoTransform {
+		gt := good
+		change(&gt)
+
+		return gt
+	}
+
+	for _, tc := range []struct {
+		name          string
+		cells         int
+		width, height int
+		gt            GeoTransform
+		crs           string
+		wantText      string
+	}{
+		{name: "no columns", width: 0, height: 2, gt: good, wantText: "0x2"},
+		{name: "negative rows", width: 2, height: -1, gt: good, wantText: "2x-1"},
+		{name: "fewer cells than declared", cells: 3, width: 2, height: 2, gt: good, wantText: "3 cells"},
+		{name: "more cells than declared", cells: 5, width: 2, height: 2, gt: good, wantText: "5 cells"},
+		{name: "a cell count that wraps to zero", width: 1 << 32, height: 1 << 32, gt: good, wantText: "too large"},
+		{name: "a strip past its 32-bit byte count", width: 1 << 29, height: 1, gt: good, wantText: "too large"},
+		{
+			name: "zero cell width", cells: 4, width: 2, height: 2, wantText: "cell size",
+			gt: with(func(gt *GeoTransform) { gt.PixelSizeX = 0 }),
+		},
+		{
+			name: "rows counted northwards", cells: 4, width: 2, height: 2, wantText: "cell size",
+			gt: with(func(gt *GeoTransform) { gt.PixelSizeY = 2 }),
+		},
+		{
+			name: "cell width not a number", cells: 4, width: 2, height: 2, wantText: "cell size",
+			gt: with(func(gt *GeoTransform) { gt.PixelSizeX = math.NaN() }),
+		},
+		{
+			name: "infinite cell height", cells: 4, width: 2, height: 2, wantText: "cell size",
+			gt: with(func(gt *GeoTransform) { gt.PixelSizeY = math.Inf(-1) }),
+		},
+		{
+			name: "origin not a number", cells: 4, width: 2, height: 2, wantText: "origin",
+			gt: with(func(gt *GeoTransform) { gt.OriginX = math.NaN() }),
+		},
+		{
+			name: "infinite origin", cells: 4, width: 2, height: 2, wantText: "origin",
+			gt: with(func(gt *GeoTransform) { gt.OriginY = math.Inf(1) }),
+		},
+		{name: "an EPSG code no GeoKey can hold", cells: 4, width: 2, height: 2, gt: good, crs: "EPSG:102100", wantText: "102100"},
+		{name: "a CRS that is none", cells: 4, width: 2, height: 2, gt: good, crs: "EPSG:two", wantText: "EPSG:two"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			encoded, err := EncodeGeoTIFF(make([]float64, tc.cells), tc.width, tc.height, -9999, tc.gt, tc.crs)
+			if err == nil {
+				t.Fatal("got nil error, want a refusal")
+			}
+
+			if encoded != nil {
+				t.Error("a refusal came with bytes")
+			}
+
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Errorf("error = %q, want it to mention %q", err, tc.wantText)
+			}
+		})
 	}
 }
