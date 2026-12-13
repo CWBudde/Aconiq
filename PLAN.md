@@ -676,6 +676,19 @@ stay live:
       itself; `buildCOGIFD` writes a pointer there. The raster then reads as garbage. The smallest
       overview of a larger raster is built the same way and has to be checked with it. **Accept:** a
       COG of one tile, and every overview of a larger one, reads back cell for cell.
+- [ ] **RLS-19 reads a missing ground height as 0.** A road run takes one ground height for all
+      receivers, at the centre of the receiver set, and `terrainElevationAt`
+      (`app/cli/run_modules_special.go`) answers 0 where the terrain has no height there.
+      `wasmkernel/terrain.go` copies that on purpose, so both targets have to change together. On a
+      site at 400 m the receivers then stand at sea level, and nothing says so. It takes receivers
+      beyond the terrain's edge, or a terrain with a gap. Schall 03 uses the mean of the receivers
+      that have a height, logs how many, and refuses a run where none has. **Accept:** the same for
+      RLS-19 on both targets, and a run whose centre has a height keeps its bits.
+- [ ] **A terrain loses its heights one cell early at some gaps.** `gridModel.ElevationAt`
+      interpolates between four cells and answers "no height" when any of them is nodata, also one
+      whose weight is zero. At the centre of a valid cell the eastern, southern and south-eastern
+      neighbours still count, so the last cells west and north of a gap are lost. **Accept:** a
+      neighbour of weight zero is not read, and terrains without gaps keep their bits.
 
 ## Priority 2 — Make the CLI run the normative code
 
@@ -788,19 +801,6 @@ byte at both refusal sites. Four things it leaves live:
       true. Constraint on that work: `ComputeYardPointSourceImmission` still evaluates Gl. 15's
       flat-ground `h_m`, because no caller can hand it a DTM — whatever makes it reachable has to
       thread one in, the way `NormativeScene.Terrain` does for the Strecken chain.
-- [ ] **The SoundPLAN import produces no DTM, so the Schall 03 ground-datum fix does not reach it.**
-      `import_soundplan.go` records only the _name_ of the file the elevation data came from
-      (`GeoTmp.geo`, `Höhen.txt`, `.dgm`) in its import report, and registers no `artifact-terrain` —
-      which is the only thing `run_pipeline.go` looks for. A SoundPLAN project therefore carries an
-      absolute `elevation_m` (the rail's `ZTrack`) against a ground plane at Z = 0: the datum mix,
-      unfixed, for exactly the projects that motivated fixing it. A normative run in that state now
-      warns in `run.log`, and the gap is declared in `CHANGELOG.md` and in entry 10 of the
-      Konformitätserklärung — **but the numbers are still wrong**. Two corrections now miss such a
-      project, not one: without a terrain artifact the propagation path also falls back to Gl. 15's
-      flat-ground `h_m`, worth 1.16 dB on a measured 3 m hollow. Closing it means converting
-      SoundPLAN contour lines, elevation points and `.dgm` files into a terrain artifact the run
-      pipeline can load. Found by a review bot, not by the tests, and the claim it falsified was this
-      project's own: the fix was announced as reaching "every SoundPLAN-imported project".
 - [ ] **Schall 03 lateral diffraction is single-edge in the ground plane.** Wall panels sharing an
       `ObstacleID` are one obstacle, and a lateral path may round only a free end of an open
       obstacle or the outermost silhouette vertex of a closed one. **An empty `ObstacleID` is its

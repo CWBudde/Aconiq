@@ -237,6 +237,7 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 | `geo/`                      | CRS model and transforms, geometry primitives, spatial index, receiver sets                                        |
 | `geo/modelgeojson/`         | GeoJSON model normalization and validation                                                                         |
 | `geo/terrain/`              | Terrain model interface plus GeoTIFF DTM loading and bilinear elevation queries                                    |
+| `geo/tin/`                  | Terrain surface from elevation points and lines: constrained Delaunay triangulation, sampled to a raster           |
 | `io/citygmlimport/`         | CityGML building import                                                                                            |
 | `io/csvimport/`             | CSV attribute/traffic tables merged into model features                                                            |
 | `io/fgbimport/`             | FlatGeobuf (`.fgb`) import                                                                                         |
@@ -330,7 +331,9 @@ A project is a folder with `.noise/` containing:
 - `.noise/runs/<run-id>/run.log` — run log
 - `.noise/runs/<run-id>/provenance.json` — standard ID, version, parameters, input hashes
 - `.noise/runs/<run-id>/results/` — receiver tables, rasters, run summary
-- `.noise/model/` — import debug exports (normalized GeoJSON, dump, validation report)
+- `.noise/model/` — import debug exports (normalized GeoJSON, dump, validation report), the DTM
+  `terrain.tif`, and after a SoundPLAN import `soundplan-import-report.json` and, if its
+  surface did not become the DTM, the unused `soundplan-terrain.tif`
 - `.noise/artifacts/`, `.noise/logs/` — generated artifacts and logs
 - `.noise/exports/` — export bundles
 - `.noise/cache/` — engine cache: per-run chunk caches, `shared-chunks/`, `bench/`

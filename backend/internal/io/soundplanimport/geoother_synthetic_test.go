@@ -265,6 +265,75 @@ func TestParseGeoTmpData_TruncatedPointIsDropped(t *testing.T) {
 	}
 }
 
+// TestParseGeoTmpFile_NonFiniteCoordinates pins that a coordinate that is not a
+// finite number makes the file unusable, and that one the file's terrain does
+// not use does not.
+func TestParseGeoTmpFile_NonFiniteCoordinates(t *testing.T) {
+	t.Parallel()
+
+	nan, inf := math.NaN(), math.Inf(1)
+
+	tests := []struct {
+		name     string
+		image    []byte
+		wantText string
+	}{
+		{
+			name: "an elevation point",
+			image: concat(
+				geoObjectRecord(wireTypeElevPoint, 0), geoPointRecord(1, 2, 3, 0),
+				geoObjectRecord(wireTypeElevPoint, 0), geoPointRecord(1, 2, nan, 0),
+			),
+			wantText: "elevation point 2 ",
+		},
+		{
+			name: "a contour line",
+			image: concat(
+				geoObjectRecord(wireTypeContour, 0), geoPointRecord(1, 2, 3, 0), geoPointRecord(inf, 2, 3, 0),
+			),
+			wantText: "point 2 of line 1 ",
+		},
+		{
+			name: "a break line",
+			image: concat(
+				geoObjectRecord(wireTypeContour, 0), geoPointRecord(1, 2, 3, 0),
+				geoObjectRecord(wireTypeTerrainBreak, 0), geoPointRecord(1, -inf, 3, 0),
+			),
+			wantText: "point 1 of line 2 ",
+		},
+		{
+			name: "an object that is no terrain, and a field that is not read",
+			image: concat(
+				geoObjectRecord(0x1234, 0), geoPointRecord(nan, nan, nan, 0),
+				geoObjectRecord(wireTypeElevPoint, 0), geoPointRecord(1, 2, 3, nan),
+			),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			terrain, err := ParseGeoTmpFile(writeFixture(t, t.TempDir(), "GeoTmp.geo", tc.image))
+			if tc.wantText == "" {
+				if err != nil || len(terrain.ElevationPoints) != 1 {
+					t.Fatalf("terrain = %+v, error = %v; want the one finite point", terrain, err)
+				}
+
+				return
+			}
+
+			if err == nil {
+				t.Fatal("got nil error, want a refusal")
+			}
+
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Errorf("error = %q, want it to mention %q", err, tc.wantText)
+			}
+		})
+	}
+}
+
 // TestParseCalcAreaData_Synthetic pins the calculation-area scan, which reads
 // :G records wherever they appear and does not group them by object.
 func TestParseCalcAreaData_Synthetic(t *testing.T) {
@@ -574,6 +643,27 @@ func TestParseDGMData_Refusals(t *testing.T) {
 			name:     "header declares the largest count a u32 can hold",
 			image:    dgmImage(nil, math.MaxUint32),
 			wantText: "vertex table truncated",
+		},
+		{
+			// 178956971 records are 2^32+8 bytes, which wraps to 8 in a 32-bit int.
+			name:     "header declares a table whose size wraps at 32 bits",
+			image:    dgmImage([]ElevationPoint{{X: 1, Y: 2, Z: 3}}, 178956971),
+			wantText: "vertex table truncated",
+		},
+		{
+			name:     "a vertex with an X that is not a number",
+			image:    dgmImage([]ElevationPoint{{X: 1, Y: 2, Z: 3}, {X: math.NaN(), Y: 2, Z: 3}}, -1),
+			wantText: "vertex 2 ",
+		},
+		{
+			name:     "a vertex with an infinite Y",
+			image:    dgmImage([]ElevationPoint{{X: 1, Y: math.Inf(1), Z: 3}}, -1),
+			wantText: "vertex 1 ",
+		},
+		{
+			name:     "a vertex with a Z that is not a number",
+			image:    dgmImage([]ElevationPoint{{X: 1, Y: 2, Z: math.NaN()}}, -1),
+			wantText: "vertex 1 ",
 		},
 	}
 

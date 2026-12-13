@@ -416,7 +416,7 @@ func computeRun(ctx context.Context, prepared preparedRun, state commandState, r
 // nothing in the results would say so. The kinds are those loadValidatedModel
 // gives the model in the same three cases.
 func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(string, ...any)) (terrain.Model, error) {
-	artifactPath := findArtifactPath(proj, project.ArtifactIDTerrain)
+	artifactPath := terrainArtifactPath(proj)
 	if artifactPath == "" {
 		return nil, nil //nolint:nilnil // no terrain is an answer, and every consumer of the model takes nil for it
 	}
@@ -495,10 +495,11 @@ func reportRunCompletion(cmd *cobra.Command, state commandState, prepared prepar
 	return nil
 }
 
-// findArtifactPath returns the path for the artifact with the given ID, or empty string if not found.
-func findArtifactPath(proj project.Project, id string) string {
+// terrainArtifactPath returns the path of the terrain the project lists, or "" if
+// it lists none.
+func terrainArtifactPath(proj project.Project) string {
 	for _, a := range proj.Artifacts {
-		if a.ID == id {
+		if a.ID == project.ArtifactIDTerrain {
 			return a.Path
 		}
 	}

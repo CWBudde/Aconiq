@@ -120,7 +120,10 @@ func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, t
 		cmd.SetOut(io.Discard)
 	}
 
-	var lglnSummary *lglnImportSummary
+	var (
+		lglnSummary      *lglnImportSummary
+		soundPlanTerrain *soundPlanTerrainOutcome
+	)
 
 	if sources.lglnBBox != "" {
 		var summary lglnImportSummary
@@ -128,9 +131,9 @@ func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, t
 		summary, err = runLGLNImport(cmd, state, store, &proj, sources.lglnBBox, normalizedPath)
 		lglnSummary = &summary
 	} else {
-		err = runPrimaryImport(
+		soundPlanTerrain, err = runPrimaryImport(
 			cmd, state, store, &proj,
-			inputPath, soundPlanPath, layerName, inputCRS, osmBBox, osmEndpoint,
+			inputPath, soundPlanPath, layerName, inputCRS, osmBBox, osmEndpoint, terrainPath,
 			normalizedPath, dumpPath, reportPath, soundPlanReportPath,
 		)
 	}
@@ -147,7 +150,7 @@ func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, t
 	if jsonMode && err == nil {
 		cmd.SetOut(origOut)
 
-		result := buildImportJSONResult(store.Root(), inputPath, soundPlanPath, osmBBox, trafficPath, terrainPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath)
+		result := buildImportJSONResult(store.Root(), inputPath, soundPlanPath, osmBBox, trafficPath, terrainPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath, soundPlanTerrain)
 		addLGLNResult(result, sources.lglnBBox, lglnSummary)
 		maps.Copy(result, windowResult)
 
@@ -186,38 +189,42 @@ func addLGLNResult(result map[string]any, bbox string, summary *lglnImportSummar
 
 // runPrimaryImport dispatches to the importer selected by the mutually exclusive
 // source flags. It returns nil when no primary source was requested, which happens
-// for --traffic/--terrain-only invocations.
+// for --traffic/--terrain-only invocations. The outcome is the terrain of a
+// SoundPLAN import, nil for every other source; terrainPath only tells that import
+// that another terrain follows.
 func runPrimaryImport(
 	cmd *cobra.Command,
 	state commandState,
 	store projectfs.Store,
 	proj *project.Project,
-	inputPath, soundPlanPath, layerName, inputCRS, osmBBox, osmEndpoint string,
+	inputPath, soundPlanPath, layerName, inputCRS, osmBBox, osmEndpoint, terrainPath string,
 	normalizedPath, dumpPath, reportPath, soundPlanReportPath string,
-) error {
+) (*soundPlanTerrainOutcome, error) {
 	switch {
 	case osmBBox != "":
-		return runOSMImport(cmd, state, store, proj, osmBBox, osmEndpoint, normalizedPath, dumpPath, reportPath)
+		return nil, runOSMImport(cmd, state, store, proj, osmBBox, osmEndpoint, normalizedPath, dumpPath, reportPath)
 	case soundPlanPath != "":
 		if layerName != "" {
-			return domainerrors.New(domainerrors.KindUserInput, "cli.import", "--layer is not supported with --from-soundplan", nil)
+			return nil, domainerrors.New(domainerrors.KindUserInput, "cli.import", "--layer is not supported with --from-soundplan", nil)
 		}
 
 		if inputCRS != "" {
-			return domainerrors.New(domainerrors.KindUserInput, "cli.import", "--input-crs is not supported with --from-soundplan", nil)
+			return nil, domainerrors.New(domainerrors.KindUserInput, "cli.import", "--input-crs is not supported with --from-soundplan", nil)
 		}
 
-		return runSoundPlanImport(cmd, state, store, proj, soundPlanPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath)
+		outcome, err := runSoundPlanImport(cmd, state, store, proj, soundPlanPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath, terrainPath)
+
+		return &outcome, err
 	case inputPath != "":
-		return runGeometryImport(cmd, state, store, proj, inputPath, layerName, inputCRS, normalizedPath, dumpPath, reportPath)
+		return nil, runGeometryImport(cmd, state, store, proj, inputPath, layerName, inputCRS, normalizedPath, dumpPath, reportPath)
 	default:
-		return nil
+		return nil, nil //nolint:nilnil // no primary source is a valid command, and it has no terrain to speak of
 	}
 }
 
 // buildImportJSONResult constructs the JSON payload for `aconiq --json import`.
 // It reads back artifact files already written to disk to populate counts.
-func buildImportJSONResult(root, inputPath, soundPlanPath, osmBBox, trafficPath, terrainPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath string) map[string]any {
+func buildImportJSONResult(root, inputPath, soundPlanPath, osmBBox, trafficPath, terrainPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath string, soundPlanTerrain *soundPlanTerrainOutcome) map[string]any {
 	result := map[string]any{"command": "import"}
 
 	if inputPath != "" {
@@ -227,6 +234,7 @@ func buildImportJSONResult(root, inputPath, soundPlanPath, osmBBox, trafficPath,
 	if soundPlanPath != "" {
 		result["soundplan_source"] = relativePath(root, resolvePath(root, soundPlanPath))
 		result["soundplan_report_path"] = relativePath(root, soundPlanReportPath)
+		result["soundplan_terrain"] = soundPlanTerrain
 	}
 
 	if osmBBox != "" {

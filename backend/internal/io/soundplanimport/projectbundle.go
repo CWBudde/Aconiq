@@ -19,6 +19,7 @@ type ProjectBundle struct {
 	GeoObjects      *GeoObjects
 	Barriers        []NoiseBarrier
 	Terrain         *TerrainData
+	TerrainError    error // why Terrain is nil, a *NoTerrainError; also in Warnings
 	CalcArea        *CalcArea
 	TrainTypes      []TrainType
 	Warnings        []string
@@ -154,6 +155,7 @@ func (bundle *ProjectBundle) loadTerrain(projectDir string) {
 		bundle.Terrain = terrain
 		bundle.Warnings = append(bundle.Warnings, terrain.Warnings...)
 	} else {
+		bundle.TerrainError = terrainErr
 		bundle.Warnings = append(bundle.Warnings, terrainErr.Error())
 	}
 }

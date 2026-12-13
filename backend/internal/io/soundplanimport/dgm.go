@@ -44,24 +44,35 @@ func parseDGMData(sourceFile string, data []byte) (*DGMData, error) {
 		dgm.HeaderValues[i] = readU32(data, i*4)
 	}
 
-	vertexCount := int(dgm.HeaderValues[dgmVertexCountIndex])
-	if vertexCount <= 0 {
+	declaredCount := dgm.HeaderValues[dgmVertexCountIndex]
+	if declaredCount == 0 {
 		return nil, errors.New("soundplan: dgm: missing vertex count in header")
 	}
 
-	vertexBlockEnd := dgmVertexBlockOffset + vertexCount*dgmVertexRecordSize
-	if vertexBlockEnd > len(data) {
+	// In uint64, because the count is whatever the file says: an int is 32 bits
+	// wide on some targets, and there the size of the table could wrap to one
+	// that fits.
+	vertexBlockEnd := dgmVertexBlockOffset + uint64(declaredCount)*dgmVertexRecordSize
+	if vertexBlockEnd > uint64(len(data)) {
 		return nil, fmt.Errorf("soundplan: dgm: vertex table truncated: need %d bytes, got %d", vertexBlockEnd, len(data))
 	}
+
+	vertexCount := int(declaredCount)
 
 	dgm.Points = make([]ElevationPoint, 0, vertexCount)
 	for i := range vertexCount {
 		off := dgmVertexBlockOffset + i*dgmVertexRecordSize
-		dgm.Points = append(dgm.Points, ElevationPoint{
+
+		point := ElevationPoint{
 			X: readF64(data, off),
 			Y: readF64(data, off+8),
 			Z: float64(readF32(data, off+16)),
-		})
+		}
+		if !isFinitePoint(point.X, point.Y, point.Z) {
+			return nil, fmt.Errorf("soundplan: dgm: vertex %d has a coordinate that is not finite", i+1)
+		}
+
+		dgm.Points = append(dgm.Points, point)
 	}
 
 	return dgm, nil

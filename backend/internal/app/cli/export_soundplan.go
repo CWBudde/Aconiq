@@ -51,7 +51,7 @@ func newModelExportInputs(storeRoot string, proj project.Project, run project.Ru
 		inputs.modelCRS = targetCRS
 	}
 
-	if terrainPath := findArtifactPath(proj, project.ArtifactIDTerrain); terrainPath != "" {
+	if terrainPath := terrainArtifactPath(proj); terrainPath != "" {
 		inputs.terrainPath = filepath.Join(storeRoot, filepath.FromSlash(terrainPath))
 	}
 

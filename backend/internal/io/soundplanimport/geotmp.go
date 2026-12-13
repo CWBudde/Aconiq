@@ -2,6 +2,7 @@ package soundplanimport
 
 import (
 	"fmt"
+	"math"
 	"os"
 )
 
@@ -24,23 +25,113 @@ type ContourLine struct {
 	Points []Point3D
 }
 
-// TerrainData holds all terrain geometry extracted from GeoTmp.geo.
+// TerrainSource is the kind of file a project's elevations were read from.
+type TerrainSource string
+
+// The terrain sources, best first. The values are the names the import report
+// uses.
+const (
+	TerrainSourceNone      TerrainSource = ""
+	TerrainSourceGeoTmp    TerrainSource = "GeoTmp.geo"
+	TerrainSourceHoehenTxt TerrainSource = "Höhen.txt"
+	TerrainSourceDGM       TerrainSource = ".dgm"
+)
+
+// TerrainData holds the elevations of a SoundPLAN project. Exactly one source
+// gives its terrain, the one Source names; SourceGeometry answers what it holds.
 type TerrainData struct {
+	// Source and SourceFile name the source and its file. LoadTerrainData sets
+	// them; both are empty when the project holds no usable terrain.
+	Source     TerrainSource
+	SourceFile string
+
+	// ElevationPoints and ContourLines come from GeoTmp.geo or Höhen.txt.
 	ElevationPoints []ElevationPoint
 	ContourLines    []ContourLine
-	DGMFiles        []DGMData
-	Warnings        []string
+
+	// DGMFiles are the ground models that could be read. They are the terrain
+	// only if Source is TerrainSourceDGM, and then there is one. Beside a
+	// better source they are kept for information.
+	DGMFiles []DGMData
+
+	// UnresolvedDGMFiles names the ground models, sorted, when there are
+	// several and no better source. Nothing in them says whether they are tiles
+	// of one terrain or versions of it, so none is read and Source is empty.
+	UnresolvedDGMFiles []string
+
+	// Unusable are the better sources that are there but could not be used.
+	Unusable []UnusableTerrainSource
+
+	// LeftOutHeights counts the elevations of the source that were left out
+	// because no ground lies there, see MinGroundHeightM. LoadTerrainData
+	// leaves them out; what ParseGeoTmpFile answers still has them.
+	LeftOutHeights int
+
+	Warnings []string
+}
+
+// SourceGeometry returns the points and lines of the source Source names, and
+// nothing if it names none.
+func (terrain *TerrainData) SourceGeometry() ([]ElevationPoint, []ContourLine) {
+	switch terrain.Source {
+	case TerrainSourceGeoTmp, TerrainSourceHoehenTxt:
+		return terrain.ElevationPoints, terrain.ContourLines
+	case TerrainSourceDGM:
+		return terrain.DGMFiles[0].Points, nil
+	case TerrainSourceNone:
+	}
+
+	return nil, nil
 }
 
 // ParseGeoTmpFile reads a SoundPlan GeoTmp.geo binary file and extracts
-// terrain elevation points and contour lines.
+// terrain elevation points and contour lines. It refuses a file in which one of
+// them has a coordinate that is not finite, and leaves Source to the caller.
 func ParseGeoTmpFile(path string) (*TerrainData, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("soundplan: read geotmp: %w", err)
 	}
 
-	return parseGeoTmpData(data), nil
+	terrain := parseGeoTmpData(data)
+
+	err = terrain.checkFinite()
+	if err != nil {
+		return nil, fmt.Errorf("soundplan: geotmp: %w", err)
+	}
+
+	return terrain, nil
+}
+
+// checkFinite refuses elevations with a coordinate that is NaN or infinite. It
+// says which one by its position and not by its value: the message reaches the
+// log, and a project's coordinates must not.
+func (terrain *TerrainData) checkFinite() error {
+	for i, point := range terrain.ElevationPoints {
+		if !isFinitePoint(point.X, point.Y, point.Z) {
+			return fmt.Errorf("elevation point %d has a coordinate that is not finite", i+1)
+		}
+	}
+
+	for i, line := range terrain.ContourLines {
+		for j, point := range line.Points {
+			if !isFinitePoint(point.X, point.Y, point.Z) {
+				return fmt.Errorf("point %d of line %d has a coordinate that is not finite", j+1, i+1)
+			}
+		}
+	}
+
+	return nil
+}
+
+func isFinitePoint(x, y, z float64) bool {
+	for _, v := range [...]float64{x, y, z} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // tmpParser holds state during terrain file parsing.
