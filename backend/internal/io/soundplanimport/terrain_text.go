@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -67,109 +68,300 @@ func ParseHoehenTxtFile(path string) ([]ElevationPoint, error) {
 	return points, nil
 }
 
-// unusableSource is a terrain source that gave no elevations, and why.
-type unusableSource struct {
-	label string // its name in the error LoadTerrainData returns
-	file  string
-	err   error
+// MinGroundHeightM and MaxGroundHeightM bound what can be ground, in metres
+// above sea level. Dry land lies between the shore of the Dead Sea, at about
+// -430 m, and 8849 m, and opencast mines stay well above the lower bound too. A
+// height outside is a placeholder such as -9999, or damage, and one of them
+// would pull the terrain around it down with it.
+const (
+	MinGroundHeightM = -500.0
+	MaxGroundHeightM = 9000.0
+)
+
+// UnusableTerrainSource is a terrain source that is there but cannot be used.
+type UnusableTerrainSource struct {
+	File string
+	Err  error
+}
+
+// Reason says why the source cannot be used, in words for the user: without the
+// folder a file could not be read from, and without a coordinate.
+func (source UnusableTerrainSource) Reason() string {
+	var pathErr *fs.PathError
+	if errors.As(source.Err, &pathErr) {
+		return "the file cannot be read: " + pathErr.Err.Error()
+	}
+
+	return strings.TrimPrefix(source.Err.Error(), "soundplan: ")
+}
+
+// Warning is the import warning for a source that had to be passed over.
+func (source UnusableTerrainSource) Warning() string {
+	return source.File + " cannot be used as the terrain: " + source.Reason()
+}
+
+// NoTerrainError is returned when no source gives an elevation. Unusable names
+// the sources that are there; the message also has those that are not.
+type NoTerrainError struct {
+	Unusable []UnusableTerrainSource
+
+	reasons []string
+}
+
+func (e *NoTerrainError) Error() string {
+	if len(e.reasons) == 0 {
+		return "soundplan: load terrain data: no source left"
+	}
+
+	return "soundplan: load terrain data: " + strings.Join(e.reasons, "; ")
+}
+
+// terrainSourceLoader reads one source. file is the name of what it read, also
+// when that failed.
+type terrainSourceLoader struct {
+	source TerrainSource
+	label  string // its name in the message of a NoTerrainError
+	load   func(projectDir string) (terrain *TerrainData, file string, err error)
+}
+
+// terrainSourceLoaders are the sources, best first.
+func terrainSourceLoaders() []terrainSourceLoader {
+	return []terrainSourceLoader{
+		{source: TerrainSourceGeoTmp, label: "geotmp=", load: loadGeoTmpSource},
+		{source: TerrainSourceHoehenTxt, label: "hoehen=", load: loadHoehenSource},
+		{source: TerrainSourceDGM, label: "dgm=", load: loadDGMSource},
+	}
 }
 
 // LoadTerrainData reads a project's elevations from the first source that holds
 // any: GeoTmp.geo, then Höhen.txt, then the one .dgm ground model. Sources are
-// never combined, and the result names the one that was used.
+// never combined, and the result names the one that was used. The other ground
+// models are read for information when one of the first two is.
 //
 // A better source that is there but cannot be used is a warning; one that is
 // not there is not. Several ground models and no better source are no terrain
-// but no error either: see TerrainData.UnresolvedDGMFiles. The error is for a
-// project in which no source gives an elevation.
+// but no error either: see TerrainData.UnresolvedDGMFiles. The error, a
+// *NoTerrainError, is for a project in which no source gives an elevation.
+//
+// Whether the elevations span a surface is for the caller to find out. If they
+// do not, LoadTerrainDataAfter gives the next source.
 func LoadTerrainData(projectDir string) (*TerrainData, error) {
-	terrain := &TerrainData{}
-	unusable := terrain.loadBaseSource(projectDir)
-
-	dgmNames, err := listDGMFiles(projectDir)
+	terrain, err := LoadTerrainDataAfter(projectDir, TerrainSourceNone)
 	if err != nil {
-		unusable = append(unusable, unusableSource{label: "dgm", file: "*.dgm", err: err})
+		return nil, err
 	}
 
-	var dgmWarnings []string
-
-	switch {
-	case terrain.Source != TerrainSourceNone:
-		dgmWarnings = terrain.loadSupplementalDGMs(projectDir, dgmNames)
-
-	case len(dgmNames) == 1:
-		dgm, dgmErr := ParseDGMFile(filepath.Join(projectDir, dgmNames[0]))
-		if dgmErr != nil {
-			unusable = append(unusable, unusableSource{label: "dgm", file: dgmNames[0], err: fmt.Errorf("%s: %w", dgmNames[0], dgmErr)})
-			break
-		}
-
-		terrain.Source, terrain.SourceFile = TerrainSourceDGM, dgmNames[0]
-		terrain.DGMFiles = []DGMData{*dgm}
-
-	case len(dgmNames) > 1:
-		terrain.UnresolvedDGMFiles = dgmNames
-		dgmWarnings = []string{fmt.Sprintf(
-			"the project has %d ground models (%s) and no better elevation source; it does not say how they belong together, so none is used",
-			len(dgmNames), strings.Join(dgmNames, ", "),
-		)}
+	if terrain.Source == TerrainSourceGeoTmp || terrain.Source == TerrainSourceHoehenTxt {
+		terrain.loadSupplementalDGMs(projectDir)
 	}
-
-	if terrain.Source == TerrainSourceNone && len(terrain.UnresolvedDGMFiles) == 0 {
-		return nil, noTerrainError(unusable)
-	}
-
-	terrain.Warnings = append(passedOverWarnings(unusable, terrain.SourceFile), dgmWarnings...)
 
 	return terrain, nil
 }
 
-// loadBaseSource reads GeoTmp.geo, or Höhen.txt if that holds no elevations,
-// and returns the ones it could not use.
-func (terrain *TerrainData) loadBaseSource(projectDir string) []unusableSource {
-	geoTmpFile, hoehenFile := string(TerrainSourceGeoTmp), string(TerrainSourceHoehenTxt)
+// LoadTerrainDataAfter is LoadTerrainData for the sources that come after the
+// given one, for a caller that could not use that. It reads no ground models
+// for information.
+func LoadTerrainDataAfter(projectDir string, after TerrainSource) (*TerrainData, error) {
+	loaders := terrainSourceLoaders()
+	loaders = loaders[1+slices.IndexFunc(loaders, func(loader terrainSourceLoader) bool { return loader.source == after }):]
 
-	geoTmp, geoErr := ParseGeoTmpFile(filepath.Join(projectDir, geoTmpFile))
-	if geoErr == nil && len(geoTmp.ElevationPoints) == 0 && len(geoTmp.ContourLines) == 0 {
-		geoErr = errors.New("no terrain features found")
+	var none NoTerrainError
+
+	for _, loader := range loaders {
+		terrain, file, err := loader.load(projectDir)
+		if err == nil {
+			err = terrain.leaveOutImpossibleHeights()
+		}
+
+		if err != nil {
+			label := loader.label
+			if file != string(loader.source) {
+				label += file + ": "
+			}
+
+			none.reasons = append(none.reasons, label+err.Error())
+
+			if !errors.Is(err, fs.ErrNotExist) {
+				none.Unusable = append(none.Unusable, UnusableTerrainSource{File: file, Err: err})
+			}
+
+			continue
+		}
+
+		terrain.Unusable = none.Unusable
+		terrain.Warnings = terrain.sourceWarnings()
+
+		return terrain, nil
 	}
 
-	if geoErr == nil {
-		terrain.Source, terrain.SourceFile = TerrainSourceGeoTmp, geoTmpFile
-		terrain.ElevationPoints, terrain.ContourLines = geoTmp.ElevationPoints, geoTmp.ContourLines
+	return nil, &none
+}
 
+func (terrain *TerrainData) sourceWarnings() []string {
+	var warnings []string
+
+	for _, source := range terrain.Unusable {
+		warnings = append(warnings, source.Warning())
+	}
+
+	if terrain.LeftOutHeights > 0 {
+		warnings = append(warnings, terrain.LeftOutWarning())
+	}
+
+	if len(terrain.UnresolvedDGMFiles) > 0 {
+		warnings = append(warnings, fmt.Sprintf(
+			"the project has %d ground models (%s) and no other usable elevation source; it does not say how they belong together, so none is used",
+			len(terrain.UnresolvedDGMFiles), strings.Join(terrain.UnresolvedDGMFiles, ", "),
+		))
+	}
+
+	return warnings
+}
+
+// LeftOutWarning is the import warning for the elevations LeftOutHeights
+// counts.
+func (terrain *TerrainData) LeftOutWarning() string {
+	return fmt.Sprintf("%s: %d height(s) left out, because no ground lies below %g m or above %g m",
+		terrain.SourceFile, terrain.LeftOutHeights, MinGroundHeightM, MaxGroundHeightM)
+}
+
+// leaveOutImpossibleHeights takes the elevations that can be no ground out of
+// the source and counts them. A line that loses a vertex is cut there, because
+// nothing is known about the ground between the two that are left; what remains
+// of it as a single vertex becomes a point. It fails if nothing is left.
+func (terrain *TerrainData) leaveOutImpossibleHeights() error {
+	impossible := func(z float64) bool { return z < MinGroundHeightM || z > MaxGroundHeightM }
+
+	points, lines := terrain.SourceGeometry()
+	total := len(points)
+
+	possible := make([]ElevationPoint, 0, len(points))
+
+	for _, point := range points {
+		if !impossible(point.Z) {
+			possible = append(possible, point)
+		}
+	}
+
+	leftOut := len(points) - len(possible)
+
+	var pieces []ContourLine
+
+	for _, line := range lines {
+		total += len(line.Points)
+
+		if !slices.ContainsFunc(line.Points, func(point Point3D) bool { return impossible(point.Z) }) {
+			pieces = append(pieces, line)
+			continue
+		}
+
+		for rest := line.Points; len(rest) > 0; {
+			end := slices.IndexFunc(rest, func(point Point3D) bool { return impossible(point.Z) })
+			piece := rest
+
+			if end < 0 {
+				rest = nil
+			} else {
+				piece, rest = rest[:end], rest[end+1:]
+				leftOut++
+			}
+
+			switch len(piece) {
+			case 0:
+			case 1:
+				possible = append(possible, ElevationPoint(piece[0]))
+			default:
+				pieces = append(pieces, ContourLine{Points: piece})
+			}
+		}
+	}
+
+	if leftOut == 0 {
 		return nil
 	}
 
-	unusable := []unusableSource{{label: "geotmp", file: geoTmpFile, err: geoErr}}
-
-	points, txtErr := ParseHoehenTxtFile(filepath.Join(projectDir, hoehenFile))
-	if txtErr != nil {
-		return append(unusable, unusableSource{label: "hoehen", file: hoehenFile, err: txtErr})
+	if leftOut == total {
+		return fmt.Errorf("none of its %d elevations is a possible ground height, %g m to %g m", total, MinGroundHeightM, MaxGroundHeightM)
 	}
 
-	terrain.Source, terrain.SourceFile = TerrainSourceHoehenTxt, hoehenFile
-	terrain.ElevationPoints = points
+	terrain.LeftOutHeights = leftOut
 
-	return unusable
+	if terrain.Source == TerrainSourceDGM {
+		terrain.DGMFiles[0].Points = possible
+	} else {
+		terrain.ElevationPoints, terrain.ContourLines = possible, pieces
+	}
+
+	return nil
+}
+
+func loadGeoTmpSource(projectDir string) (*TerrainData, string, error) {
+	file := string(TerrainSourceGeoTmp)
+
+	terrain, err := ParseGeoTmpFile(filepath.Join(projectDir, file))
+	if err != nil {
+		return nil, file, err
+	}
+
+	if len(terrain.ElevationPoints) == 0 && len(terrain.ContourLines) == 0 {
+		return nil, file, errors.New("no terrain features found")
+	}
+
+	terrain.Source, terrain.SourceFile = TerrainSourceGeoTmp, file
+
+	return terrain, file, nil
+}
+
+func loadHoehenSource(projectDir string) (*TerrainData, string, error) {
+	file := string(TerrainSourceHoehenTxt)
+
+	points, err := ParseHoehenTxtFile(filepath.Join(projectDir, file))
+	if err != nil {
+		return nil, file, err
+	}
+
+	return &TerrainData{Source: TerrainSourceHoehenTxt, SourceFile: file, ElevationPoints: points}, file, nil
+}
+
+// loadDGMSource reads the ground model if there is one. Several are named in
+// the result and not read.
+func loadDGMSource(projectDir string) (*TerrainData, string, error) {
+	names, err := listDGMFiles(projectDir)
+
+	switch {
+	case err != nil:
+		return nil, string(TerrainSourceDGM), err
+	case len(names) == 0:
+		return nil, string(TerrainSourceDGM), fmt.Errorf("no ground model: %w", fs.ErrNotExist)
+	case len(names) > 1:
+		return &TerrainData{UnresolvedDGMFiles: names}, string(TerrainSourceDGM), nil
+	}
+
+	dgm, err := ParseDGMFile(filepath.Join(projectDir, names[0]))
+	if err != nil {
+		return nil, names[0], err
+	}
+
+	return &TerrainData{Source: TerrainSourceDGM, SourceFile: names[0], DGMFiles: []DGMData{*dgm}}, names[0], nil
 }
 
 // loadSupplementalDGMs reads the ground models beside a better source. They are
 // not the terrain, so one that cannot be read is only a warning.
-func (terrain *TerrainData) loadSupplementalDGMs(projectDir string, names []string) []string {
-	var warnings []string
+func (terrain *TerrainData) loadSupplementalDGMs(projectDir string) {
+	names, err := listDGMFiles(projectDir)
+	if err != nil {
+		terrain.Warnings = append(terrain.Warnings, err.Error())
+	}
 
 	for _, name := range names {
-		dgm, err := ParseDGMFile(filepath.Join(projectDir, name))
-		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("%s: %v", name, err))
+		dgm, dgmErr := ParseDGMFile(filepath.Join(projectDir, name))
+		if dgmErr != nil {
+			terrain.Warnings = append(terrain.Warnings, fmt.Sprintf("%s: %v", name, dgmErr))
 			continue
 		}
 
 		terrain.DGMFiles = append(terrain.DGMFiles, *dgm)
 	}
-
-	return warnings
 }
 
 // listDGMFiles names the ground models in projectDir, sorted. It reads the
@@ -191,34 +383,4 @@ func listDGMFiles(projectDir string) ([]string, error) {
 	}
 
 	return names, nil
-}
-
-// passedOverWarnings says which better sources were there and could not be
-// used, and what is used instead, if anything is.
-func passedOverWarnings(unusable []unusableSource, usedFile string) []string {
-	var warnings []string
-
-	for _, source := range unusable {
-		if errors.Is(source.err, fs.ErrNotExist) {
-			continue
-		}
-
-		warning := fmt.Sprintf("%s cannot be used as the terrain: %v", source.file, source.err)
-		if usedFile != "" {
-			warning += "; using " + usedFile + " instead"
-		}
-
-		warnings = append(warnings, warning)
-	}
-
-	return warnings
-}
-
-func noTerrainError(unusable []unusableSource) error {
-	reasons := make([]string, 0, len(unusable))
-	for _, source := range unusable {
-		reasons = append(reasons, fmt.Sprintf("%s=%v", source.label, source.err))
-	}
-
-	return fmt.Errorf("soundplan: load terrain data: %s", strings.Join(reasons, "; "))
 }

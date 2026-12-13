@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/io/soundplanimport"
@@ -30,6 +29,7 @@ import (
 const (
 	spElevationPoint = 0x040b
 	spContourLine    = 0x040a
+	spReceiver       = 0x03e9
 
 	candidateTerrainPath = ".noise/model/soundplan-terrain.tif"
 )
@@ -70,6 +70,19 @@ func spGeoTmpLine(samples ...[3]float64) []byte {
 	out := spObject(spContourLine)
 	for _, s := range samples {
 		out = append(out, spPoint(s[0], s[1], s[2])...)
+	}
+
+	return out
+}
+
+// spReceivers is a GeoObjs.geo with a receiver at each position.
+func spReceivers(positions ...[2]float64) []byte {
+	var out []byte
+
+	for i, p := range positions {
+		object := spObject(spReceiver)
+		binary.LittleEndian.PutUint32(object[39:], uint32(i+1))
+		out = slices.Concat(out, object, spPoint(p[0], p[1], 0))
 	}
 
 	return out
@@ -318,7 +331,8 @@ func TestImportSoundPlanStoresATerrain(t *testing.T) {
 }
 
 // TestImportSoundPlanReportsWhatTheSurfaceDidWithItsInput pins the counts a
-// user judges the source by, and that a placeholder height shows in the range.
+// user judges the source by, and that a placeholder that could be a height, 0,
+// shows in the range.
 func TestImportSoundPlanReportsWhatTheSurfaceDidWithItsInput(t *testing.T) {
 	t.Parallel()
 
@@ -328,7 +342,7 @@ func TestImportSoundPlanReportsWhatTheSurfaceDidWithItsInput(t *testing.T) {
 	projectDir := initSoundPlanProject(t, "EPSG:25832")
 	importSoundPlan(t, projectDir, writeSoundPlanBundle(t, map[string][]byte{"GeoTmp.geo": slices.Concat(
 		spGeoTmpLine(a, b), spGeoTmpLine(c, d),
-		spGeoTmpPoints([3]float64{0, 0, 13}, [3]float64{60, 20, -9999}),
+		spGeoTmpPoints([3]float64{0, 0, 13}, [3]float64{60, 20, 0}),
 	)}))
 
 	block := readSoundPlanReport(t, projectDir).Terrain
@@ -341,8 +355,8 @@ func TestImportSoundPlanReportsWhatTheSurfaceDidWithItsInput(t *testing.T) {
 		t.Errorf("counts = %+v, want %+v", block.Counts, want)
 	}
 
-	if block.MinHeightM == nil || *block.MinHeightM != -9999 || *block.MaxHeightM != 13 {
-		t.Errorf("heights = %v to %v, want -9999 to 13", block.MinHeightM, block.MaxHeightM)
+	if block.MinHeightM == nil || *block.MinHeightM != 0 || *block.MaxHeightM != 13 {
+		t.Errorf("heights = %v to %v, want 0 to 13", block.MinHeightM, block.MaxHeightM)
 	}
 
 	if block.Raster == nil || block.Raster.CoveredShare <= 0 || block.Raster.CoveredShare >= 1 {
@@ -380,13 +394,13 @@ func TestImportSoundPlanWithoutATerrain(t *testing.T) {
 		name, crs, reason string
 		files             map[string][]byte
 	}{
-		{name: "no source", reason: "no usable elevations"},
+		{name: "no source", reason: "the SoundPLAN project has no GeoTmp.geo, Höhen.txt or .dgm file"},
 		{
-			name: "broken Höhen.txt", reason: "no usable elevations",
+			name: "broken Höhen.txt", reason: "give none: Höhen.txt (hoehen.txt line 1: field 1 is not a finite number)\n",
 			files: map[string][]byte{"Höhen.txt": []byte("X;Y;Z\n" + string(good))},
 		},
 		{
-			name: "several ground models", reason: "several ground models (RDGM0001.dgm, RDGM0002.dgm)",
+			name: "several ground models", reason: "give none: RDGM0001.dgm, RDGM0002.dgm (several ground models, ",
 			files: map[string][]byte{"RDGM0001.dgm": spDGM(slopeSamples()...), "RDGM0002.dgm": spDGM(slopeSamples()...)},
 		},
 		{
@@ -425,12 +439,16 @@ func TestImportSoundPlanWithoutATerrain(t *testing.T) {
 			wantText(t, output, "Imported 1 features", "Terrain: none made: ", tc.reason, "aconiq import --terrain")
 
 			block := readSoundPlanReport(t, projectDir).Terrain
-			if block.Status != soundPlanTerrainNotCreated || !strings.Contains(block.Reason, tc.reason) {
+			if block.Status != soundPlanTerrainNotCreated || !strings.Contains(block.Reason, strings.TrimSpace(tc.reason)) {
 				t.Errorf("terrain block = %+v, want not_created with %q", block, tc.reason)
 			}
 
-			if block.Raster != nil || block.Bounds != nil || block.TerrainPath != "" {
-				t.Errorf("terrain block = %+v, want no raster, bounds or path", block)
+			if block.Raster != nil || block.Bounds != nil || block.Counts != nil || block.MinHeightM != nil || block.TerrainPath != "" {
+				t.Errorf("terrain block = %+v, want nothing about a surface", block)
+			}
+
+			if report := readSoundPlanReport(t, projectDir); report.TerrainSource != "" || block.Source != "" || block.SourceFile != "" {
+				t.Errorf("source = %q, %q, %q; want none, because none was used", report.TerrainSource, block.Source, block.SourceFile)
 			}
 
 			if listed := listedTerrain(t, projectDir); listed != "" {
@@ -447,12 +465,19 @@ func TestImportSoundPlanWithoutATerrain(t *testing.T) {
 func commandIn(t *testing.T, output string) []string {
 	t.Helper()
 
-	_, after, found := strings.Cut(output, "To use the new one: ")
-	if !found {
-		t.Fatalf("no command in:\n%s", output)
+	var line string
+
+	for printed := range strings.SplitSeq(output, "\n") {
+		for _, offer := range []string{"To use the new one: ", "To use it all the same: "} {
+			if command, ok := strings.CutPrefix(printed, offer); ok {
+				line = command
+			}
+		}
 	}
 
-	line, _, _ := strings.Cut(after, "\n")
+	if line == "" {
+		t.Fatalf("no command in:\n%s", output)
+	}
 
 	shell, err := exec.LookPath("sh")
 	if err != nil {
@@ -567,8 +592,11 @@ func TestImportSoundPlanKeepsATerrainItCannotRead(t *testing.T) {
 		t.Fatalf("remove terrain: %v", err)
 	}
 
-	output := importSoundPlan(t, projectDir, slopeBundle(t))
-	wantText(t, output, "Terrain: kept as it was", "Note: the project lists "+storedTerrainPath+", but it cannot be read")
+	// A receiver off the surface gives a second thing to say, which must not
+	// push out the first.
+	output := importSoundPlan(t, projectDir, receiverBundle(t, [2]float64{60, 20}))
+	wantText(t, output, "Terrain: kept as it was", "Note: the terrain made from GeoTmp.geo has no height at any receiver",
+		"; the project lists "+storedTerrainPath+", but it cannot be read")
 
 	if block := readSoundPlanReport(t, projectDir).Terrain; block.Status != soundPlanTerrainKept || block.Reason == "" {
 		t.Errorf("terrain block = %+v, want kept, with a reason", block)
@@ -631,7 +659,7 @@ func TestSettleSoundPlanTerrainAfterAnotherImport(t *testing.T) {
 		data.ElevationPoints = append(data.ElevationPoints, soundplanimport.ElevationPoint{X: s[0], Y: s[1], Z: s[2]})
 	}
 
-	built := buildSoundPlanTerrain(&data, "EPSG:25832", false)
+	built := buildSoundPlanTerrain(&soundplanimport.ProjectBundle{Terrain: &data}, nil, "EPSG:25832", false)
 
 	err = built.settle(store, &stale, "")
 	if err != nil {
@@ -834,12 +862,16 @@ func TestShellQuote(t *testing.T) {
 // runImportedSchall03 imports a SoundPLAN project whose track lies at trackZ,
 // adds the normative track data the import cannot give and a receiver, and
 // runs Schall 03. It returns the levels and the run's log.
-func runImportedSchall03(t *testing.T, trackZ float64, elevations []byte) (map[string]float64, string) {
+func runImportedSchall03(t *testing.T, trackZ float64, elevations, objects []byte) (map[string]float64, string) {
 	t.Helper()
 
 	files := map[string][]byte{"GeoRail.geo": spTrack(400, trackZ)}
 	if elevations != nil {
 		files["GeoTmp.geo"] = elevations
+	}
+
+	if objects != nil {
+		files["GeoObjs.geo"] = objects
 	}
 
 	projectDir := initSoundPlanProject(t, "EPSG:25832")
@@ -853,8 +885,8 @@ func runImportedSchall03(t *testing.T, trackZ float64, elevations []byte) (map[s
 	}
 
 	features, _ := model["features"].([]any)
-	if len(features) != 1 {
-		t.Fatalf("the import gave %d features, want the track", len(features))
+	if len(features) == 0 {
+		t.Fatal("the import gave no features, want the track")
 	}
 
 	track, _ := features[0].(map[string]any)
@@ -870,7 +902,7 @@ func runImportedSchall03(t *testing.T, trackZ float64, elevations []byte) (map[s
 		map[string]any{"zugart": "Nahverkehrszug-ET", "trains_per_hour_day": 4, "trains_per_hour_night": 1},
 	}
 
-	model["features"] = append(features, map[string]any{
+	model["features"] = append(features[:1:1], map[string]any{
 		"type":       "Feature",
 		"properties": map[string]any{"id": "receiver", "kind": "receiver", "height_m": 3.5},
 		"geometry":   map[string]any{"type": "Point", "coordinates": []any{200, 201}},
@@ -924,12 +956,20 @@ func TestImportedSoundPlanProjectRunsOnItsOwnGround(t *testing.T) {
 		return spGeoTmpPoints([3]float64{-100, -100, z}, [3]float64{500, -100, z}, [3]float64{500, 300, z}, [3]float64{-100, 300, z})
 	}
 
-	onGround, groundLog := runImportedSchall03(t, siteZ, ground(siteZ))
-	atSeaLevel, _ := runImportedSchall03(t, 0, ground(0))
-	floating, floatingLog := runImportedSchall03(t, siteZ, nil)
+	onGround, groundLog := runImportedSchall03(t, siteZ, ground(siteZ), nil)
+	atSeaLevel, _ := runImportedSchall03(t, 0, ground(0), nil)
+	floating, floatingLog := runImportedSchall03(t, siteZ, nil, nil)
+	inactive, inactiveLog := runImportedSchall03(t, siteZ, ground(siteZ), spReceivers([2]float64{200, 900}))
 
 	wantText(t, groundLog, "terrain loaded from "+storedTerrainPath, "schall03_receiver_terrain_samples=1/1")
 	wantText(t, floatingLog, warning)
+
+	// A terrain under no receiver is not in use, and the run says it has none.
+	wantText(t, inactiveLog, warning)
+
+	if !maps.Equal(inactive, floating) {
+		t.Errorf("levels = %v with a terrain that is not in use, want %v as without one", inactive, floating)
+	}
 
 	if strings.Contains(groundLog, warning) {
 		t.Errorf("run.log still warns about a missing terrain:\n%s", groundLog)
@@ -961,16 +1001,423 @@ func TestSouthFirst(t *testing.T) {
 }
 
 // The obstacle for a project CRS is its kind and not its spelling.
-func TestSoundPlanTerrainObstacleByCRS(t *testing.T) {
+func TestBuildSoundPlanTerrainByCRS(t *testing.T) {
 	t.Parallel()
 
-	data := &soundplanimport.TerrainData{Source: soundplanimport.TerrainSourceGeoTmp}
-
-	for crs, kind := range map[string]geo.CRSKind{
-		"epsg:4258": geo.CRSKindGeographic, "EPSG:4326": geo.CRSKindGeographic, "EPSG:31467": geo.CRSKindProjected,
+	for crs, want := range map[string]string{
+		"epsg:4258": "EPSG:4258 is in degrees", "EPSG:4326": "EPSG:4326 is in degrees", "EPSG:31467": "has no GeoTmp.geo",
 	} {
-		if reason := soundPlanTerrainObstacle(data, crs); (reason != "") != (kind == geo.CRSKindGeographic) {
-			t.Errorf("obstacle for %s = %q", crs, reason)
+		built := buildSoundPlanTerrain(&soundplanimport.ProjectBundle{}, nil, crs, false)
+		if !strings.Contains(built.report.Reason, want) {
+			t.Errorf("reason for %s = %q, want %q", crs, built.report.Reason, want)
 		}
+	}
+}
+
+// wantImportWarnings checks that the console counts the report's warnings
+// right, and that each of wants is one of them, once.
+func wantImportWarnings(t *testing.T, output string, report soundPlanImportReport, wants ...string) {
+	t.Helper()
+
+	wantText(t, output, fmt.Sprintf("Import warnings: %d\n", len(report.Warnings)))
+
+	if !slices.IsSorted(report.Warnings) {
+		t.Errorf("the report's warnings are not sorted: %q", report.Warnings)
+	}
+
+	for _, want := range wants {
+		found := 0
+
+		for _, warning := range report.Warnings {
+			if strings.Contains(warning, want) {
+				found++
+			}
+		}
+
+		if found != 1 {
+			t.Errorf("%d of the report's warnings hold %q, want one: %q", found, want, report.Warnings)
+		}
+	}
+}
+
+// importJSON imports under --json and returns the one document on stdout.
+func importJSON(t *testing.T, projectDir, bundleDir string) soundPlanTerrainOutcome {
+	t.Helper()
+
+	var result struct {
+		Terrain soundPlanTerrainOutcome `json:"soundplan_terrain"`
+	}
+
+	output := runCLIOutput(t, "--project", projectDir, "--json", "import", "--from-soundplan", bundleDir)
+
+	err := json.Unmarshal([]byte(output), &result)
+	if err != nil {
+		t.Fatalf("stdout is not one JSON document: %v\n%s", err, output)
+	}
+
+	return result.Terrain
+}
+
+// TestImportSoundPlanLeavesImpossibleHeightsOut pins that a placeholder pulls
+// no ground down, and that a line is not joined across one: the edge from a to b
+// would cross the one from c to d.
+func TestImportSoundPlanLeavesImpossibleHeightsOut(t *testing.T) {
+	t.Parallel()
+
+	a, b := [3]float64{0, 0, 10}, [3]float64{40, 40, 10}
+	c, d := [3]float64{0, 40, 12}, [3]float64{40, 0, 12}
+
+	bundleDir := writeSoundPlanBundle(t, map[string][]byte{"GeoTmp.geo": slices.Concat(
+		spGeoTmpLine(a, [3]float64{20, 20, -9999}, b), spGeoTmpLine(c, d),
+		spGeoTmpPoints([3]float64{10, 20, 88888}, [3]float64{20, 30, -600}),
+	)})
+
+	projectDir := initSoundPlanProject(t, "EPSG:25832")
+	output := importSoundPlan(t, projectDir, bundleDir)
+	report := readSoundPlanReport(t, projectDir)
+
+	const warning = "GeoTmp.geo: 3 height(s) left out, because no ground lies below -500 m or above 9000 m"
+
+	wantText(t, output, "Terrain: stored", "Warning: "+warning+"\n")
+	wantImportWarnings(t, output, report, warning)
+
+	want := soundPlanTerrainCounts{Points: 2, Lines: 1, LineVertices: 2, Positions: 4, LeftOutHeights: 3}
+	if report.Terrain.Counts == nil || *report.Terrain.Counts != want {
+		t.Errorf("counts = %+v, want %+v", report.Terrain.Counts, want)
+	}
+
+	if *report.Terrain.MinHeightM != 10 || *report.Terrain.MaxHeightM != 12 {
+		t.Errorf("heights = %v to %v, want those used, 10 to 12", *report.Terrain.MinHeightM, *report.Terrain.MaxHeightM)
+	}
+
+	model, err := terrain.LoadFromBytes(readProjectFile(t, projectDir, storedTerrainPath))
+	if err != nil {
+		t.Fatalf("load the stored terrain: %v", err)
+	}
+
+	// On the edge from c to d the ground is 12 m; on one from a to b it would be 10.
+	if z, ok := model.ElevationAt(21, 19); !ok || math.Abs(z-12) > 1e-9 {
+		t.Errorf("elevation on the line = %v (%v), want 12", z, ok)
+	}
+
+	result := importJSON(t, initSoundPlanProject(t, "EPSG:25832"), bundleDir)
+	if result.Counts == nil || result.Counts.LeftOutHeights != 3 || !slices.Equal(result.Warnings, []string{warning}) {
+		t.Errorf("soundplan_terrain = %+v, want the count and the warning", result)
+	}
+}
+
+// TestImportSoundPlanTakesTheNextSource pins that the first source that gives a
+// surface is used, and that each one passed over is named with what is wrong
+// with it.
+func TestImportSoundPlanTakesTheNextSource(t *testing.T) {
+	t.Parallel()
+
+	slope := slopeSamples()
+	twoPoints := spGeoTmpPoints(slope[:2]...)
+
+	for _, tc := range []struct {
+		name         string
+		files        map[string][]byte
+		source, file string
+		warnings     []string
+	}{
+		{
+			name:   "too few points, then the text",
+			files:  map[string][]byte{"GeoTmp.geo": twoPoints, "Höhen.txt": spHoehen(slope...), "RDGM0001.dgm": spDGM(slope...)},
+			source: "Höhen.txt", file: "Höhen.txt",
+			warnings: []string{"GeoTmp.geo cannot be used as the terrain: the elevations have fewer than three different positions"},
+		},
+		{
+			name: "two thin sources, then the ground model",
+			files: map[string][]byte{
+				"GeoTmp.geo": spGeoTmpLine([3]float64{0, 0, 1}, [3]float64{20, 20, 1}, [3]float64{40, 40, 1}),
+				"Höhen.txt":  spHoehen([3]float64{0, 0, 1}, [3]float64{0.5, 0, 1}, [3]float64{0, 0.5, 1}), "RDGM0001.dgm": spDGM(slope...),
+			},
+			source: ".dgm", file: "RDGM0001.dgm",
+			warnings: []string{
+				"GeoTmp.geo cannot be used as the terrain: the elevations all lie on one line",
+				"Höhen.txt cannot be used as the terrain: the surveyed area is too small or too narrow",
+			},
+		},
+		{
+			name: "a thin source, a broken one, then the ground model",
+			files: map[string][]byte{
+				"GeoTmp.geo": twoPoints, "Höhen.txt": []byte("X;Y;Z\n"), "RDGM0001.dgm": spDGM(slope...),
+			},
+			source: ".dgm", file: "RDGM0001.dgm",
+			warnings: []string{"GeoTmp.geo cannot be used as the terrain: ", "Höhen.txt cannot be used as the terrain: hoehen.txt line 1"},
+		},
+		{
+			name: "thin without its placeholders",
+			files: map[string][]byte{
+				"GeoTmp.geo": append(spGeoTmpPoints([3]float64{0, 40, -9999}), twoPoints...), "Höhen.txt": spHoehen(slope...),
+			},
+			source: "Höhen.txt", file: "Höhen.txt",
+			warnings: []string{"GeoTmp.geo cannot be used as the terrain: the elevations have fewer than three different positions, without the 1 "},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			projectDir := initSoundPlanProject(t, "EPSG:25832")
+			output := importSoundPlan(t, projectDir, writeSoundPlanBundle(t, tc.files))
+			report := readSoundPlanReport(t, projectDir)
+
+			wantText(t, output, "Terrain: stored as "+storedTerrainPath+", made from "+tc.file+" (2 m cells)\n")
+			wantImportWarnings(t, output, report, tc.warnings...)
+
+			for _, warning := range tc.warnings {
+				wantText(t, output, "Warning: "+warning)
+			}
+
+			if len(report.Terrain.Warnings) != len(tc.warnings) {
+				t.Errorf("terrain warnings = %q, want %d", report.Terrain.Warnings, len(tc.warnings))
+			}
+
+			if report.TerrainSource != tc.source || report.Terrain.Source != tc.source || report.Terrain.SourceFile != tc.file {
+				t.Errorf("source = %q, %q, %q; want %q from %q", report.TerrainSource, report.Terrain.Source, report.Terrain.SourceFile, tc.source, tc.file)
+			}
+
+			model, err := terrain.LoadFromBytes(readProjectFile(t, projectDir, storedTerrainPath))
+			if err != nil {
+				t.Fatalf("load the stored terrain: %v", err)
+			}
+
+			if z, ok := model.ElevationAt(11, 31); !ok || math.Abs(z-slopeZ(11, 31)) > 1e-9 {
+				t.Errorf("elevation = %v (%v), want %v from the source in use", z, ok, slopeZ(11, 31))
+			}
+		})
+	}
+}
+
+// TestImportSoundPlanWhenNoSourceGivesATerrain pins that the reason covers every
+// source that is there, in their order, and that the report warns of each once.
+func TestImportSoundPlanWhenNoSourceGivesATerrain(t *testing.T) {
+	t.Parallel()
+
+	slope := slopeSamples()
+	twoPoints := spGeoTmpPoints(slope[:2]...)
+
+	for _, tc := range []struct {
+		name, reason string
+		files        map[string][]byte
+		warnings     []string
+	}{
+		{
+			name: "a thin source and several ground models",
+			files: map[string][]byte{
+				"GeoTmp.geo": twoPoints, "RDGM0001.dgm": spDGM(slope...), "RDGM0002.dgm": spDGM(slope...),
+			},
+			reason: "GeoTmp.geo (the elevations have fewer than three different positions); " +
+				"RDGM0001.dgm, RDGM0002.dgm (several ground models, and nothing says how they belong together)\n",
+			warnings: []string{"GeoTmp.geo cannot be used", "2 ground models"},
+		},
+		{
+			name: "three sources",
+			files: map[string][]byte{
+				"GeoTmp.geo": twoPoints, "Höhen.txt": []byte("1;2;x\n"), "RDGM0001.dgm": spDGM(slope[0]),
+			},
+			reason: "GeoTmp.geo (the elevations have fewer than three different positions); " +
+				"Höhen.txt (hoehen.txt line 1: field 3 is not a finite number); " +
+				"RDGM0001.dgm (the elevations have fewer than three different positions)\n",
+			warnings: []string{"GeoTmp.geo cannot be used", "Höhen.txt cannot be used", "RDGM0001.dgm cannot be used"},
+		},
+		{
+			name: "a thin source and a broken one",
+			files: map[string][]byte{
+				"GeoTmp.geo": twoPoints, "Höhen.txt": []byte("1;2;x\n"),
+			},
+			reason: "GeoTmp.geo (the elevations have fewer than three different positions); " +
+				"Höhen.txt (hoehen.txt line 1: field 3 is not a finite number)\n",
+			warnings: []string{"GeoTmp.geo cannot be used", "Höhen.txt cannot be used"},
+		},
+		{
+			name:     "nothing but placeholders",
+			files:    map[string][]byte{"Höhen.txt": spHoehen([3]float64{0, 0, -9999}, [3]float64{40, 0, -9999}, [3]float64{0, 40, -9999})},
+			reason:   "Höhen.txt (none of its 3 elevations is a possible ground height, -500 m to 9000 m)\n",
+			warnings: []string{"hoehen=none of its 3 elevations"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			projectDir := initSoundPlanProject(t, "EPSG:25832")
+			output := importSoundPlan(t, projectDir, writeSoundPlanBundle(t, tc.files))
+			report := readSoundPlanReport(t, projectDir)
+
+			wantText(t, output, "Terrain: none made: the elevations of the SoundPLAN project give none: "+tc.reason)
+			wantImportWarnings(t, output, report, tc.warnings...)
+
+			if strings.Contains(output, "Warning: ") {
+				t.Errorf("the console repeats the reason as warnings:\n%s", output)
+			}
+
+			if report.TerrainSource != "" || report.Terrain.Source != "" || report.Terrain.Status != soundPlanTerrainNotCreated {
+				t.Errorf("terrain block = %+v from %q, want not_created without a source", report.Terrain, report.TerrainSource)
+			}
+
+			wantNoProjectFile(t, projectDir, storedTerrainPath)
+		})
+	}
+}
+
+// receiverBundle is a SoundPLAN project with slopeSamples as its ground and
+// receivers at the positions.
+func receiverBundle(t *testing.T, positions ...[2]float64) string {
+	t.Helper()
+
+	return writeSoundPlanBundle(t, map[string][]byte{
+		"GeoTmp.geo": spGeoTmpPoints(slopeSamples()...), "GeoObjs.geo": spReceivers(positions...),
+	})
+}
+
+// TestImportSoundPlanDoesNotActivateATerrainWithoutReceivers pins that a
+// surface that lies under no receiver is saved and offered, not put to use.
+func TestImportSoundPlanDoesNotActivateATerrainWithoutReceivers(t *testing.T) {
+	t.Parallel()
+
+	const reason = "the terrain made from GeoTmp.geo has no height at any receiver of the model (2)"
+
+	bundleDir := receiverBundle(t, [2]float64{60, 20}, [2]float64{20, 90})
+	projectDir := initSoundPlanProject(t, "EPSG:25832")
+	output := importSoundPlan(t, projectDir, bundleDir)
+	report := readSoundPlanReport(t, projectDir)
+
+	wantText(t, output, "Terrain: made but not put to use: "+reason+". It is in "+candidateTerrainPath+"\n",
+		"A normative Schall 03 run refuses a terrain that reaches no receiver\n")
+	wantImportWarnings(t, output, report, reason)
+
+	if listed := listedTerrain(t, projectDir); listed != "" {
+		t.Errorf("the project lists a terrain, %s", listed)
+	}
+
+	wantNoProjectFile(t, projectDir, storedTerrainPath)
+
+	block := report.Terrain
+	if block.Status != soundPlanTerrainNotActivated || block.Reason != reason || block.CandidatePath != candidateTerrainPath ||
+		block.TerrainPath != "" || block.Source != "GeoTmp.geo" || report.TerrainSource != "GeoTmp.geo" {
+		t.Errorf("terrain block = %+v, want not_activated with reason, source and candidate", block)
+	}
+
+	if block.Receivers == nil || *block.Receivers != (soundPlanTerrainReceivers{Total: 2}) {
+		t.Errorf("receivers = %+v, want none of 2", block.Receivers)
+	}
+
+	result := importJSON(t, projectDir, bundleDir)
+	if result.Status != soundPlanTerrainNotActivated || result.Reason != reason || result.ReplaceCommand == "" {
+		t.Errorf("soundplan_terrain = %+v, want not_activated with the command", result)
+	}
+
+	candidate := readProjectFile(t, projectDir, candidateTerrainPath)
+
+	mustRunCLI(t, commandIn(t, output)...)
+
+	if !bytes.Equal(readProjectFile(t, projectDir, storedTerrainPath), candidate) || listedTerrain(t, projectDir) != storedTerrainPath {
+		t.Error("the printed command did not put the terrain to use")
+	}
+
+	// Once the user has put it to use it stays, and the note stays with it.
+	output = importSoundPlan(t, projectDir, bundleDir)
+	wantText(t, output, "Terrain: unchanged", "Note: "+reason+"\n")
+}
+
+// TestImportSoundPlanCountsTheReceiversOnTheTerrain pins the rest of the
+// receiver check: a surface under some of them is used, with a warning, and one
+// under all or without any is used without.
+func TestImportSoundPlanCountsTheReceiversOnTheTerrain(t *testing.T) {
+	t.Parallel()
+
+	t.Run("some", func(t *testing.T) {
+		t.Parallel()
+
+		const warning = "the terrain made from GeoTmp.geo has no height at 1 of the model's 3 receivers"
+
+		projectDir := initSoundPlanProject(t, "EPSG:25832")
+		output := importSoundPlan(t, projectDir, receiverBundle(t, [2]float64{11, 31}, [2]float64{60, 20}, [2]float64{31, 11}))
+		report := readSoundPlanReport(t, projectDir)
+
+		wantText(t, output, "Terrain: stored", "Warning: "+warning+"\n")
+		wantImportWarnings(t, output, report, warning)
+
+		if block := report.Terrain; block.Receivers == nil || *block.Receivers != (soundPlanTerrainReceivers{Total: 3, Covered: 2}) {
+			t.Errorf("receivers = %+v, want 2 of 3", block.Receivers)
+		}
+	})
+
+	t.Run("all", func(t *testing.T) {
+		t.Parallel()
+
+		projectDir := initSoundPlanProject(t, "EPSG:25832")
+		output := importSoundPlan(t, projectDir, receiverBundle(t, [2]float64{11, 31}))
+
+		if strings.Contains(output, "Warning: ") {
+			t.Errorf("a warning about a receiver on the terrain:\n%s", output)
+		}
+
+		if block := readSoundPlanReport(t, projectDir).Terrain; block.Status != soundPlanTerrainStored || *block.Receivers != (soundPlanTerrainReceivers{Total: 1, Covered: 1}) {
+			t.Errorf("terrain block = %+v, want stored, with 1 of 1 receivers", block)
+		}
+	})
+
+	t.Run("none on the surface, and the project has a terrain", func(t *testing.T) {
+		t.Parallel()
+
+		projectDir, before := projectWithOtherTerrain(t)
+		output := importSoundPlan(t, projectDir, receiverBundle(t, [2]float64{60, 20}))
+
+		wantText(t, output, "Terrain: kept as it was", "Note: the terrain made from GeoTmp.geo has no height at any receiver")
+
+		if block := readSoundPlanReport(t, projectDir).Terrain; block.Status != soundPlanTerrainKept {
+			t.Errorf("terrain block = %+v, want kept", block)
+		}
+
+		if !bytes.Equal(readProjectFile(t, projectDir, storedTerrainPath), before) {
+			t.Error("the project's terrain was replaced")
+		}
+	})
+}
+
+// TestImportSoundPlanWithAnOldCandidateItCannotRemove pins that an import whose
+// model and terrain are saved does not fail over a file it wanted to tidy away.
+// A folder that is not empty is nothing os.Remove removes on any platform.
+func TestImportSoundPlanWithAnOldCandidateItCannotRemove(t *testing.T) {
+	t.Parallel()
+
+	const warning = candidateTerrainPath + " is still there and is not from this import; it could not be removed: "
+
+	for name, files := range map[string]map[string][]byte{
+		soundPlanTerrainStored:     {"GeoTmp.geo": spGeoTmpPoints(slopeSamples()...)},
+		soundPlanTerrainNotCreated: nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			projectDir := initSoundPlanProject(t, "EPSG:25832")
+			bundleDir := writeSoundPlanBundle(t, files)
+
+			err := os.MkdirAll(filepath.Join(projectDir, filepath.FromSlash(candidateTerrainPath), "full"), 0o750)
+			if err != nil {
+				t.Fatalf("block the candidate: %v", err)
+			}
+
+			output := importSoundPlan(t, projectDir, bundleDir)
+			report := readSoundPlanReport(t, projectDir)
+
+			wantText(t, output, "Warning: "+warning)
+			wantImportWarnings(t, output, report, warning)
+
+			if report.Terrain.Status != name || report.Terrain.RemovedCandidate {
+				t.Errorf("terrain block = %+v, want %s and no removed candidate", report.Terrain, name)
+			}
+
+			if strings.Contains(output, projectDir+"/.noise/model/soundplan") || strings.Contains(output, "Removed the") {
+				t.Errorf("the warning names the project's folder, or the file counts as removed:\n%s", output)
+			}
+
+			result := importJSON(t, projectDir, bundleDir)
+			if len(result.Warnings) != 1 || !strings.HasPrefix(result.Warnings[0], warning) {
+				t.Errorf("soundplan_terrain = %+v, want the warning", result)
+			}
+		})
 	}
 }

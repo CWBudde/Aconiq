@@ -34,11 +34,13 @@ type soundPlanImportReport struct {
 	// receivers at this height, because a grid map's own metadata does not
 	// record one and the project's receivers are at facade heights that have
 	// nothing to do with it.
-	GridMapHeightM   float64                            `json:"grid_map_height_m,omitempty"`
-	RunCount         int                                `json:"run_count"`
-	CountsByKind     map[string]int                     `json:"counts_by_kind"`
-	CalcArea         *soundPlanImportCalcArea           `json:"calc_area,omitempty"`
-	CalcAreaBounds   *soundPlanBounds                   `json:"calc_area_bounds,omitempty"`
+	GridMapHeightM float64                  `json:"grid_map_height_m,omitempty"`
+	RunCount       int                      `json:"run_count"`
+	CountsByKind   map[string]int           `json:"counts_by_kind"`
+	CalcArea       *soundPlanImportCalcArea `json:"calc_area,omitempty"`
+	CalcAreaBounds *soundPlanBounds         `json:"calc_area_bounds,omitempty"`
+	// TerrainSource names what the terrain was made from, as Terrain.Source
+	// does. It is absent when this import made none.
 	TerrainSource    string                             `json:"terrain_source,omitempty"`
 	Terrain          *soundPlanTerrainReport            `json:"terrain,omitempty"`
 	GridMaps         []soundplanimport.GridMapMetadata  `json:"grid_maps,omitempty"`
@@ -114,9 +116,14 @@ func runSoundPlanImport(
 
 	// Built before anything is written, so that nothing but the writing itself
 	// can come between the model and its terrain.
-	built := buildSoundPlanTerrain(bundle.Terrain, proj.CRS, terrainPath != "")
+	receivers, err := soundPlanReceiverPoints(model)
+	if err != nil {
+		return soundPlanTerrainOutcome{}, fmt.Errorf("soundplan import produced invalid model: %w", err)
+	}
 
-	err = persistSoundPlanImport(store, proj, model, report, importReport, importReportPath, &built, terrainPath)
+	built := buildSoundPlanTerrain(bundle, receivers, proj.CRS, terrainPath != "")
+
+	err = persistSoundPlanImport(store, proj, model, report, &importReport, importReportPath, &built, terrainPath)
 	if err != nil {
 		return soundPlanTerrainOutcome{}, err
 	}
@@ -153,20 +160,22 @@ func runSoundPlanImport(
 // persistSoundPlanImport saves the model, then its terrain, and records both in
 // the import report. The model comes first: a failure in between leaves a
 // project without the new terrain, which the report and every Schall 03 run
-// say, and not one whose old model has been put on new ground.
+// say, and not one whose old model has been put on new ground. importReport is
+// complete afterwards, the terrain's warnings included.
 func persistSoundPlanImport(
 	store projectfs.Store,
 	proj *project.Project,
 	model modelgeojson.Model,
 	report modelgeojson.ValidationReport,
-	importReport soundPlanImportReport,
+	importReport *soundPlanImportReport,
 	importReportPath string,
 	built *soundPlanTerrain,
 	terrainPath string,
 ) error {
 	importReport.Terrain = unfinishedSoundPlanTerrain()
+	importReport.addWarnings(built.importWarnings)
 
-	err := persistSoundPlanArtifacts(store, proj, model, report, importReport, importReportPath)
+	err := persistSoundPlanArtifacts(store, proj, model, report, *importReport, importReportPath)
 	if err != nil {
 		return err
 	}
@@ -177,8 +186,22 @@ func persistSoundPlanImport(
 	}
 
 	importReport.Terrain = &built.report
+	importReport.TerrainSource = built.report.Source
+	importReport.addWarnings(built.importWarnings)
 
-	return writeJSONFile(importReportPath, importReport)
+	return writeJSONFile(importReportPath, *importReport)
+}
+
+// addWarnings adds the warnings that are not in the report yet. The terrain
+// repeats some of the bundle's.
+func (r *soundPlanImportReport) addWarnings(warnings []string) {
+	for _, warning := range warnings {
+		if !slices.Contains(r.Warnings, warning) {
+			r.Warnings = append(r.Warnings, warning)
+		}
+	}
+
+	slices.Sort(r.Warnings)
 }
 
 func buildSoundPlanModelAndReport(bundle *soundplanimport.ProjectBundle, projectCRS string, sourcePath string) (modelgeojson.Model, soundPlanImportReport) {
@@ -200,7 +223,6 @@ func buildSoundPlanModelAndReport(bundle *soundplanimport.ProjectBundle, project
 
 	buildingHeightM := derivedBuildingHeight(bundle.Project)
 	receiverHeightM := derivedReceiverHeight(bundle.Project)
-	terrainSource := soundPlanTerrainSource(bundle.Terrain)
 
 	warnings = append(warnings, soundPlanBundleWarnings(bundle)...)
 
@@ -262,7 +284,6 @@ func buildSoundPlanModelAndReport(bundle *soundplanimport.ProjectBundle, project
 		CountsByKind:     counts,
 		CalcArea:         calcAreaMeta,
 		CalcAreaBounds:   calcAreaBounds,
-		TerrainSource:    terrainSource,
 		GridMaps:         append([]soundplanimport.GridMapMetadata(nil), bundle.GridMaps...),
 		StandardMappings: append([]soundplanimport.StandardMapping(nil), bundle.Standards...),
 		Warnings:         warnings,
@@ -295,15 +316,6 @@ func soundPlanRunSummaries(runs []*soundplanimport.RunResult) []soundPlanImportR
 	}
 
 	return summaries
-}
-
-// soundPlanTerrainSource names the file the terrain data was recovered from.
-func soundPlanTerrainSource(terrain *soundplanimport.TerrainData) string {
-	if terrain == nil {
-		return ""
-	}
-
-	return string(terrain.Source)
 }
 
 // soundPlanBundleWarnings reports the modelling simplifications that apply to

@@ -165,21 +165,28 @@ with results produced after them.
   without the terrain, and the same as at sea level. The preview engine, which `aconiq compare` uses,
   reads no terrain and does not move. Projects already imported stay as they are until they are
   imported again. This was tested on made-up projects only.
-  - The elevations come from one source, the first that holds any: `GeoTmp.geo`, then `Höhen.txt`,
-    then the one `.dgm`. With several `.dgm` files and nothing better there is no terrain, because
-    nothing says whether they are tiles or versions. A better source that is there but cannot be used
-    is now a warning; it was passed over in silence.
+  - The elevations come from one source, the first that gives a surface: `GeoTmp.geo`, then
+    `Höhen.txt`, then the one `.dgm`. A better source that is there but cannot be used, because it is
+    broken or holds too few points, is now a warning; it was passed over in silence. With several
+    `.dgm` files and nothing better there is no terrain, because nothing says whether they are tiles
+    or versions.
+  - Heights below -500 m or above 9000 m are left out and counted, because they can be no ground, only
+    placeholders such as -9999. A line is cut where it loses a vertex.
   - A field in `Höhen.txt` that is not a finite number, a header line included, makes the file
     unusable. It used to become 0. The same holds for a coordinate in `GeoTmp.geo` or a `.dgm` that is
     not finite.
   - A project that has a terrain keeps it. The new one is then written to
     `.noise/model/soundplan-terrain.tif`, and the command that puts it to use is printed. `--terrain`
     in the same command wins.
+  - A terrain that has a height at none of the model's receivers is not put to use. It is written to
+    the same file, with the command to use it all the same. If it misses only some of them, the import
+    warns.
   - There is no elevation outside the surveyed area, and none for a project CRS in degrees. Without a
     usable terrain the import still succeeds and says why.
   - `soundplan-import-report.json` has a `terrain` block with the outcome, the counts, the extent and
-    the lowest and highest elevation; the `--json` result has the outcome and the counts as
-    `soundplan_terrain`. A `GeoTmp.geo` with points and no lines is no longer reported as `Höhen.txt`.
+    the lowest and highest elevation used; the `--json` result has the outcome and the counts as
+    `soundplan_terrain`. Its `terrain_source` names what the terrain was made from and is absent when
+    there is none; a `GeoTmp.geo` with points and no lines is no longer reported as `Höhen.txt`.
 - **numeric**, **breaking** Schall 03: reflected paths are found and shielded as the sound runs. Of the
   paths with two and three bounces only the last bounce was checked, so some were counted that miss
   an earlier wall or pass it through the inside of a building, and others were missed because a
@@ -488,7 +495,8 @@ with results produced after them.
 - The SoundPLAN cross-check currently disagrees by roughly 25 dB mean on the Schall 03 preview
   chain. It is asserted rather than hidden, and it is an open defect.
 - A project imported from SoundPLAN has no terrain if it was imported before the import made one, if
-  it holds no usable elevations, or if it holds several `.dgm` files and nothing better. Its
+  it holds no usable elevations, if it holds several `.dgm` files and nothing better, or if the terrain
+  lies under none of its receivers. Its
   `elevation_m` is an absolute Z, so the levels are computed as though the track stood that far above
   its own ground. The normative Schall 03 run warns about it. Import the project again, or a DTM with
   `aconiq import --terrain`.

@@ -1,6 +1,8 @@
 package soundplanimport
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"path/filepath"
 	"slices"
@@ -428,10 +430,13 @@ func TestLoadTerrainData_NamesItsSource(t *testing.T) {
 				t.Fatalf("warnings = %q, want %d", terrain.Warnings, len(tc.wantWarnings))
 			}
 
+			if len(terrain.Unusable) != len(tc.wantWarnings) {
+				t.Fatalf("Unusable = %+v, want %v", terrain.Unusable, tc.wantWarnings)
+			}
+
 			for i, unusable := range tc.wantWarnings {
-				if !strings.HasPrefix(terrain.Warnings[i], unusable) || !strings.Contains(terrain.Warnings[i], tc.file) {
-					t.Errorf("warnings[%d] = %q, want it to name %s and, as what is used, %s",
-						i, terrain.Warnings[i], unusable, tc.file)
+				if !strings.HasPrefix(terrain.Warnings[i], unusable) || terrain.Unusable[i].File != unusable {
+					t.Errorf("warnings[%d] = %q for %+v, want both to name %s", i, terrain.Warnings[i], terrain.Unusable[i], unusable)
 				}
 			}
 		})
@@ -524,4 +529,193 @@ func TestLoadTerrainData_DirectoryWithBrackets(t *testing.T) {
 	}
 
 	wantSource(t, terrain, TerrainSourceDGM, "RDGM0001.dgm", 1, 0)
+}
+
+// TestLoadTerrainData_ImpossibleHeights pins that a height no ground has is left
+// out of every source, that a line is cut where it loses a vertex, and that the
+// limits themselves are heights like any other.
+func TestLoadTerrainData_ImpossibleHeights(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		file    string
+		content []byte
+		points  []ElevationPoint
+		lines   [][]Point3D
+		leftOut int
+	}{
+		{
+			name: "elevation points of GeoTmp.geo", file: "GeoTmp.geo", leftOut: 2,
+			content: concat(
+				geoObjectRecord(wireTypeElevPoint, 0), geoPointRecord(1, 1, -9999, 0),
+				geoObjectRecord(wireTypeElevPoint, 0), geoPointRecord(2, 2, 100, 0),
+				geoObjectRecord(wireTypeElevPoint, 0), geoPointRecord(3, 3, 9000.5, 0),
+			),
+			points: []ElevationPoint{{X: 2, Y: 2, Z: 100}},
+		},
+		{
+			name: "a line cut in two", file: "GeoTmp.geo", leftOut: 1,
+			content: concat(
+				geoObjectRecord(wireTypeContour, 0),
+				geoPointRecord(1, 0, 10, 0), geoPointRecord(2, 0, 10, 0), geoPointRecord(3, 0, -9999, 0),
+				geoPointRecord(4, 0, 10, 0), geoPointRecord(5, 0, 10, 0),
+			),
+			lines: [][]Point3D{{{X: 1, Z: 10}, {X: 2, Z: 10}}, {{X: 4, Z: 10}, {X: 5, Z: 10}}},
+		},
+		{
+			name: "a line cut to single vertices", file: "GeoTmp.geo", leftOut: 3,
+			content: concat(
+				geoObjectRecord(wireTypeTerrainBreak, 0),
+				geoPointRecord(1, 0, 10, 0), geoPointRecord(2, 0, -500.5, 0), geoPointRecord(3, 0, 1e6, 0),
+				geoPointRecord(4, 0, 12, 0), geoPointRecord(5, 0, -9999, 0),
+			),
+			points: []ElevationPoint{{X: 1, Z: 10}, {X: 4, Z: 12}},
+		},
+		{
+			name: "Höhen.txt", file: "Höhen.txt", leftOut: 1,
+			content: []byte("1;1;-9999\n2;2;7\n"), points: []ElevationPoint{{X: 2, Y: 2, Z: 7}},
+		},
+		{
+			name: "a ground model", file: "RDGM0001.dgm", leftOut: 1,
+			content: dgmImage([]ElevationPoint{{X: 1, Y: 1, Z: 7}, {X: 2, Y: 2, Z: -9999}}, -1),
+			points:  []ElevationPoint{{X: 1, Y: 1, Z: 7}},
+		},
+		{
+			name: "the limits and 0", file: "Höhen.txt",
+			content: []byte("1;1;-500\n2;2;9000\n3;3;0\n"),
+			points:  []ElevationPoint{{X: 1, Y: 1, Z: -500}, {X: 2, Y: 2, Z: 9000}, {X: 3, Y: 3, Z: 0}},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeFixture(t, dir, tc.file, tc.content)
+
+			terrain, err := LoadTerrainData(dir)
+			if err != nil {
+				t.Fatalf("LoadTerrainData: %v", err)
+			}
+
+			points, lines := terrain.SourceGeometry()
+			if !slices.Equal(points, tc.points) {
+				t.Errorf("points = %v, want %v", points, tc.points)
+			}
+
+			if !slices.EqualFunc(lines, tc.lines, func(got ContourLine, want []Point3D) bool { return slices.Equal(got.Points, want) }) {
+				t.Errorf("lines = %v, want %v", lines, tc.lines)
+			}
+
+			if terrain.LeftOutHeights != tc.leftOut {
+				t.Errorf("LeftOutHeights = %d, want %d", terrain.LeftOutHeights, tc.leftOut)
+			}
+
+			if tc.leftOut == 0 {
+				if len(terrain.Warnings) != 0 {
+					t.Errorf("warnings = %q, want none", terrain.Warnings)
+				}
+
+				return
+			}
+
+			want := fmt.Sprintf("%s: %d ", tc.file, tc.leftOut)
+			if len(terrain.Warnings) != 1 || !strings.HasPrefix(terrain.Warnings[0], want) || strings.Contains(terrain.Warnings[0], "9999") {
+				t.Errorf("warnings = %q, want one that starts with %q and gives no height", terrain.Warnings, want)
+			}
+		})
+	}
+}
+
+// TestLoadTerrainData_OnlyImpossibleHeights pins that a source with nothing but
+// placeholders is passed over like one that holds nothing.
+func TestLoadTerrainData_OnlyImpossibleHeights(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFixture(t, dir, "GeoTmp.geo", concat(
+		geoObjectRecord(wireTypeElevPoint, 0), geoPointRecord(1, 1, -9999, 0),
+		geoObjectRecord(wireTypeContour, 0), geoPointRecord(2, 2, -9999, 0), geoPointRecord(3, 3, -9999, 0),
+	))
+	writeFixture(t, dir, "Höhen.txt", []byte("1;1;7\n"))
+
+	terrain, err := LoadTerrainData(dir)
+	if err != nil {
+		t.Fatalf("LoadTerrainData: %v", err)
+	}
+
+	wantSource(t, terrain, TerrainSourceHoehenTxt, "Höhen.txt", 1, 0)
+
+	if terrain.LeftOutHeights != 0 {
+		t.Errorf("LeftOutHeights = %d, want those of the source in use, none", terrain.LeftOutHeights)
+	}
+
+	if len(terrain.Unusable) != 1 || terrain.Unusable[0].File != "GeoTmp.geo" || !strings.Contains(terrain.Unusable[0].Reason(), "none of its 3 ") {
+		t.Errorf("Unusable = %+v, want GeoTmp.geo with its 3 elevations", terrain.Unusable)
+	}
+}
+
+// TestLoadTerrainDataAfter pins that a caller who cannot use a source gets the
+// next one, and nothing of the ones before it.
+func TestLoadTerrainDataAfter(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFixture(t, dir, "GeoTmp.geo", syntheticGeoTmp())
+	writeFixture(t, dir, "Höhen.txt", []byte("1;1;7\n2;2;7\n"))
+	writeFixture(t, dir, "RDGM0001.dgm", dgmImage([]ElevationPoint{{X: 1, Y: 1, Z: 7}}, -1))
+
+	text, err := LoadTerrainDataAfter(dir, TerrainSourceGeoTmp)
+	if err != nil {
+		t.Fatalf("after GeoTmp.geo: %v", err)
+	}
+
+	wantSource(t, text, TerrainSourceHoehenTxt, "Höhen.txt", 2, 0)
+
+	if len(text.Unusable) != 0 || len(text.Warnings) != 0 || len(text.DGMFiles) != 0 {
+		t.Errorf("terrain = %+v, want nothing but Höhen.txt", text)
+	}
+
+	dgm, err := LoadTerrainDataAfter(dir, TerrainSourceHoehenTxt)
+	if err != nil {
+		t.Fatalf("after Höhen.txt: %v", err)
+	}
+
+	wantSource(t, dgm, TerrainSourceDGM, "RDGM0001.dgm", 1, 0)
+
+	_, err = LoadTerrainDataAfter(dir, TerrainSourceDGM)
+
+	var none *NoTerrainError
+	if !errors.As(err, &none) || len(none.Unusable) != 0 {
+		t.Errorf("after the ground model: %v, want a NoTerrainError without sources", err)
+	}
+}
+
+// TestNoTerrainErrorNamesTheSourcesThatAreThere pins what a caller can tell the
+// user: the files that are there and of no use, without the folder's path.
+func TestNoTerrainErrorNamesTheSourcesThatAreThere(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	makeDir(t, dir, "GeoTmp.geo") // there, but not readable as a file
+	writeFixture(t, dir, "RDGM0001.dgm", []byte("not a ground model"))
+
+	_, err := LoadTerrainData(dir)
+
+	var none *NoTerrainError
+	if !errors.As(err, &none) {
+		t.Fatalf("error = %v, want a NoTerrainError", err)
+	}
+
+	if len(none.Unusable) != 2 || none.Unusable[0].File != "GeoTmp.geo" || none.Unusable[1].File != "RDGM0001.dgm" {
+		t.Fatalf("Unusable = %+v, want GeoTmp.geo and the ground model", none.Unusable)
+	}
+
+	for _, source := range none.Unusable {
+		if source.Reason() == "" || strings.Contains(source.Reason(), dir) {
+			t.Errorf("reason for %s = %q, want one without the folder", source.File, source.Reason())
+		}
+	}
 }

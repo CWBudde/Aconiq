@@ -52,18 +52,22 @@ There is now also a staging loader:
 
 `aconiq import --from-soundplan` makes the project's terrain from its elevations:
 
-1. **Source.** The first that holds elevations is used, and only that one: `GeoTmp.geo`, `Höhen.txt`, the `.dgm`. Several `.dgm` files without a better source give no terrain: nothing read from them so far says whether they are tiles of one terrain or versions of it. The files present decide, not those that can be read.
-2. **Surface.** `internal/geo/tin` triangulates the points together with the vertices of the contour and break lines and keeps the lines as edges. Samples at the same position are merged, at different heights to their mean. Of two lines that cross, only one stays an edge; the end points of both count.
-3. **Raster.** Cells of 2 m, coarser above 4 million cells. A cell whose centre lies outside the triangulated area has no elevation. A run reads the raster bilinearly from four cells, so up to one cell along that edge has none either.
-4. **Storage.** The raster becomes `.noise/model/terrain.tif`, unless the project has a terrain. Then that is kept and the raster goes to `.noise/model/soundplan-terrain.tif`. `--terrain` in the same command replaces all of this.
+1. **Source.** The first that gives a surface is used, and only that one: `GeoTmp.geo`, `Höhen.txt`, the `.dgm`. A source is passed over, with a warning, when it is broken, has too few different positions, has them all on one line, or is so small that no cell has its centre in it. Several `.dgm` files without a better source give no terrain: nothing read from them so far says whether they are tiles of one terrain or versions of it. The files present decide, not those that can be read.
+2. **Heights.** A height below -500 m or above 9000 m can be no ground. It is a placeholder such as -9999, or damage, and is left out. A line is cut where it loses a vertex, and a single vertex that remains counts as a point.
+3. **Surface.** `internal/geo/tin` triangulates the points together with the vertices of the contour and break lines and keeps the lines as edges. Samples at the same position are merged, at different heights to their mean. Of two lines that cross, only one stays an edge; the end points of both count.
+4. **Raster.** Cells of 2 m, coarser above 4 million cells. A cell whose centre lies outside the triangulated area has no elevation. A run reads the raster bilinearly from four cells, so up to one cell along that edge has none either.
+5. **Receivers.** The raster is asked for the ground under each receiver of the imported model, as a run asks it. If it has none under any of them, it is not put to use. If it misses some, the import warns.
+6. **Storage.** The raster becomes `.noise/model/terrain.tif`, unless the project has a terrain, which is kept, or step 5 speaks against it. Then it goes to `.noise/model/soundplan-terrain.tif`, and the import prints the command that puts it to use. `--terrain` in the same command replaces all of this.
 
 The `terrain` block of `.noise/model/soundplan-import-report.json` records the outcome:
 
-- `status`: `stored`, `kept`, `unchanged`, `not_created` (with a `reason`), `flag_given`, or `unfinished` after an import that failed before the terrain was settled.
-- `counts`: `shared_position_samples` is no fault by itself, because a closed contour line gives its first point twice. `conflicting_heights` with a large `max_height_spread_m` is worth a look, and so is `unenforced_crossings`.
-- `min_height_m` and `max_height_m` are those of the elevations read, so a placeholder such as 0 or -9999 shows there.
+- `status`: `stored`, `kept`, `unchanged`, `not_activated` (no receiver on it), `not_created` (with a `reason`), `flag_given`, or `unfinished` after an import that failed before the terrain was settled.
+- `counts`: `shared_position_samples` is no fault by itself, because a closed contour line gives its first point twice. `conflicting_heights` with a large `max_height_spread_m` is worth a look, and so is `unenforced_crossings`. `left_out_heights` counts the heights from step 2; they are in no other count.
+- `receivers`: how many the model has, and how many of them the terrain has a height at.
+- `source` and `source_file`, and `terrain_source` outside the block, name what the terrain was made from. They are absent when none was made, also under `flag_given`.
+- `min_height_m` and `max_height_m` are those of the elevations used. The heights from step 2 are not among them, but a placeholder that could be a height, such as 0, shows there.
 
-The block holds the site's extent and heights. It stays in the project folder; the log and the `--json` result carry the status, the source and the counts without them.
+The block holds the site's extent and heights. It stays in the project folder; the log carries the status, the source and the counts without them, and the `--json` result the rest of the block without them.
 
 This has been tested on synthetic projects only.
 

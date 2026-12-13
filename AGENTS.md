@@ -332,8 +332,8 @@ A project is a folder with `.noise/` containing:
 - `.noise/runs/<run-id>/provenance.json` — standard ID, version, parameters, input hashes
 - `.noise/runs/<run-id>/results/` — receiver tables, rasters, run summary
 - `.noise/model/` — import debug exports (normalized GeoJSON, dump, validation report), the DTM
-  `terrain.tif`, and after a SoundPLAN import `soundplan-import-report.json` and, if the project kept
-  another DTM, the unused `soundplan-terrain.tif`
+  `terrain.tif`, and after a SoundPLAN import `soundplan-import-report.json` and, if its
+  surface did not become the DTM, the unused `soundplan-terrain.tif`
 - `.noise/artifacts/`, `.noise/logs/` — generated artifacts and logs
 - `.noise/exports/` — export bundles
 - `.noise/cache/` — engine cache: per-run chunk caches, `shared-chunks/`, `bench/`

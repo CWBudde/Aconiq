@@ -59,6 +59,14 @@ type TerrainData struct {
 	// of one terrain or versions of it, so none is read and Source is empty.
 	UnresolvedDGMFiles []string
 
+	// Unusable are the better sources that are there but could not be used.
+	Unusable []UnusableTerrainSource
+
+	// LeftOutHeights counts the elevations of the source that were left out
+	// because no ground lies there, see MinGroundHeightM. LoadTerrainData
+	// leaves them out; what ParseGeoTmpFile answers still has them.
+	LeftOutHeights int
+
 	Warnings []string
 }
 
