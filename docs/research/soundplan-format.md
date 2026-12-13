@@ -36,7 +36,7 @@ Observed files in that fixture:
 - `GeoObjs.geo`: building footprints, building heights, nearest-building address anchors, and receiver points.
 - `GeoWand.geo`: barrier geometry, per-point heights, and `:D!` acoustic/material properties.
 - `GeoTmp.geo`: elevation points and contour/break lines, plus supplemental `.dgm` digital ground model vertex tables.
-- `Höhen.txt`: text fallback parser for elevation points.
+- `Höhen.txt`: text fallback parser for elevation points. A field that is not a finite number, a header line included, makes the file unusable.
 - `CalcArea.geo`: calculation area polygon.
 - `IOTable*.ntd`: immission-table column definitions, result-field bindings, and formulas.
 - `TS03.abs`: train-type catalog.
@@ -47,6 +47,25 @@ Observed files in that fixture:
 There is now also a staging loader:
 
 - `LoadProjectBundle(projectDir)` parses the supported inputs in one call and returns a bundle suitable for later CLI import wiring.
+
+## Terrain
+
+`aconiq import --from-soundplan` makes the project's terrain from its elevations:
+
+1. **Source.** The first that holds elevations is used, and only that one: `GeoTmp.geo`, `Höhen.txt`, the `.dgm`. Several `.dgm` files without a better source give no terrain: nothing read from them so far says whether they are tiles of one terrain or versions of it. The files present decide, not those that can be read.
+2. **Surface.** `internal/geo/tin` triangulates the points together with the vertices of the contour and break lines and keeps the lines as edges. Samples at the same position are merged, at different heights to their mean. Of two lines that cross, only one stays an edge; the end points of both count.
+3. **Raster.** Cells of 2 m, coarser above 4 million cells. A cell whose centre lies outside the triangulated area has no elevation. A run reads the raster bilinearly from four cells, so up to one cell along that edge has none either.
+4. **Storage.** The raster becomes `.noise/model/terrain.tif`, unless the project has a terrain. Then that is kept and the raster goes to `.noise/model/soundplan-terrain.tif`. `--terrain` in the same command replaces all of this.
+
+The `terrain` block of `.noise/model/soundplan-import-report.json` records the outcome:
+
+- `status`: `stored`, `kept`, `unchanged`, `not_created` (with a `reason`), `flag_given`, or `unfinished` after an import that failed before the terrain was settled.
+- `counts`: `shared_position_samples` is no fault by itself, because a closed contour line gives its first point twice. `conflicting_heights` with a large `max_height_spread_m` is worth a look, and so is `unenforced_crossings`.
+- `min_height_m` and `max_height_m` are those of the elevations read, so a placeholder such as 0 or -9999 shows there.
+
+The block holds the site's extent and heights. It stays in the project folder; the log and the `--json` result carry the status, the source and the counts without them.
+
+This has been tested on synthetic projects only.
 
 ## Verified mapping of SoundPLAN standard IDs
 

@@ -249,10 +249,11 @@ func prepareSchall03Preview(input runModuleInput, options schall03RunOptions) (s
 // must keep working, so this is a warning and not a refusal.
 //
 // It is the wrong reading for an imported project, where elevation_m is an
-// absolute Z: the SoundPLAN import writes the rail's ZTrack into it, and such a
-// project carries no DTM today because that import creates no terrain
-// artifact. There the levels are computed as though the whole site stood
-// hundreds of metres above its own ground.
+// absolute Z: the SoundPLAN import writes the rail's ZTrack into it. It stores a
+// terrain as well, but only if the SoundPLAN project holds usable elevations,
+// and a project imported before it did so has none. There the levels are
+// computed as though the whole site stood hundreds of metres above its own
+// ground.
 //
 // The DTM now does more than set that datum. It is also the terrain profile
 // Gl. 15 measures h_m against: with one, the ground under each
@@ -273,8 +274,8 @@ func warnOnUngroundedSchall03Elevation(log *runLog, terrainModel terrain.Model, 
 		"WARNING no terrain model: elevation_m is read as a height above the ground under each receiver, and " +
 			"h_m (Gl. 15) falls back to the flat-ground case (h_g + h_r)/2 because there is no terrain profile to " +
 			"measure the propagation path against. The first is correct where elevation_m means a bridge or " +
-			"embankment height, and wrong where it is an absolute Z — a SoundPLAN-imported project is the case in " +
-			"point, because its elevation_m is the rail's ZTrack and the SoundPLAN import does not yet produce a DTM. " +
+			"embankment height, and wrong where it is an absolute Z — as in a project imported from SoundPLAN without " +
+			"a terrain, whose elevation_m is the rail's ZTrack. " +
 			"Import one with `aconiq import --terrain` to put the path on real ground.",
 	)
 }

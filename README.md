@@ -65,7 +65,10 @@ one JSON document. `--help` and `--version` are the exceptions: they print text 
 
 - **GeoJSON** — the canonical model format for the main workflow
 - **GeoPackage** (`.gpkg`, with `--layer`), **FlatGeobuf** (`.fgb`), **CityGML** 1.0/2.0/3.0 (`.gml`/`.citygml`, every `BuildingPart` becomes its own building; a LoD3 `bldg:Window` in a wall becomes a window on its facade, proposed and not sensitive) — CRS auto-detected where the format carries it, otherwise `--input-crs`
-- **SoundPLAN** project directories via `--from-soundplan`
+- **SoundPLAN** project directories via `--from-soundplan`. The project's elevations (`GeoTmp.geo`,
+  else `Höhen.txt`, else its one `.dgm`) become the terrain, a 2 m raster without elevations outside
+  the surveyed area. A terrain the project already has is kept, and the command to replace it is
+  printed; `--terrain` in the same command wins
 - **OpenStreetMap** via `--from-osm "south,west,north,east"` against an Overpass endpoint
 - **LGLN LoD2 buildings** (Lower Saxony) via `--from-lgln "south,west,north,east"` — merged into
   the existing model rather than replacing it (see below)

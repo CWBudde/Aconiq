@@ -40,6 +40,7 @@ type soundPlanImportReport struct {
 	CalcArea         *soundPlanImportCalcArea           `json:"calc_area,omitempty"`
 	CalcAreaBounds   *soundPlanBounds                   `json:"calc_area_bounds,omitempty"`
 	TerrainSource    string                             `json:"terrain_source,omitempty"`
+	Terrain          *soundPlanTerrainReport            `json:"terrain,omitempty"`
 	GridMaps         []soundplanimport.GridMapMetadata  `json:"grid_maps,omitempty"`
 	StandardMappings []soundplanimport.StandardMapping  `json:"standard_mappings"`
 	Warnings         []string                           `json:"warnings,omitempty"`
@@ -89,13 +90,14 @@ func runSoundPlanImport(
 	dumpPath string,
 	reportPath string,
 	importReportPath string,
-) error {
+	terrainPath string,
+) (soundPlanTerrainOutcome, error) {
 	absoluteInput := resolvePath(store.Root(), soundPlanPath)
 	relInput := relativePath(store.Root(), absoluteInput)
 
 	bundle, err := soundplanimport.LoadProjectBundle(absoluteInput)
 	if err != nil {
-		return fmt.Errorf("load soundplan project: %w", err)
+		return soundPlanTerrainOutcome{}, fmt.Errorf("load soundplan project: %w", err)
 	}
 
 	model, importReport := buildSoundPlanModelAndReport(bundle, proj.CRS, relInput)
@@ -107,12 +109,21 @@ func runSoundPlanImport(
 			messages = append(messages, issue.Code+": "+issue.Message)
 		}
 
-		return fmt.Errorf("soundplan import produced invalid model: %s", summarizeValidationErrors(messages, 5))
+		return soundPlanTerrainOutcome{}, fmt.Errorf("soundplan import produced invalid model: %s", summarizeValidationErrors(messages, 5))
 	}
 
-	err = persistSoundPlanArtifacts(store, proj, model, report, importReport, importReportPath)
+	// Built before anything is written, so that nothing but the writing itself
+	// can come between the model and its terrain.
+	built := buildSoundPlanTerrain(bundle.Terrain, proj.CRS, terrainPath != "")
+
+	err = persistSoundPlanImport(store, proj, model, report, importReport, importReportPath, &built, terrainPath)
 	if err != nil {
-		return err
+		return soundPlanTerrainOutcome{}, err
+	}
+
+	outcome := built.report.soundPlanTerrainOutcome
+	if outcome.CandidatePath != "" {
+		outcome.ReplaceCommand = soundPlanReplaceCommand(store, outcome.CandidatePath)
 	}
 
 	state.Logger.Info(
@@ -122,6 +133,7 @@ func runSoundPlanImport(
 		outputFieldWarnings, len(importReport.Warnings),
 		"normalized", relativePath(store.Root(), normalizedPath),
 	)
+	state.Logger.Info("soundplan terrain", soundPlanTerrainLogFields(outcome)...)
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported %d features from SoundPLAN project %s\n", len(model.Features), relInput)
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Normalized GeoJSON: %s\n", relativePath(store.Root(), normalizedPath))
@@ -133,7 +145,40 @@ func runSoundPlanImport(
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Import warnings: %d\n", len(importReport.Warnings))
 	}
 
-	return nil
+	printSoundPlanTerrain(cmd, outcome)
+
+	return outcome, nil
+}
+
+// persistSoundPlanImport saves the model, then its terrain, and records both in
+// the import report. The model comes first: a failure in between leaves a
+// project without the new terrain, which the report and every Schall 03 run
+// say, and not one whose old model has been put on new ground.
+func persistSoundPlanImport(
+	store projectfs.Store,
+	proj *project.Project,
+	model modelgeojson.Model,
+	report modelgeojson.ValidationReport,
+	importReport soundPlanImportReport,
+	importReportPath string,
+	built *soundPlanTerrain,
+	terrainPath string,
+) error {
+	importReport.Terrain = unfinishedSoundPlanTerrain()
+
+	err := persistSoundPlanArtifacts(store, proj, model, report, importReport, importReportPath)
+	if err != nil {
+		return err
+	}
+
+	err = built.settle(store, proj, terrainPath)
+	if err != nil {
+		return err
+	}
+
+	importReport.Terrain = &built.report
+
+	return writeJSONFile(importReportPath, importReport)
 }
 
 func buildSoundPlanModelAndReport(bundle *soundplanimport.ProjectBundle, projectCRS string, sourcePath string) (modelgeojson.Model, soundPlanImportReport) {
@@ -258,16 +303,7 @@ func soundPlanTerrainSource(terrain *soundplanimport.TerrainData) string {
 		return ""
 	}
 
-	switch {
-	case len(terrain.ContourLines) > 0:
-		return "GeoTmp.geo"
-	case len(terrain.ElevationPoints) > 0:
-		return "Höhen.txt"
-	case len(terrain.DGMFiles) > 0:
-		return ".dgm"
-	}
-
-	return ""
+	return string(terrain.Source)
 }
 
 // soundPlanBundleWarnings reports the modelling simplifications that apply to
