@@ -503,13 +503,13 @@ func parseSchall03FzComposition(where string, object map[string]any) ([]schall03
 // marked reflective additionally becomes a ReflectingWall, because Gl. 19-20
 // treats the two effects separately.
 //
-// Every panel of one polyline carries that polyline's ObstacleID, so lateral
-// diffraction (Nr. 6.5) rounds only the polyline's free ends.  Without it an
-// interior vertex of a three-point barrier is a Seitenkante, and since
-// barrierDz is 10·lg(3 + …) any z > 0 however small caps the whole wall at
-// about 4.8 dB per band.  The ReflectingWall a reflective barrier emits carries
-// the same ObstacleID: round the obstacle a path bounced off, only a free end in
-// front of the wall counts.
+// Every panel of one polyline carries that polyline's ObstacleID, so a side way
+// (Nr. 6.5) goes round all of the polyline, and its width for Gl. 17 is that of
+// all of it.  Without it an interior vertex of a three-point barrier is a
+// Seitenkante, and since D_z is 10·lg(3 + …) any z > 0 however small caps the
+// whole wall at about 4.8 dB per band.  The ReflectingWall a reflective barrier
+// emits carries the same ObstacleID: round the obstacle a path bounced off, only
+// a corner in front of the wall counts.
 func appendSchall03Barriers(scene *schall03NormativeScene, feature modelgeojson.Feature, featureIndex int) error {
 	if feature.HeightM == nil || *feature.HeightM <= 0 {
 		return validationErrorf("barrier feature %q requires height_m > 0", feature.ID)
@@ -592,9 +592,9 @@ func appendSchall03Barriers(scene *schall03NormativeScene, feature modelgeojson.
 // levels for every model that never asked for it and because reflection paths
 // are enumerated to MaxReflectionOrder over every facade.
 //
-// The panels of one footprint share an ObstacleID: a lateral path may round the
-// footprint's outermost silhouette vertex, never the end of a single wall
-// panel, which would run straight through the building.  Courtyards are part of
+// The panels of one footprint share an ObstacleID: a side way goes round the
+// whole footprint, never round the end of a single wall panel, which would run
+// straight through the building.  Courtyards are part of
 // that obstacle, their panels numbered by BarrierSegment.Yard.  The footprint's
 // ReflectingWalls carry that same ObstacleID: round the building a path bounced
 // off, only a corner in front of the wall counts, a wing's say.  Reflective is
@@ -692,7 +692,7 @@ func appendSchall03Ring(scene *schall03NormativeScene, featureID string, ring []
 // derivable from it alone — a `MultiPolygon` named `house` and a separate
 // polygon named `house-01` are both legal, model validation only checks the
 // original ids, and merging their panels into one obstacle would silently move
-// numbers: the lateral candidate set, the group's top height and the
+// numbers: the ways round the group, its width, its top height and the
 // coincident-crossing dedupe all read the group as one building.
 //
 // The feature's kind and its index in the model come first and pin the identity

@@ -22,8 +22,8 @@ import (
 //     building, off a neighbour's party wall seen from the own side say, is
 //     none (ownHouse). That no path bounces off the inner side of a building's
 //     wall holds at every receiver; see reflection_search.go.
-//   - Shielding: the own facade's panels stay in the scene, because the lateral
-//     paths round the whole obstacle, and a ring with a gap would offer them
+//   - Shielding: the own facade's panels stay in the scene, because the ways
+//     round the house pass all of it, and a ring with a gap would offer them
 //     its ends. Only their crossings are ignored (BarrierSegment.transparent).
 //     The rest of the building shields on.
 //   - At a corner: a panel through the receiver's point, the flank or a

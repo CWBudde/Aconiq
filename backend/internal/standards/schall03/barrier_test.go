@@ -199,7 +199,7 @@ func TestAbarLateralSingleBarrier(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// D_z capped at 20 dB (single) and 25 dB (double)
+// D_z over the top capped at 20 dB (single) and 25 dB (double)
 // ---------------------------------------------------------------------------
 
 func TestDzCappedSingle(t *testing.T) {
@@ -213,7 +213,7 @@ func TestDzCappedSingle(t *testing.T) {
 		D:              1.0,
 		Z:              1999.0,
 		IsDouble:       false,
-		TopDiffraction: false,
+		TopDiffraction: true,
 	}
 
 	var agrZero BeiblattSpectrum
@@ -238,7 +238,7 @@ func TestDzCappedDouble(t *testing.T) {
 		Z:              1999.0,
 		E:              1.0,
 		IsDouble:       true,
-		TopDiffraction: false,
+		TopDiffraction: true,
 	}
 
 	var agrZero BeiblattSpectrum
@@ -248,6 +248,30 @@ func TestDzCappedDouble(t *testing.T) {
 	for f := range NumBeiblattOctaveBands {
 		if abar[f] > DzCapDouble+0.001 {
 			t.Errorf("band %d: A_bar %.4f exceeds double-barrier cap %.4f", f, abar[f], DzCapDouble)
+		}
+	}
+}
+
+// The limit is for the way over the top. Round the end of the same screen, D_z is
+// what Gl. 21 gives.
+func TestDzRoundAnEndIsNotCapped(t *testing.T) {
+	t.Parallel()
+
+	single := BarrierGeometry{Ds: 1000, Dr: 1000, D: 1, Z: 1999}
+	double := single
+	double.E, double.IsDouble = 1, true
+
+	for _, geom := range []BarrierGeometry{single, double} {
+		for f, got := range ComputeAbar(geom, BeiblattSpectrum{}) {
+			lambda, c3 := 340/BeiblattOctaveBandFrequencies[f], 1.0
+			if geom.IsDouble {
+				c3 = c3Multiple(lambda, geom.E)
+			}
+
+			want := 10 * math.Log10(3+40/lambda*c3*1999*kmet(1000, 1000, 1, 1999))
+			if want < 40 || !(math.Abs(got-want) < 1e-9) {
+				t.Errorf("band %d, double %v: A_bar %.4f dB, want %.4f dB", f, geom.IsDouble, got, want)
+			}
 		}
 	}
 }

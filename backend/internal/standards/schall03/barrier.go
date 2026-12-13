@@ -13,10 +13,11 @@ const c2Strecke = 40.0
 // Umschlagbahnhöfe) per Gl. 21 note.
 const c2Rangierbahnhof = 20.0
 
-// DzCapSingle is the maximum allowed D_z for a single diffraction edge (dB).
+// DzCapSingle is the maximum allowed D_z of the way over a single diffraction
+// edge (dB).
 const DzCapSingle = 20.0
 
-// DzCapDouble is the maximum allowed D_z for double diffraction (dB).
+// DzCapDouble is the maximum allowed D_z of the way over two edges or more (dB).
 const DzCapDouble = 25.0
 
 // BarrierGeometry holds the geometry parameters for one source–barrier–receiver
@@ -209,10 +210,20 @@ func ComputeAbarYard(geom BarrierGeometry, agrBandValues BeiblattSpectrum) Beibl
 //
 // agrBandValues supplies A_gr per octave band (for top diffraction paths).
 // If geom.TopDiffraction is false, agrBandValues is ignored.
+//
+// D_z is limited to DzCapSingle or DzCapDouble for top diffraction only. Nr. 6.5
+// gives the limit for "dünne" and "dicke Schallschirme", so Aconiq reads it as
+// one of the way through the thickness of a screen. Limited, the way round the
+// end of a wall several hundred metres long would let through as much as the way
+// over it.
 func ComputeAbar(geom BarrierGeometry, agrBandValues BeiblattSpectrum) BeiblattSpectrum {
 	dzCap := DzCapSingle
 	if geom.IsDouble {
 		dzCap = DzCapDouble
+	}
+
+	if !geom.TopDiffraction {
+		dzCap = math.Inf(1)
 	}
 
 	var result BeiblattSpectrum

@@ -5,20 +5,20 @@
       "x": 0,
       "y": 45,
       "height_m": 3.5,
-      "LpAeqDay": 58.375986,
-      "LpAeqNight": 52.355386,
-      "LrDay": 58.375986,
-      "LrNight": 52.355386
+      "LpAeqDay": 58.356883,
+      "LpAeqNight": 52.336283,
+      "LrDay": 58.356883,
+      "LrNight": 52.336283
     },
     {
       "id": "r_beside_house",
       "x": 80,
       "y": 45,
       "height_m": 3.5,
-      "LpAeqDay": 66.021165,
-      "LpAeqNight": 60.000565,
-      "LrDay": 66.021165,
-      "LrNight": 60.000565
+      "LpAeqDay": 66.023119,
+      "LpAeqNight": 60.002519,
+      "LrDay": 66.023119,
+      "LrNight": 60.002519
     }
   ]
 }

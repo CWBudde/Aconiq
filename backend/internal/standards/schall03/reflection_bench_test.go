@@ -96,3 +96,63 @@ func BenchmarkReflectedLevel(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkShieldedDirectLevel is one receiver beside 600 m of track without
+// reflections, behind what most shields a track: a noise barrier of one panel
+// and of many, and rows of houses, of which a path crosses several and goes
+// round all of them.
+func BenchmarkShieldedDirectLevel(b *testing.B) {
+	barrier := func(panels int) []schall03.BarrierSegment {
+		out := make([]schall03.BarrierSegment, 0, panels)
+		step := 600 / float64(panels)
+
+		for i := range panels {
+			x := -300 + float64(i)*step
+			out = append(out, schall03.BarrierSegment{
+				A: geo.Point2D{X: x, Y: 5}, B: geo.Point2D{X: x + step, Y: 5}, TopHeightM: 3, ObstacleID: "barrier",
+			})
+		}
+
+		return out
+	}
+
+	_, houses := benchStreet(80, 12, 10, 10)
+
+	for _, c := range []struct {
+		name     string
+		barriers []schall03.BarrierSegment
+		y        float64
+	}{
+		{"barrier", barrier(1), 50},
+		{"barrier,panels=200", barrier(200), 50},
+		{"houses=80", houses, 140},
+		{"houses=80,barrier", append(barrier(1), houses...), 140},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			op, err := schall03.NewTrainOperationFromZugart("ICE-1-Zug", 4, 2)
+			if err != nil {
+				b.Fatal(err)
+			}
+
+			scene := schall03.NormativeScene{
+				Segments: []schall03.TrackSegment{{
+					ID:              "track",
+					TrackCenterline: []geo.Point2D{{X: -300}, {X: 300}},
+					StreckeMaxKPH:   250,
+					Operations:      []schall03.TrainOperation{*op},
+				}},
+				Barriers: c.barriers,
+			}
+			receiver := schall03.ReceiverInput{ID: "r", Point: geo.Point2D{X: 3, Y: c.y}, HeightM: 4}
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := schall03.ComputeNormativeReceiverLevelsForScene(receiver, scene)
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

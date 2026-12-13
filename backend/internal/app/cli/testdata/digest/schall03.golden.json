@@ -2,10 +2,10 @@
   "standard": "schall03",
   "fixture": "phase18/schall03_normative_model.geojson",
   "files": {
-    "receivers.csv": "sha256:678eeef7a3ff0392b82d23d982e70f7dc7d4fd2569b5e62de285e6a78db9c51b bytes=10817",
-    "receivers.json": "sha256:a10b0c54423fdd16c5f79ea1e8bdc4ba94525b207794d1a514d146b5db9ccaa8 bytes=21649",
-    "run-summary.json": "sha256:4dd3854c1b0928458a3e64a64bdcce78cf1e8ce3bb259453f1f1ee05b47a0498 bytes=486",
-    "schall03.bin": "sha256:e4cc0ed26c1212985ce763d0b93de0a3937bb7c22399b500edafcef70ea2c76d bytes=3024",
+    "receivers.csv": "sha256:d0ec8800ead7d941d76a6008864bb14262fa4d6df30dc13a87ed9e21156304c2 bytes=10816",
+    "receivers.json": "sha256:2381008f1f6d4b665f86abef2b9323c1ad0e1ab95298cd39c24da394506d97bc bytes=21648",
+    "run-summary.json": "sha256:3895ab4e57ac0f41d8d3c25829c6c972bf09d8193299e5ee1cb4d0c36175c7d9 bytes=486",
+    "schall03.bin": "sha256:7885dbfe72bf8ec7b87f2a788a5aff04c01c4c97eeb867b58f50339f6cc13548 bytes=3024",
     "schall03.json": "sha256:36e008468683206939a3606853f6f563c61fc8f550f119291ad5a0a799c6935e bytes=348"
   },
   "run_summary": {
@@ -16,7 +16,7 @@
     "grid_height": 7,
     "grid_width": 27,
     "model_version": "anlage2-2014-strecke-v1",
-    "output_hash": "6266d15698191a89f0a0ca16e3bd62c2b2b716ba914de318421cec8700b5c9d1",
+    "output_hash": "ae56dbd6c631f377c075aebb643c5843de3a31cb56d0f91619dc8cd466310cea",
     "project_crs": "EPSG:25832",
     "receiver_count": 189,
     "receiver_mode": "auto-grid",

@@ -104,7 +104,7 @@
     {
       "name": "b3_lateral_diffraction",
       "category": "propagation",
-      "description": "ICE-1-Zug behind a 16 m long, 12 m high barrier: the lateral path around the barrier end is per-band cheaper than the top path (Gl. 18)",
+      "description": "ICE-1-Zug behind a 16 m long, 12 m high barrier: the ways round its ends (Gl. 18) let more through than the way over it, and all three add up (Gl. 29)",
       "scenario_path": "ci_safe/b3_lateral_diffraction.scenario.json",
       "expected_path": "ci_safe/b3_lateral_diffraction.expected.json",
       "tolerance_db": 0.0001
@@ -128,7 +128,7 @@
     {
       "name": "b6_building_footprint",
       "category": "propagation",
-      "description": "ICE-1-Zug behind a closed 40 m x 12 m, 9 m high building footprint carrying one extra front-wall vertex: the footprint shields per Nr. 6.4/6.5, its front and back wall form the double edge of Gl. 22, and a lateral path may round only its silhouette corners — never the interior vertex, which lies inside the building",
+      "description": "ICE-1-Zug behind a closed 40 m x 12 m, 9 m high building footprint carrying one extra front-wall vertex: the footprint shields per Nr. 6.4/6.5, its front and back wall form the double edge of Gl. 22, and the ways round it touch its corners alone — never the interior vertex, which lies inside the building",
       "scenario_path": "ci_safe/b6_building_footprint.scenario.json",
       "expected_path": "ci_safe/b6_building_footprint.expected.json",
       "tolerance_db": 0.0001

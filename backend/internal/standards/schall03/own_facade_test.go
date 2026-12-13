@@ -43,7 +43,7 @@ func TestSceneForReceiverWithoutLinkIsTheScene(t *testing.T) {
 
 // The own panel comes first in the scene and the ray passes through the
 // corner it shares with the flank: ignoring the own crossing must leave the
-// flank's, and the obstacle's silhouette must keep every corner.
+// flank's, and the obstacle must keep every corner.
 func TestOwnFacadeCrossingIsIgnoredBeforeTheCornerDedupe(t *testing.T) {
 	t.Parallel()
 
@@ -62,11 +62,15 @@ func TestOwnFacadeCrossingIsIgnoredBeforeTheCornerDedupe(t *testing.T) {
 		t.Fatalf("linked: want one crossing, of the flank (panel 1), got %+v", crossed)
 	}
 
-	want := obstacleLateralCandidates(source, receiver, obstacleOf(panels, &crossed[0].Barrier))
-	got := obstacleLateralCandidates(source, receiver, obstacleOf(scene.Barriers, &crossed[0].Barrier))
+	want := []geo.Point2D{{X: -5, Y: 20}, {X: 5, Y: 20}, {X: 5, Y: 30}, {X: -5, Y: 30}}
+	got := make([]geo.Point2D, 0, len(want))
 
-	if !slices.Equal(got, want) || len(scene.Barriers) != len(panels) {
-		t.Errorf("lateral candidates %v, want the whole ring's %v", got, want)
+	for _, v := range newPathShielding(scene.Barriers).obstacleAt(1).vertices {
+		got = append(got, v.at)
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("corners to go round %v, want the whole ring's %v", got, want)
 	}
 }
 

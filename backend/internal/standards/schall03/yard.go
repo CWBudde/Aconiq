@@ -1,20 +1,16 @@
 package schall03
 
-import (
-	"slices"
-
-	"github.com/aconiq/backend/internal/geo"
-)
+import "github.com/aconiq/backend/internal/geo"
 
 // Courtyards: the holes of a building's footprint.
 //
 // A hole's walls are panels and reflecting walls of the building's obstacle,
 // numbered by yard (BarrierSegment.Yard). A building with a yard is an obstacle
-// like any other, but for lateral diffraction (Nr. 6.5). The only way between a
-// yard and the outside, or another yard, is over the roof, so a path with such
-// a leg has no lateral variant: not round this building, nor round any other
-// obstacle on any of its legs, because A_bar is one value for the whole path. A
-// leg within one yard has none round this building.
+// like any other, but for the ways round it (Nr. 6.5). The only way between a
+// yard and the outside, or another yard, is over the roof, and from within a
+// yard there is no way round the building. A way to one side goes round all
+// obstacles on the path, so where such a building stands in the way of a leg
+// that starts or ends in its yard, the path has no side way at all.
 //
 // Which side of the building a leg leads to is a question of where it runs, so
 // it is asked of the leg's own ends, its bounces included, and never of an
@@ -53,8 +49,4 @@ func yardAt(panels []BarrierSegment, p geo.Point2D) int {
 	}
 
 	return 0
-}
-
-func (g obstacleGroup) hasYard() bool {
-	return slices.ContainsFunc(g.segments, func(b BarrierSegment) bool { return b.Yard != 0 })
 }
