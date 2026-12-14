@@ -63,8 +63,8 @@ const onLineToleranceM = geo.HullCollinearToleranceM
 // footprint crosses two of its walls, and the others carry the corners a string
 // touches.
 type obstacle struct {
-	name string // ObstacleID
-	topM float64
+	name string  // ObstacleID
+	topM float64 // the highest top of its panels, which may lie under 0 m
 
 	// vertices are the corners, each once, in the order of the panels.
 	vertices []obstacleVertex
@@ -117,7 +117,10 @@ func (s *pathShielding) obstacleAt(i int) *obstacle {
 		return s.known[i]
 	}
 
-	o := &obstacle{name: s.barriers[i].ObstacleID}
+	// The top is sought from below every height: a low noise wall lowered under
+	// the ground plane (NormativeScene.withLowNoiseWalls) has a top below 0 m,
+	// and starting from 0 would raise it there.
+	o := &obstacle{name: s.barriers[i].ObstacleID, topM: math.Inf(-1)}
 	seen := make(map[vertexKey]int)
 
 	if o.name == "" {

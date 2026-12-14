@@ -558,6 +558,36 @@ vertex pair becomes one barrier panel of that height.
 - `schall03_wall_surface`: Tabelle 18 category used when the barrier reflects —
   `hard` (default), `building`, `absorbing`, `highly-absorbing`.
 
+A low noise wall is computed lower than it is built (Nr. 6.5). A panel whose
+nearest point is less than 2 m from the nearest track axis (the centerline of a
+`source` carrying `schall03_operations`), and whose top stands more than 0.5 m
+and less than 1.0 m above that track's Schienenoberkante, is computed with that
+height above the rail reduced by 30 percent. Both limits are excluded: a top
+exactly 0.5 m or 1.0 m above the rail, or a panel exactly 2 m from the axis,
+keeps its height.
+
+- The height above the rail, h_LSW, is the ground where the panel is nearest
+  to the track, plus `height_m`, less the track's `elevation_m`. A panel
+  parallel to the track is nearest along a stretch, and the ground is read at
+  the middle of it, whichever way the panel and the track are drawn; points
+  less than 1 µm farther away count as equally near. Without a terrain the
+  ground is Z = 0, so on level ground with the rail on it h_LSW is `height_m`;
+  beside a rail 2 m up an embankment, a wall 2.8 m high is a low wall. Where an
+  imported terrain has no height under that point, the panel keeps its height.
+- The wall's foot stays where it is: the panel is computed `height_m` − 0.3·h_LSW
+  high, for shielding and, on a reflective barrier, for the reflecting wall as
+  well. `schall03_base_height_m` does not change, and the input checks read the
+  height as built.
+- Each panel is judged on its own, so a polyline that turns away from the track
+  can be a low wall near it and a full-height one further on. A panel that
+  reaches into the 2 m zone at one end only is lowered all along.
+- Of two tracks equally near a panel, the first in the model decides.
+- A `building` is no Schallschutzwand and is never lowered. Every panel of a
+  `building` feature carries the feature's id as its building reference, which
+  is what marks it as one; a scene assembled outside the GeoJSON import, as a
+  library call or a JSON scenario, has to set `building_ref` on a building's
+  panels for the same effect.
+
 On a `building` feature (`Polygon`, `height_m` required):
 
 Every edge becomes a shielding panel of the building's height, and all panels of

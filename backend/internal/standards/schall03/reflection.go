@@ -42,7 +42,7 @@ func Table18AbsorptionLoss(surface WallSurfaceType) float64 {
 type ReflectingWall struct {
 	A       geo.Point2D     `json:"a"`        // first endpoint
 	B       geo.Point2D     `json:"b"`        // second endpoint
-	HeightM float64         `json:"height_m"` // wall height above ground [m]
+	HeightM float64         `json:"height_m"` // wall height above ground [m], as built; see BarrierSegment.TopHeightM
 	Surface WallSurfaceType `json:"surface"`  // acoustic surface category (Table 18)
 	// ObstacleID names the physical obstacle this facade belongs to, in the
 	// same namespace as BarrierSegment.ObstacleID.  A building is reflector
@@ -56,7 +56,9 @@ type ReflectingWall struct {
 	// BuildingRef is the building feature this wall is part of, as a receiver's
 	// facade link names it (geo.FacadeKey.BuildingRef), and empty on anything
 	// that is not a building. ObstacleID cannot serve: it is one part of one
-	// feature, and internal.
+	// feature, and internal. As on BarrierSegment, it is what tells a building
+	// from a wall for Nr. 6.5: a wall with none may be lowered as a low noise
+	// wall.
 	BuildingRef string `json:"building_ref,omitempty"`
 	// InteriorSide is the side of A→B the building's interior lies on, and
 	// none for a free-standing wall or an unstated one.
@@ -69,9 +71,13 @@ type ReflectingWall struct {
 	// through. It is set per receiver by NormativeScene.forReceiver; see
 	// endsPathAt.
 	ownHouse *ownHouse
+
+	// asBuiltHeightM is BarrierSegment.asBuiltTopM for a wall.
+	asBuiltHeightM float64
 }
 
-// Validate checks the wall for geometric and physical validity.
+// Validate checks the wall for geometric and physical validity, as built; see
+// BarrierSegment.Validate.
 func (w ReflectingWall) Validate() error {
 	if !w.A.IsFinite() || !w.B.IsFinite() {
 		return errors.New("ReflectingWall: endpoints must be finite")
@@ -81,7 +87,12 @@ func (w ReflectingWall) Validate() error {
 		return errors.New("ReflectingWall: wall has zero length")
 	}
 
-	if math.IsNaN(w.HeightM) || math.IsInf(w.HeightM, 0) || w.HeightM <= 0 {
+	height := w.HeightM
+	if w.asBuiltHeightM != 0 {
+		height = w.asBuiltHeightM
+	}
+
+	if math.IsNaN(height) || math.IsInf(height, 0) || height <= 0 {
 		return errors.New("ReflectingWall: HeightM must be finite and > 0")
 	}
 
