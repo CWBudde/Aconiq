@@ -155,6 +155,37 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** Schall 03: the sound goes over and round the obstacles on its way, and the
+  energies of these ways add up (Nr. 6.5, Gl. 29). Only the way that let the most through counted, band
+  by band. Schall 03 levels move behind almost every barrier and building, up and down; paths that
+  nothing obstructs compute bit for bit as before.
+  - The ways round the left and the right each go round all obstacles on the path together, like a
+    string pulled tight, with as many corners as it touches (Gl. 22). Each obstacle used to have its own
+    way round one corner, which ran through all the others: a shed of 3 m × 3 m behind a 1000 m wall
+    took the wall's 18.7 dB at 1 kHz down to 10.6 dB. Now the shed changes nothing.
+  - An obstacle counts in an octave band only if it is wider than the wavelength (Gl. 17), across the
+    path and over all its panels: wider than 5.40 m at 63 Hz.
+  - The limit of 20 and 25 dB holds for the way over the top only. This and other readings of the text
+    are declared in the conformance document, deviation 8, with what is still missing.
+  - A wall that ends exactly on the sight line no longer gives 20 dB. It gives a little less than
+    4.77 dB, as one that ends a millimetre past it does.
+  - A receiver without a facade link that stands exactly on a building's edge, with the track in front
+    of it, reads 1.68 dB below free field. It read 19.08 dB below it, as if it stood behind the house.
+  - Measured with a receiver 50 m from 600 m of track, unless a fixture is named:
+
+    | Scene                                           | Before   | Now      |
+    | ----------------------------------------------- | -------- | -------- |
+    | Wall 2 km long, 4 m high                        | 53.56 dB | 53.57 dB |
+    | House 10 m × 10 m, 6 m high                     | 60.15 dB | 60.20 dB |
+    | House 50 m × 15 m, 10 m high                    | 52.22 dB | 52.16 dB |
+    | The 2 km wall and the small house behind it     | 53.59 dB | 51.60 dB |
+    | Closed row of houses 10 m × 10 m, 8 m high      | 52.40 dB | 44.77 dB |
+    | Three walls in a row (`b4_three_edge_barriers`) | 47.41 dB | 45.69 dB |
+    | Yard window of a closed block (facade pilot)    | 39.88 dB | 31.88 dB |
+
+    The way over the roofs alone gives 30.96 dB at the yard window. The other CI-safe cases with a
+    barrier or a building move by no more than 0.02 dB.
+  - The engine's shared chunk cache moves to `engine-chunk-v9`.
 - **numeric**, **breaking** A SoundPLAN import stores a terrain. It used to note which file holds the
   elevations and leave them there, so a run put the ground at 0 while the tracks kept their height
   above sea level. `aconiq import --from-soundplan` now triangulates the elevations, with contour and

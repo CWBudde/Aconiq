@@ -53,8 +53,10 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // its legs. So is v7: the own facade no longer shields an RLS-19 receiver that
 // is linked to it and lies slightly behind it. And v8: Schall 03 finds every
 // reflected path of two and three bounces and no other, and shields it along its
-// legs.
-const chunkCacheFormatVersion = "engine-chunk-v8"
+// legs. And v9: Schall 03 adds up the ways over and round the obstacles on a path,
+// pulls the latter round all of them together, and counts an obstacle only where
+// it is wider than the wavelength.
+const chunkCacheFormatVersion = "engine-chunk-v9"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}

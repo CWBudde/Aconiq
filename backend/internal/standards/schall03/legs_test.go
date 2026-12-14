@@ -156,7 +156,7 @@ func TestLegShieldingEqualsTheHandMirroredScene(t *testing.T) {
 				})
 				edges := SelectDiffractionEdges(legSourceH, legReceiverH, p.TotalDist, crossed)
 				top := ComputeAbar(ComputeBarrierGeometryFromEdges(edges, legSourceH, legReceiverH, p.TotalDist), BeiblattSpectrum{})
-				sideways[p.Order] += boolCount(energeticTotalSpectrum(want) < energeticTotalSpectrum(top)-0.1)
+				sideways[p.Order] += boolCount(want[7] < top[7]-0.1)
 			}
 		}
 	}
@@ -233,14 +233,14 @@ func TestLegShieldingSeesAScreenOnEveryLeg(t *testing.T) {
 			}
 		}
 
-		// No more than the way over the top of all of them, and no less than
-		// the 10·lg 3 that Gl. 21 gives the least detour.
+		// Less than the way over the top of all of them, for the ways round
+		// them add to it.
 		top := ComputeAbar(ComputeBarrierGeometryFromEdges(edges, legSourceH, legReceiverH, p.TotalDist), BeiblattSpectrum{})
 
 		got := s.attenuation(legSourceH, legReceiverH, BeiblattSpectrum{})
 		for f := range got {
-			if !(got[f] > 4.7) || got[f] > top[f]+1e-9 {
-				t.Errorf("path %v, band %d: %.3f dB, want more than 4.7 and at most the %.3f dB over the top", sequence, f, got[f], top[f])
+			if !(got[f] > 2) || got[f] >= top[f] {
+				t.Errorf("path %v, band %d: %.3f dB, want more than 2 and less than the %.3f dB over the top", sequence, f, got[f], top[f])
 			}
 		}
 	}
@@ -360,17 +360,11 @@ func TestLegShieldingByTheReflectingHousesOwnWing(t *testing.T) {
 	want := ComputeAbar(ComputeBarrierGeometryFromEdges(edges, legSourceH, legReceiverH, total), BeiblattSpectrum{})
 
 	// On the tip's side of the leg the house reaches furthest at (−80, 0), on
-	// the long wall's line, and in front of it at the wing's corner (20, 17).
-	direct := math.Hypot(total, legReceiverH-legSourceH)
-
-	tip, ok := lateralPathAbar(p.EffectiveSource(), receiver, geo.Point2D{X: 20, Y: 17}, legSourceH, legReceiverH, wingTopM, direct)
-	if !ok {
-		t.Fatal("no way round the wing's tip")
-	}
-
-	for f := range want {
-		want[f] = math.Min(want[f], tip[f])
-	}
+	// the long wall's line, and in front of it at the wing's corner (20, 17). A
+	// string round that corner clears the tip's other one, (30, 17). There is no
+	// way on the other side, where the wing joins the house.
+	toTip, fromTip := geo.Distance(p.EffectiveSource(), geo.Point2D{X: 20, Y: 17}), geo.Distance(geo.Point2D{X: 20, Y: 17}, receiver)
+	want = addedUp(want, abarRound(total, legSourceH, legReceiverH, toTip, fromTip))
 
 	assertSpectrum(t, "wing", s.attenuation(legSourceH, legReceiverH, BeiblattSpectrum{}), want, 1e-9)
 
@@ -385,6 +379,47 @@ func TestLegShieldingByTheReflectingHousesOwnWing(t *testing.T) {
 	}
 
 	assertSpectrum(t, "wing, the other way", back.attenuation(legReceiverH, legSourceH, BeiblattSpectrum{}), want, 1e-9)
+}
+
+// Where the wing joins the long wall, a step and an oriel stand out in front of
+// the wall, on the side of the path on which the wing closes the way. No string
+// goes round them, for it would run through the wing. That side has the one
+// corner it had: the outermost in front of the wall.
+func TestLegShieldingBesideTheFootOfAWing(t *testing.T) {
+	t.Parallel()
+
+	ring := []geo.Point2D{
+		{X: -80, Y: -70},
+		{X: 30, Y: -70},
+		{X: 30, Y: 8},
+		{X: 31, Y: 8},
+		{X: 31, Y: 9},
+		{X: 30, Y: 9},
+		{X: 30, Y: 17},
+		{X: 20, Y: 17},
+		{X: 20, Y: 1},
+		{X: 19, Y: 1},
+		{X: 19, Y: 0},
+		{X: -80, Y: 0},
+		{X: -80, Y: -70},
+	}
+	panels := ringBarriers(ring, wingTopM, "house")
+	wall := ReflectingWall{
+		A: ring[10], B: ring[11], HeightM: wingTopM, ObstacleID: "house", InteriorSide: geo.RingInteriorSide(ring[:12]),
+	}
+
+	source, receiver := geo.Point2D{X: -60, Y: 30}, geo.Point2D{X: 60, Y: 30}
+	p := onePath(t, source, receiver, []ReflectingWall{wall}, 0) // bounces at (0, 0)
+
+	s := newPathShielding(panels)
+	s.along(source, receiver, p, []ReflectingWall{wall})
+	s.attenuation(legSourceH, legReceiverH, BeiblattSpectrum{})
+
+	// (20, 1) as it lies to the line from the image source (−60, −30) to the
+	// receiver, which runs along (2, 1)/√5.
+	corner := geo.Point2D{X: (80*2 + 31) / math.Sqrt(5), Y: (80 - 31*2) / math.Sqrt(5)}
+
+	assertCorners(t, "beside the foot", s.sides[rightSide].corners, corner)
 }
 
 // lightWellHouse is an L-shaped house 15 m high with its long wall, wall 4, on
@@ -562,7 +597,7 @@ func TestLegShieldingIntoAYardIsOverTheRoof(t *testing.T) {
 	t.Parallel()
 
 	walls, panels := yardScene(yardBlockRings())
-	post := BarrierSegment{A: geo.Point2D{X: 0, Y: 60}, B: geo.Point2D{X: 4, Y: 60}, TopHeightM: 8, ObstacleID: "post"}
+	post := BarrierSegment{A: geo.Point2D{X: -1, Y: 60}, B: geo.Point2D{X: 5, Y: 60}, TopHeightM: 8, ObstacleID: "post"} // wider than any wavelength
 	barriers := append(slices.Clone(panels), post)
 
 	source, receiver := geo.Point2D{}, geo.Point2D{X: 2, Y: 55}

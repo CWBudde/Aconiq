@@ -48,7 +48,7 @@ type ReflectingWall struct {
 	// same namespace as BarrierSegment.ObstacleID.  A building is reflector
 	// and obstacle at once: it shields the paths it reflects like any other,
 	// but a corner of it behind the reflecting facade is no way round it for
-	// the sound in front (pathLeg.lateralCorners).
+	// the sound in front (pathLeg.hides).
 	//
 	// An empty ObstacleID means "this wall belongs to no named obstacle", and
 	// then every corner counts.

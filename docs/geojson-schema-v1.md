@@ -561,9 +561,9 @@ vertex pair becomes one barrier panel of that height.
 On a `building` feature (`Polygon`, `height_m` required):
 
 Every edge becomes a shielding panel of the building's height, and all panels of
-one footprint share an obstacle identity, so a lateral path (Nr. 6.5) may round
-the footprint's silhouette but never an interior wall vertex. Inner rings are
-courtyards: their edges shield too, and no lateral path leads into one.
+one footprint share an obstacle identity, so a way round it (Nr. 6.5) passes the
+whole footprint and never cuts through it. Inner rings are courtyards: their
+edges shield too, and no way round the building leads into one.
 Shielding is unconditional: `height_m` is
 already required on a `building` feature, so no model that validates today
 starts failing.

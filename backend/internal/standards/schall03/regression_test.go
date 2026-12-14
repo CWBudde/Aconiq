@@ -84,143 +84,7 @@ func TestReflectedDirectivityUsesReflectionPoint(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Ranking of competing diffraction paths
-// ---------------------------------------------------------------------------
-
-// TestEnergeticTotalSpectrumIsEnergetic pins the energetic band combination.
-//
-// REGRESSION (PLAN 1.7): the function documented as "the A-weighted energetic
-// sum" added the per-band dB values arithmetically, so a path that is fully
-// transparent in one band could be ranked behind a path that attenuates
-// everything moderately.
-func TestEnergeticTotalSpectrumIsEnergetic(t *testing.T) {
-	t.Parallel()
-
-	// leaky is transparent at 63 Hz and opaque everywhere else.
-	leaky := BeiblattSpectrum{0, 40, 40, 40, 40, 40, 40, 40}
-	// uniform attenuates every band by 30 dB.
-	uniform := BeiblattSpectrum{30, 30, 30, 30, 30, 30, 30, 30}
-
-	// Arithmetically the leaky path looks like the *stronger* screen
-	// (280 dB vs 240 dB) — that ordering is the defect.
-	var leakyArith, uniformArith float64
-
-	for f := range NumBeiblattOctaveBands {
-		leakyArith += leaky[f]
-		uniformArith += uniform[f]
-	}
-
-	if leakyArith <= uniformArith {
-		t.Fatalf("sanity: expected the arithmetic sums to order the other way (%.0f vs %.0f)",
-			leakyArith, uniformArith)
-	}
-
-	// Energetically the leaky path transmits far more, so it must rank as the
-	// dominant (least attenuating) path.
-	if energeticTotalSpectrum(leaky) >= energeticTotalSpectrum(uniform) {
-		t.Errorf(
-			"the leaky path must rank as dominant: leaky=%.3f dB, uniform=%.3f dB",
-			energeticTotalSpectrum(leaky), energeticTotalSpectrum(uniform),
-		)
-	}
-
-	// A flat spectrum must collapse to its own value.
-	flat := BeiblattSpectrum{7, 7, 7, 7, 7, 7, 7, 7}
-	if math.Abs(energeticTotalSpectrum(flat)-7.0) > 1e-9 {
-		t.Errorf("flat spectrum: want 7 dB, got %.9f dB", energeticTotalSpectrum(flat))
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Gl. 26 / Bild 6: lateral diffraction around a Seitenkante
-// ---------------------------------------------------------------------------
-
-// TestLateralPathDoesNotClimbOverTheBarrierTop pins the lateral detour
-// geometry.
-//
-// REGRESSION (PLAN 1.7): lateralPathAbar computed the plan-view detour around
-// the barrier *endpoint* but charged the path a full vertical climb from the
-// source up to the barrier crest, which grossly over-estimated z (and with it
-// the lateral attenuation).  A path that goes *around* a vertical Seitenkante
-// never crosses the crest.
-func TestLateralPathDoesNotClimbOverTheBarrierTop(t *testing.T) {
-	t.Parallel()
-
-	source := geo.Point2D{X: 0, Y: 0}
-	receiver := geo.Point2D{X: 100, Y: 0}
-	endpoint := geo.Point2D{X: 50, Y: 5} // barrier end just 5 m off the ray
-
-	const (
-		sourceH     = 0.0
-		receiverH   = 0.0
-		barrierTopH = 20.0 // a tall wall — the old climb dominated z
-		directDist  = 100.0
-	)
-
-	abar, ok := lateralPathAbar(source, receiver, endpoint, sourceH, receiverH, barrierTopH, directDist)
-	if !ok {
-		t.Fatal("expected a valid lateral path")
-	}
-
-	// Source and receiver are at the same height, so the shortest detour runs
-	// horizontally around the vertical edge: z = (d_SE + d_ER) - d.
-	leg := math.Hypot(50, 5)
-	wantZ := 2*leg - directDist
-
-	km := kmet(leg, leg, directDist, wantZ)
-
-	for f := range NumBeiblattOctaveBands {
-		want := math.Max(math.Min(barrierDz(wavelength(BeiblattOctaveBandFrequencies[f]), 1.0, wantZ, km), DzCapSingle), 0)
-		if math.Abs(abar[f]-want) > 1e-9 {
-			t.Errorf("band %d: want A_bar = %.9f dB, got %.9f dB", f, want, abar[f])
-		}
-	}
-
-	// The discarded climb inflated z by more than an order of magnitude.
-	climbLeg := math.Sqrt(leg*leg + barrierTopH*barrierTopH)
-	oldZ := 2*climbLeg - directDist
-
-	if oldZ < 10*wantZ {
-		t.Fatalf("sanity: expected the old climb to inflate z (old=%.3f, new=%.3f)", oldZ, wantZ)
-	}
-}
-
-// TestLateralPathClampsToBarrierTop covers the case where the optimal
-// diffraction height on the Seitenkante would lie above the barrier crest.
-func TestLateralPathClampsToBarrierTop(t *testing.T) {
-	t.Parallel()
-
-	source := geo.Point2D{X: 0, Y: 0}
-	receiver := geo.Point2D{X: 100, Y: 0}
-	endpoint := geo.Point2D{X: 50, Y: 5}
-
-	const (
-		sourceH     = 0.0
-		receiverH   = 20.0 // interpolated edge height would be ~10 m
-		barrierTopH = 3.0  // but the wall is only 3 m tall
-	)
-
-	directDist := math.Hypot(100, receiverH-sourceH)
-
-	abar, ok := lateralPathAbar(source, receiver, endpoint, sourceH, receiverH, barrierTopH, directDist)
-	if !ok {
-		t.Fatal("expected a valid lateral path")
-	}
-
-	leg := math.Hypot(50, 5)
-	ds := math.Hypot(leg, barrierTopH-sourceH)
-	dr := math.Hypot(leg, receiverH-barrierTopH)
-	wantZ := ds + dr - directDist
-	km := kmet(ds, dr, directDist, wantZ)
-
-	want := math.Max(math.Min(barrierDz(wavelength(1000), 1.0, wantZ, km), DzCapSingle), 0)
-	if math.Abs(abar[4]-want) > 1e-9 {
-		t.Errorf("1000 Hz: want A_bar = %.9f dB, got %.9f dB", want, abar[4])
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Nr. 6.5: a lateral path may only round a Seitenkante of the whole obstacle
+// Nr. 6.5: a side way goes round the whole obstacle
 // ---------------------------------------------------------------------------
 
 // ringBarriers turns a closed plan-view ring into one obstacle's wall panels.
@@ -250,7 +114,7 @@ func withoutObstacleID(barriers []BarrierSegment) []BarrierSegment {
 }
 
 // topDiffractionOnly recomputes A_bar from the rubber-band edges alone, with no
-// lateral candidate considered at all.
+// side way at all.
 func topDiffractionOnly(
 	source, receiver geo.Point2D,
 	sourceHeightM, receiverHeightM float64,
@@ -272,19 +136,19 @@ func topDiffractionOnly(
 	return ComputeAbar(geom, BeiblattSpectrum{})
 }
 
-// TestLateralPathDoesNotRoundAnInteriorVertex pins the rule that makes a
+// TestSideWaysDoNotRoundAnInteriorVertex pins the rule that makes a
 // building footprint shield at all.
 //
 // Every footprint with more than four corners has a wall vertex that is not a
-// corner of its silhouette.  Emitting the ring as independent panels makes that
-// vertex a Seitenkante, and the path around it runs straight through the
+// corner a string round it touches.  Emitting the ring as independent panels makes
+// that vertex a Seitenkante, and the way round it runs straight through the
 // building.  Because barrierDz is 10·lg(3 + …), a vertex a metre off the ray
-// still yields a finite A_bar, and ComputePathBarrierAttenuation's per-band
-// minimum then takes it in preference to the real screening.
+// still yields a small A_bar, and the energy of that way drowns the real
+// screening.
 //
 // The footprint here is 20 m wide with an extra vertex 1 m off the ray in the
 // middle of its front wall — the shape any real building has.
-func TestLateralPathDoesNotRoundAnInteriorVertex(t *testing.T) {
+func TestSideWaysDoNotRoundAnInteriorVertex(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -319,11 +183,12 @@ func TestLateralPathDoesNotRoundAnInteriorVertex(t *testing.T) {
 	topOnly := topDiffractionOnly(source, receiver, sourceH, receiverH, withVertex)
 
 	for f := range NumBeiblattOctaveBands {
-		// The receiver sits dead centre behind the footprint, so rounding a
-		// silhouette corner costs more than going over the roof.  No lateral
-		// path may undercut the top-diffraction spectrum at all.
-		if math.Abs(grouped[f]-topOnly[f]) > bandMargin {
-			t.Errorf("band %d: grouped A_bar = %.9f dB, want the top-diffraction %.9f dB",
+		// The receiver sits dead centre behind the footprint, and each way
+		// round its two corners costs more than the way over the roof.  The
+		// three add up, so they let through more than the roof alone and less
+		// than three times as much.
+		if lost := topOnly[f] - grouped[f]; !(lost > 0 && lost < 10*math.Log10(3)) {
+			t.Errorf("band %d: grouped A_bar = %.9f dB, want up to 4.77 dB below the %.9f dB over the roof",
 				f, grouped[f], topOnly[f])
 		}
 
@@ -342,12 +207,12 @@ func TestLateralPathDoesNotRoundAnInteriorVertex(t *testing.T) {
 	}
 }
 
-// TestLateralPathAroundASmallFootprintStillWins is the other half of the rule:
+// TestSideWaysAroundASmallFootprintLetMostThrough is the other half of the rule:
 // suppressing lateral diffraction for buildings would satisfy
-// TestLateralPathDoesNotRoundAnInteriorVertex and still be wrong.  Rounding a
+// TestSideWaysDoNotRoundAnInteriorVertex and still be wrong.  Rounding a
 // small building really is the dominant path, so a 4 m x 4 m footprint with the
 // receiver 40 m behind it must come out below the top-diffraction spectrum.
-func TestLateralPathAroundASmallFootprintStillWins(t *testing.T) {
+func TestSideWaysAroundASmallFootprintLetMostThrough(t *testing.T) {
 	t.Parallel()
 
 	const (

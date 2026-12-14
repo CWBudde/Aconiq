@@ -432,19 +432,17 @@ different answer.
 
 Seven fixtures were added for the cases the suite could not see. Each was verified to reach the path
 it claims: `TestLateralDiffractionCanDominate`, `TestThreeDiffractionEdgesAreSelected` and
-`TestReflectiveBarrierReachesDrefl` pin the three barrier geometries, and the b1 geometry was
-re-checked to confirm its lateral A_bar is capped at 20 dB in every band, so the assertion is not
-vacuous.
+`TestReflectiveBarrierReachesDrefl` pin the three barrier geometries.
 
-| fixture                     | closes                                                    |
-| --------------------------- | --------------------------------------------------------- |
-| `b3_lateral_diffraction`    | lateral path per-band cheaper than the top path (Gl. 18)  |
-| `b4_three_edge_barriers`    | three diffraction edges survive the rubber band (Bild 6)  |
-| `b5_reflective_barrier`     | reflective source-side edge at d_s ≤ 5 m — Gl. 20 D_refl  |
-| `e4_bruecke_feste_fahrbahn` | bridge combined with Feste Fahrbahn (Nr. 4.6 suppression) |
-| `e3_langsame_strecke`       | 40 km/h Eisenbahn line — non-`v₀`, no substitute speed    |
-| `s3_langsamfahrstelle`      | Nr. 5.3.2 `permanently_slow` exception, end to end        |
-| `iso9613/point_cmet`        | non-zero `c0_met` across the 10(h_s + h_r) threshold      |
+| fixture                     | closes                                                     |
+| --------------------------- | ---------------------------------------------------------- |
+| `b3_lateral_diffraction`    | ways round the ends let more through than the top (Gl. 18) |
+| `b4_three_edge_barriers`    | three diffraction edges survive the rubber band (Bild 6)   |
+| `b5_reflective_barrier`     | reflective source-side edge at d_s ≤ 5 m — Gl. 20 D_refl   |
+| `e4_bruecke_feste_fahrbahn` | bridge combined with Feste Fahrbahn (Nr. 4.6 suppression)  |
+| `e3_langsame_strecke`       | 40 km/h Eisenbahn line — non-`v₀`, no substitute speed     |
+| `s3_langsamfahrstelle`      | Nr. 5.3.2 `permanently_slow` exception, end to end         |
+| `iso9613/point_cmet`        | non-zero `c0_met` across the 10(h_s + h_r) threshold       |
 
 The ISO 9613-2 fixture places two sources (5 m and 30 m) over four receivers from 60 m to 1000 m,
 so C_met is exactly zero at the near receiver, active for one source only at 150 m, and active for
@@ -456,9 +454,8 @@ byte-identical golden: `multiEdgeGeometry` reads `first.Barrier` alone, so only 
 nearest-to-source surviving diffraction edge can carry D_refl. `b5_reflective_barrier` therefore
 puts the reflective wall 2 m from the track (d_s = 3.61 m, inside Gl. 20's 5 m limit) and leaves the
 walls behind it absorbing. Two further traps are load-bearing for any future D_refl fixture: D_refl
-is read only on the top-diffraction branch, and `ComputePathBarrierAttenuation` takes the per-band
-minimum against the lateral Gl. 18 path, whose D_z caps at 20 dB — so a scene screened much harder
-than this one hides the correction behind that cap.
+is read only on the way over the top, and the ways round the sides add their energy to it — so behind
+a short wall, or one much higher than this one, they hide the correction.
 
 ### 1.5 RLS-19 — closed
 
@@ -662,9 +659,9 @@ stay live:
   one barrier per ring, and crosses the own ring anew without them (`openOwnFacade`).
 - **Only a mirrored path's last leg may not run through the own building**; an earlier one may, and
   is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
-  #154, Schall 03 since `engine-chunk-v8`).
+  #154, Schall 03 #157).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v8`).
+  `chunkCacheFormatVersion` (`engine-chunk-v9`).
 
 ### 1.10 GeoTIFF terrain and export
 
@@ -801,16 +798,37 @@ byte at both refusal sites. Four things it leaves live:
       true. Constraint on that work: `ComputeYardPointSourceImmission` still evaluates Gl. 15's
       flat-ground `h_m`, because no caller can hand it a DTM — whatever makes it reachable has to
       thread one in, the way `NormativeScene.Terrain` does for the Strecken chain.
-- [ ] **Schall 03 lateral diffraction is single-edge in the ground plane.** Wall panels sharing an
-      `ObstacleID` are one obstacle, and a lateral path may round only a free end of an open
-      obstacle or the outermost silhouette vertex of a closed one. **An empty `ObstacleID` is its
-      own obstacle with both endpoints free** — that compatibility default is what keeps every
-      pre-existing scene byte-identical, and anything that emits `BarrierSegment`s must keep it.
-      The silhouette rule is an approximation with a known sign: the taut string may touch two
-      corners per side, so the modelled detour is shorter, `z` and `A_bar` come out smaller and the
-      level louder — on the safe side. Multi-edge lateral diffraction (`e` in the ground plane,
-      `C₃`, `DzCapDouble`) would only make results quieter; it is deviation 8 in the conformance
-      declaration, and `diffractedEdgeRunLength` / `pathDifferenceNonParallel` already exist.
+- [ ] **Schall 03 takes low noise walls at their full height.** Nr. 6.5 reduces the height above the
+      rail of a wall between 0.5 m and 1.0 m high, less than 2 m from the nearest track axis, by 30
+      percent. Levels behind such a wall come out too low. **Accept:** the rule holds for walls and
+      not for buildings, both limits are excluded as the text has them, and no other wall moves by a
+      bit.
+- [ ] **Schall 03 drops an obstacle that ends just below the sight line.** Nr. 6.5 gives z a negative
+      sign where source and receiver see each other, so D_z falls from 4.77 dB at the sight line to 0
+      below it. `IsObstructing` drops such an obstacle, and the level jumps by up to 4.77 dB when an
+      edge rises through the line — on the safe side. What the text leaves open has to be decided
+      first: how K_met (Gl. 23) and the ways round the sides are to be read for z < 0, and which
+      edges the rubber band offers below the line. It moves every scene with a low wall or a house
+      near the path, and costs run time there. Deviation 8 in the conformance declaration.
+- [ ] **A linked Schall 03 receiver a few centimetres behind its facade is shielded from grazing
+      sound.** Where the source lies almost in the facade's plane, the path meets that plane only
+      beyond the facade's end and crosses the house's flank or the neighbour, by up to about 20 dB on
+      that path — too low. On the facade and in front of it the level agrees with an unlinked receiver
+      just in front. Rounded coordinates are enough to get there. Shielding such a receiver as if it
+      stood on its facade would cure it, but changes the rule in §1.9, so it is a decision. Deviation
+      11 in the conformance declaration.
+- [ ] **The way round a pocket is one corner, and fails at walls that coil.** Where an obstacle closes
+      a side round the source or the receiver, `singleCorner` stands in for the string — kept by
+      decision on 2026-12-13, with its limits in deviation 8. At a wall that winds round an end like a
+      spiral the way can be too long (level too low), vanish when a free end lies exactly on the line,
+      or jump when a corner crosses it. With two pockets on a path, the result depends on which end is
+      the source (`pullString` tests `isCut` while it replaces the corners). The hull of all parts that
+      join the line is **not** the cure: it over-shields more often. What held for one obstacle, in
+      42,000 random scenes against a brute-force shortest way, is the winding number: close the way
+      along the line; the number of times it winds round a part changes by one where the obstacle
+      crosses the line between source and receiver, so it is known up to a constant; the way is at
+      least the hull round every part whose number is not 0, and the two shortest choices of the
+      constant are the two sides. Two coiled obstacles on one path are still not symmetric under it.
 - [ ] **Terrain, explicit reflectors and per-direction sources are still CLI-only.** Browser mode
       builds road sources, barriers, buildings and Parkplätze, and `wasm/types.ts` now mirrors the
       terrain and reflector types because the kernel accepts them — but no model can express them

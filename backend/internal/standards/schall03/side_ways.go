@@ -1,0 +1,717 @@
+package schall03
+
+import (
+	"math"
+	"slices"
+
+	"github.com/aconiq/backend/internal/geo"
+)
+
+// The ways round the obstacles on a path, on its left and on its right
+// (Nr. 6.5, Gl. 18).
+//
+// Each is a string pulled tight in plan view from source to receiver, past all
+// obstacles that count together, and touching as many of their corners as it
+// must. It is found in the unfolded frame of the path: x runs along the
+// straight line from the last image source to the receiver, y off it to the
+// left. A corner has the same x and y seen from any leg, up to the side y
+// points to, so these two numbers are the whole unfolding.
+//
+// An obstacle that counts stands across the line between source and receiver.
+// What it has on one side of the line is joined to the line there, and a string
+// past it stays on that side. So the string is the convex hull of the line and
+// of the parts on its side. It may touch a corner behind the source or beyond
+// the receiver, where a wall bends back past them.
+//
+// # Pockets
+//
+// No such string exists where an obstacle, on the string's side, reaches from
+// the line between source and receiver to the line behind the source or beyond
+// the receiver. That end of the path then stands in a pocket that is closed on
+// this side, the court of a U-shaped house say. Nor does it where the string
+// would run through a part that meets the line behind the source or beyond the
+// receiver only, such as the other wing of that court. This side then has the
+// way round one corner of the obstacle: the outermost one of a closed obstacle,
+// a free end of an open one. The true way is longer as a rule, so the level
+// comes out higher. A wall that coils round an end like a spiral breaks that
+// rule; deviation 8 of the conformance document has the limits.
+//
+// # The facade a receiver stands at
+//
+// A house stands between, and is to be gone round up to the receiver's facade,
+// where the sound comes through it. A source in front of the facade is another
+// matter, though an oriel or a wing of the same house stands in its way: the
+// string goes round that and ends at the facade, and what the house has behind
+// the receiver closes no side. See aroundReceiver.
+//
+// # The building a path bounces off
+//
+// The sound is in front of the wall. Nothing the building has behind the wall's
+// plane is in its way, and no corner there is a way round. What stands out in
+// front of the wall, a wing say, has no way past it where it joins the wall.
+
+// onLineToleranceM is how near the line from source to receiver a corner is on
+// that line, and how near a string a corner is not touched by it. A second
+// corner switches C₃ on, so rounding must not decide it: what
+// geo.HullCollinearToleranceM says holds here too.
+const onLineToleranceM = geo.HullCollinearToleranceM
+
+// obstacle is one physical obstacle in plan view, whatever the path: the panels
+// that share an ObstacleID, or one panel without a name.
+//
+// It is taken from the whole scene, not from the crossings: a ray through a
+// footprint crosses two of its walls, and the others carry the corners a string
+// touches.
+type obstacle struct {
+	name string // ObstacleID
+	topM float64
+
+	// vertices are the corners, each once, in the order of the panels.
+	vertices []obstacleVertex
+	panels   []obstaclePanel
+
+	// yards are the walls of the obstacle's courtyards. They lie within it and
+	// are in no string's way.
+	yards []BarrierSegment
+}
+
+type obstacleVertex struct {
+	at geo.Point2D
+	// panels is how many panels meet here. One makes the vertex a free end.
+	panels int
+	// endsFacade and endsFlank mark an end of the receiver's own facade, and of
+	// another panel that goes through the receiver.
+	endsFacade, endsFlank bool
+}
+
+type obstaclePanel struct {
+	a, b int // indices of the vertices
+
+	// atReceiver marks a panel the receiver stands at: one of its own facade,
+	// or one through its point.
+	atReceiver bool
+}
+
+// vertexKey quantises a plan-view coordinate so that two panels meeting at a
+// shared vertex are recognised as meeting there.  Quantising is deterministic:
+// identical inputs always produce identical keys.
+type vertexKey [2]float64
+
+const vertexQuantumM = 1e-6
+
+func makeVertexKey(p geo.Point2D) vertexKey {
+	return vertexKey{
+		math.Round(p.X/vertexQuantumM) * vertexQuantumM,
+		math.Round(p.Y/vertexQuantumM) * vertexQuantumM,
+	}
+}
+
+// obstacleAt is the obstacle that panel i of the scene belongs to. A panel with
+// an empty ObstacleID is an obstacle of its own.
+func (s *pathShielding) obstacleAt(i int) *obstacle {
+	if s.known == nil {
+		s.known = make([]*obstacle, len(s.barriers))
+	}
+
+	if s.known[i] != nil {
+		return s.known[i]
+	}
+
+	o := &obstacle{name: s.barriers[i].ObstacleID}
+	seen := make(map[vertexKey]int)
+
+	if o.name == "" {
+		s.known[i] = o
+		o.add(&s.barriers[i], seen)
+
+		return o
+	}
+
+	for k := range s.barriers {
+		if s.barriers[k].ObstacleID == o.name {
+			s.known[k] = o
+			o.add(&s.barriers[k], seen)
+		}
+	}
+
+	return o
+}
+
+func (o *obstacle) add(panel *BarrierSegment, seen map[vertexKey]int) {
+	o.topM = max(o.topM, panel.TopHeightM)
+
+	if panel.Yard != 0 {
+		o.yards = append(o.yards, *panel)
+
+		return
+	}
+
+	vertex := func(p geo.Point2D) int {
+		key := makeVertexKey(p)
+
+		i, known := seen[key]
+		if !known {
+			i = len(o.vertices)
+			o.vertices = append(o.vertices, obstacleVertex{at: p})
+			seen[key] = i
+		}
+
+		v := &o.vertices[i]
+		v.panels++
+		v.endsFacade = v.endsFacade || panel.transparent
+		v.endsFlank = v.endsFlank || panel.touchesReceiver && !panel.transparent
+
+		return i
+	}
+
+	o.panels = append(o.panels, obstaclePanel{
+		a: vertex(panel.A), b: vertex(panel.B), atReceiver: panel.transparent || panel.touchesReceiver,
+	})
+}
+
+// contains reports whether a reflecting wall, which may be nil, is part of the
+// obstacle. A wall or an obstacle without a name is part of nothing.
+func (o *obstacle) contains(wall *ReflectingWall) bool {
+	return wall != nil && wall.ObstacleID != "" && wall.ObstacleID == o.name
+}
+
+// pathSide is a side of the line from source to receiver in the unfolded frame.
+type pathSide int
+
+const (
+	leftSide pathSide = iota
+	rightSide
+	onLine
+)
+
+// placedVertex is a corner of an obstacle as it stands to the path.
+type placedVertex struct {
+	xM, yM  float64
+	side    pathSide
+	freeEnd bool
+
+	// hidden marks a corner behind the wall the leg bounces off.
+	hidden bool
+
+	// joins marks a corner whose part of the obstacle meets the line between
+	// source and receiver. leaves marks one whose part meets the line outside
+	// them, or goes behind the wall the leg bounces off. A part that does both
+	// closes its side. They are settled only where something leaves.
+	joins, leaves bool
+}
+
+// stringCorner is a corner of an obstacle that a string may touch. Its yM is
+// off the line to the string's own side, so it is positive.
+type stringCorner struct {
+	xM, yM, topM float64
+}
+
+func (c stringCorner) point() geo.Point2D {
+	return geo.Point2D{X: c.xM, Y: c.yM}
+}
+
+// legObstacle is one obstacle as it stands on one leg. An obstacle that stands
+// on two legs is two in the unfolded frame.
+type legObstacle struct {
+	*obstacle
+
+	leg int
+
+	// placed is empty until the obstacle first obstructs the path, and what
+	// follows is not known before.
+	placed []placedVertex
+
+	// widthM is l_l + l_r of Gl. 17: how wide the whole obstacle stands across
+	// the line from source to receiver.
+	widthM float64
+
+	// closed marks the sides on which the obstacle leaves no way past it.
+	closed [2]bool
+
+	// inYard marks a leg that starts or ends in one of the obstacle's
+	// courtyards. There is no way round anything then. See yard.go.
+	inYard bool
+}
+
+// place puts the obstacle into the unfolded frame.
+func (s *pathShielding) place(o *legObstacle) {
+	leg := &s.legs[o.leg]
+	ux, uy := (leg.receiver.X-leg.source.X)/s.totalM, (leg.receiver.Y-leg.source.Y)/s.totalM
+
+	// Each bounce after the leg turns left into right.
+	turned := 1.0
+	if (len(s.legs)-1-o.leg)%2 > 0 {
+		turned = -1
+	}
+
+	least, most := math.Inf(1), math.Inf(-1)
+
+	for _, v := range o.vertices {
+		dx, dy := v.at.X-leg.source.X, v.at.Y-leg.source.Y
+		p := placedVertex{
+			xM: dx*ux + dy*uy, yM: turned * (dy*ux - dx*uy),
+			side: onLine, freeEnd: v.panels == 1, hidden: leg.hides(o.obstacle, v.at),
+		}
+
+		switch {
+		case v.endsFacade && v.endsFlank && leg.endsPath() && geo.Distance(v.at, leg.receiver) <= geo.FacadeCoplanarToleranceM:
+			// The receiver stands at this corner. Though it may lie a little way
+			// behind the facade, on the flank, the sound need not go round it.
+		case p.yM > onLineToleranceM:
+			p.side = leftSide
+		case p.yM < -onLineToleranceM:
+			p.side = rightSide
+		}
+
+		least, most = min(least, p.yM), max(most, p.yM)
+		o.placed = append(o.placed, p)
+	}
+
+	o.widthM = most - least
+
+	if len(o.yards) > 0 {
+		o.inYard = yardAt(o.yards, leg.start) != 0 || yardAt(o.yards, leg.end) != 0
+	}
+
+	s.findPockets(o, leg)
+}
+
+// hides reports whether a corner of the obstacle is behind the wall the leg
+// starts or ends on, or on its line, where that wall is part of the obstacle. A
+// corner of any other obstacle counts wherever it stands, as it does on a
+// direct path.
+func (l *pathLeg) hides(o *obstacle, corner geo.Point2D) bool {
+	// The image behind a wall is out of sight of it; the other end of the path
+	// is in front.
+	return o.contains(l.before) && !isInFront(l.before, l.receiver, corner) ||
+		o.contains(l.after) && !isInFront(l.after, l.source, corner)
+}
+
+// isInFront reports whether p lies on the same side of a wall as ref, clear of
+// the wall's line. Walls of one facade are rarely quite in line, so clear is
+// the distance within which they count as one plane.
+func isInFront(wall *ReflectingWall, ref, p geo.Point2D) bool {
+	offM := func(q geo.Point2D) float64 {
+		return ((wall.B.X-wall.A.X)*(q.Y-wall.A.Y) - (wall.B.Y-wall.A.Y)*(q.X-wall.A.X)) / wall.Length()
+	}
+
+	if offM(ref) < 0 {
+		return offM(p) < -geo.FacadeCoplanarToleranceM
+	}
+
+	return offM(p) > geo.FacadeCoplanarToleranceM
+}
+
+// findPockets tells the parts of an obstacle that a string goes round from
+// those that close a side and those it must only not run through.
+func (s *pathShielding) findPockets(o *legObstacle, leg *pathLeg) {
+	// The line the sound is on. What the building it bounces off has behind the
+	// bounce is not in its way.
+	from, to := 0.0, s.totalM
+	if o.contains(leg.before) {
+		from = leg.fromM
+	}
+
+	if o.contains(leg.after) {
+		to = leg.toM
+	}
+
+	leaves := false
+
+	for _, panel := range o.panels {
+		a, b := &o.placed[panel.a], &o.placed[panel.b]
+
+		if a.side != b.side {
+			xM := meetsLineAt(a, b)
+			between := xM >= from-onLineToleranceM && xM <= to+onLineToleranceM
+			inside := xM > from+bounceTouchM && xM < to-bounceTouchM
+
+			if leg.endsPath() && s.isAtReceiver(panel, xM) {
+				before, after := s.aroundReceiver(o)
+				if !before && !after {
+					continue // the line runs past a corner, with the house to one side
+				}
+
+				between = before
+			}
+
+			leaves = o.crossesLine(a, between, inside) || leaves
+			leaves = o.crossesLine(b, between, inside) || leaves
+		} else if a.hidden != b.hidden {
+			a.leaves, b.leaves, leaves = true, true, true
+		}
+	}
+
+	if leaves {
+		s.settleParts(o)
+	}
+}
+
+// isAtReceiver reports whether a panel that meets the line at xM meets it at
+// the receiver. The facade the receiver stands at may lie a little way before or
+// behind it.
+func (s *pathShielding) isAtReceiver(panel obstaclePanel, xM float64) bool {
+	return panel.atReceiver || math.Abs(xM-s.totalM) <= onLineToleranceM
+}
+
+// aroundReceiver reports whether the line from source to receiver is within the
+// obstacle just before the receiver, and whether it would be just past it.
+//
+// It tells what a panel at the receiver is to the sound. Where the line is within
+// before, the house stands between, and the sound goes round it up to that
+// panel. Where it is within past the receiver only, the sound arrives in front of
+// the house, which begins there, and no string goes round that.
+//
+// The line comes from outside, and each panel it crosses leads into the obstacle
+// or out of it. An open wall has no inside, but it is no different there: one that
+// the path has not crossed before begins at the receiver.
+func (s *pathShielding) aroundReceiver(o *legObstacle) (before, after bool) {
+	for _, panel := range o.panels {
+		a, b := &o.placed[panel.a], &o.placed[panel.b]
+		if (a.yM > 0) == (b.yM > 0) {
+			continue
+		}
+
+		switch xM := a.xM + (b.xM-a.xM)*(a.yM/(a.yM-b.yM)); {
+		case s.isAtReceiver(panel, xM):
+			after = !after
+		case xM < s.totalM:
+			before = !before
+		}
+	}
+
+	return before, before != after
+}
+
+// crossesLine notes of one corner of a panel that the panel meets the line:
+// between source and receiver, inside that stretch, clear of its ends, or neither.
+// It reports whether the corner's part leaves the stretch between them.
+func (o *legObstacle) crossesLine(v *placedVertex, between, inside bool) bool {
+	switch {
+	case v.side == onLine:
+		return false
+	case v.hidden:
+		// The panel comes out from behind the wall and crosses the leg.
+		o.closed[v.side] = o.closed[v.side] || inside
+
+		return false
+	case between:
+		v.joins = true
+
+		return false
+	default:
+		v.leaves = true
+
+		return true
+	}
+}
+
+// meetsLineAt is where a panel between two corners that are not on the same
+// side meets the line.
+func meetsLineAt(a, b *placedVertex) float64 {
+	switch {
+	case a.side == onLine:
+		return a.xM
+	case b.side == onLine:
+		return b.xM
+	default:
+		return a.xM + (b.xM-a.xM)*(a.yM/(a.yM-b.yM))
+	}
+}
+
+// settleParts gives every corner what is known of any corner of its part, which
+// is the corners joined by panels on one side of the line.
+func (s *pathShielding) settleParts(o *legObstacle) {
+	part := s.part[:0]
+	for i := range o.placed {
+		part = append(part, i)
+	}
+
+	s.part = part
+
+	head := func(i int) int {
+		for part[i] != i {
+			part[i] = part[part[i]]
+			i = part[i]
+		}
+
+		return i
+	}
+
+	for _, panel := range o.panels {
+		a, b := &o.placed[panel.a], &o.placed[panel.b]
+		if a.side == b.side && !a.hidden && !b.hidden {
+			part[head(panel.a)] = head(panel.b)
+		}
+	}
+
+	for i := range o.placed {
+		v, whole := o.placed[i], &o.placed[head(i)]
+		whole.joins, whole.leaves = whole.joins || v.joins, whole.leaves || v.leaves
+	}
+
+	for i := range o.placed {
+		v, whole := &o.placed[i], o.placed[head(i)]
+		v.joins, v.leaves = whole.joins, whole.leaves
+
+		if v.joins && v.leaves && v.side != onLine {
+			o.closed[v.side] = true
+		}
+	}
+}
+
+// sideWay is the way round the counting obstacles on one side.
+type sideWay struct {
+	corners []stringCorner
+	// open reports whether there is a way on this side.
+	open bool
+}
+
+// pullString pulls the string round the counting obstacles on one side.
+func (s *pathShielding) pullString(side pathSide) {
+	way := &s.sides[side]
+	way.corners, way.open = way.corners[:0], true
+	s.around = s.around[:0]
+
+	for _, i := range s.counting {
+		o := &s.obstacles[i]
+		for _, v := range o.placed {
+			if v.side == side && !v.hidden && !v.leaves {
+				s.around = append(s.around, stringCorner{xM: v.xM, yM: math.Abs(v.yM), topM: o.topM})
+			}
+		}
+	}
+
+	s.hull = appendHull(s.hull[:0], s.around, s.totalM)
+	way.corners = appendTouched(way.corners, stringCorner{}, stringCorner{xM: s.totalM}, s.hull)
+
+	// Where two houses meet, the corner is as high as the higher one.
+	for i := range way.corners {
+		c := &way.corners[i]
+		for _, other := range s.around {
+			if geo.Distance(c.point(), other.point()) <= onLineToleranceM {
+				c.topM = max(c.topM, other.topM)
+			}
+		}
+	}
+
+	lengthM := stringLength(s.totalM, way.corners...)
+
+	for _, i := range s.counting {
+		o := &s.obstacles[i]
+		if !o.closed[side] && !o.isCut(side, s.totalM, way.corners) {
+			continue
+		}
+
+		corner, ok := o.singleCorner(side, s.totalM)
+		if !ok {
+			way.open = false
+
+			return
+		}
+
+		// The way is no shorter than the string round everything else.
+		if m := stringLength(s.totalM, corner); m > lengthM {
+			way.corners, lengthM = append(way.corners[:0], corner), m
+		}
+	}
+}
+
+// appendHull appends the corners of the convex hull of the line from source to
+// receiver, totalM long, and the corners around it, which all lie to one side.
+// They are in order from the source.
+func appendHull(dst, around []stringCorner, totalM float64) []stringCorner {
+	at, receiver := stringCorner{}, stringCorner{xM: totalM}
+
+	for i := range around {
+		next := receiver
+
+		for _, c := range around {
+			// Seen from the source, the hull's corners come from left to right.
+			// Rounding must not lead back along a wall with three of them.
+			if i > 0 && at.xM*c.yM-at.yM*c.xM >= 0 {
+				continue
+			}
+
+			dx, dy := next.xM-at.xM, next.yM-at.yM
+			cx, cy := c.xM-at.xM, c.yM-at.yM
+
+			if turn := dx*cy - dy*cx; turn > 0 || turn == 0 && cx*cx+cy*cy > dx*dx+dy*dy {
+				next = c
+			}
+		}
+
+		if next == receiver {
+			break
+		}
+
+		dst = append(dst, next)
+		at = next
+	}
+
+	return dst
+}
+
+// appendTouched appends the corners of a hull, between two points of it, that a
+// string pulled between these two touches: all but those no more than
+// onLineToleranceM off the string that results. It works top-down, as
+// geo.UpperConvexHull does and for the same reason.
+func appendTouched(dst []stringCorner, from, to stringCorner, hull []stringCorner) []stringCorner {
+	farthest, farthestM := -1, onLineToleranceM
+
+	for i, c := range hull {
+		if m := geo.DistancePointToSegment(c.point(), from.point(), to.point()); m > farthestM {
+			farthest, farthestM = i, m
+		}
+	}
+
+	if farthest < 0 {
+		return dst
+	}
+
+	dst = appendTouched(dst, from, hull[farthest], hull[:farthest])
+	dst = append(dst, hull[farthest])
+
+	return appendTouched(dst, hull[farthest], to, hull[farthest+1:])
+}
+
+// stringLength is the length in plan view of the way from source to receiver,
+// totalM apart, round the corners.
+func stringLength(totalM float64, corners ...stringCorner) float64 {
+	lengthM, at := 0.0, geo.Point2D{}
+
+	for _, c := range corners {
+		lengthM += geo.Distance(at, c.point())
+		at = c.point()
+	}
+
+	return lengthM + geo.Distance(at, geo.Point2D{X: totalM})
+}
+
+// isCut reports whether the string runs through a part of the obstacle that
+// meets the line only behind the source or beyond the receiver. It does not where
+// it ends at the panel the receiver stands at.
+func (o *legObstacle) isCut(side pathSide, totalM float64, corners []stringCorner) bool {
+	aside := func(v placedVertex) bool { return v.side == side && !v.hidden && v.leaves && !v.joins }
+
+	for _, panel := range o.panels {
+		a, b := o.placed[panel.a], o.placed[panel.b]
+		if !aside(a) && !aside(b) {
+			continue
+		}
+
+		if side == rightSide {
+			a.yM, b.yM = -a.yM, -b.yM
+		}
+
+		from := geo.Point2D{}
+
+		for i := range len(corners) + 1 {
+			to := geo.Point2D{X: totalM}
+			if i < len(corners) {
+				to = corners[i].point()
+			}
+
+			at, _, cut := geo.SegmentIntersection(from, to, geo.Point2D{X: a.xM, Y: a.yM}, geo.Point2D{X: b.xM, Y: b.yM})
+			if cut && !(i == len(corners) && (panel.atReceiver || geo.Distance(at, to) <= onLineToleranceM)) {
+				return true
+			}
+
+			from = to
+		}
+	}
+
+	return false
+}
+
+// singleCorner is the corner that stands for the way round an obstacle on a
+// side where no string can be pulled: of a closed obstacle the outermost, of an
+// open one a free end, and of several the one with the least detour. An open
+// obstacle may have no end on this side. The way past it is then round its other
+// end, the one that the other side's string does not pass: it lies on that side,
+// or on the line behind the source or beyond the receiver.
+func (o *legObstacle) singleCorner(side pathSide, totalM float64) (stringCorner, bool) {
+	open := slices.ContainsFunc(o.placed, func(v placedVertex) bool { return v.freeEnd })
+
+	var outermostM float64
+
+	for _, v := range o.placed {
+		if v.side == side && !v.hidden {
+			outermostM = max(outermostM, math.Abs(v.yM))
+		}
+	}
+
+	best, bestM := stringCorner{}, math.Inf(1)
+
+	least := func(stands func(v placedVertex) bool) bool {
+		for _, v := range o.placed {
+			if v.hidden || !stands(v) {
+				continue
+			}
+
+			c := stringCorner{xM: v.xM, yM: math.Abs(v.yM), topM: o.topM}
+			if m := stringLength(totalM, c); m < bestM {
+				best, bestM = c, m
+			}
+		}
+
+		return !math.IsInf(bestM, 1)
+	}
+
+	if !open {
+		return best, least(func(v placedVertex) bool {
+			return v.side == side && math.Abs(v.yM) >= outermostM-onLineToleranceM
+		})
+	}
+
+	found := least(func(v placedVertex) bool { return v.freeEnd && v.side == side }) ||
+		least(func(v placedVertex) bool { return v.freeEnd && v.side != side && v.endsOutside(totalM) })
+
+	return best, found
+}
+
+// endsOutside reports whether a free end belongs to a part that meets the line
+// behind the source or beyond the receiver, or lies there on the line itself.
+func (v *placedVertex) endsOutside(totalM float64) bool {
+	return v.leaves || v.side == onLine && (v.xM < 0 || v.xM > totalM)
+}
+
+// touchingDetourM stands for the detour of a string that lies on the line from
+// source to receiver, where the sight line only touches the obstacle. D_z of
+// Gl. 21 tends to 10·lg 3 there, and it must not matter whether rounding leaves
+// a detour of next to nothing or of nothing.
+const touchingDetourM = 1e-12
+
+// geometry is the diffraction round the corners of the string. The way climbs
+// evenly from source to receiver along the string, as the shortest one does, but
+// passes no corner above the top of its obstacle: a Seitenkante is a vertical
+// straight line (Nr. 6.5), and it ends there. The length is that of Gl. 25 for
+// parallel edges, and of Gl. 26.
+func (w *sideWay) geometry(sourceHeightM, receiverHeightM, totalM float64) BarrierGeometry {
+	climbM := receiverHeightM - sourceHeightM
+	lengthM := stringLength(totalM, w.corners...)
+	g := BarrierGeometry{D: math.Sqrt(totalM*totalM + climbM*climbM), IsDouble: len(w.corners) > 1}
+
+	at, runM, heightM := geo.Point2D{}, 0.0, sourceHeightM
+
+	for i, c := range w.corners {
+		planM := geo.Distance(at, c.point())
+		runM += planM
+		cornerM := min(sourceHeightM+climbM*runM/lengthM, c.topM)
+		wayM := math.Sqrt(planM*planM + (cornerM-heightM)*(cornerM-heightM))
+
+		if i == 0 {
+			g.Ds = wayM
+		} else {
+			g.E += wayM
+		}
+
+		at, heightM = c.point(), cornerM
+	}
+
+	planM := geo.Distance(at, geo.Point2D{X: totalM})
+	g.Dr = math.Sqrt(planM*planM + (receiverHeightM-heightM)*(receiverHeightM-heightM))
+	g.Z = max(pathDifferenceNonParallel(g.Ds, g.Dr, g.E, g.D), touchingDetourM)
+
+	return g
+}

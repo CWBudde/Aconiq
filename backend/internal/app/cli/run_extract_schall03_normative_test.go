@@ -219,7 +219,7 @@ func TestExtractSchall03NormativeSceneSplitsShieldingFromReflection(t *testing.T
 	}
 
 	// The two panels of wall-1 are one obstacle, so its interior vertex is not
-	// a Seitenkante a lateral path may round.  The id itself is internal and
+	// a Seitenkante a side way may round.  The id itself is internal and
 	// deliberately not the feature id, so the assertion is on identity, not on
 	// spelling.
 	if scene.Barriers[0].ObstacleID == "" || scene.Barriers[0].ObstacleID != scene.Barriers[1].ObstacleID {
@@ -327,9 +327,9 @@ func TestExtractSchall03NormativeSceneShieldsBuildingsAndReflectsOnOptIn(t *test
 // A MultiPolygon named `house` used to yield the part ids `house-01` and
 // `house-02`, while a separate feature may legally be named `house-01` —
 // model validation only checks the original ids.  The two would then merge
-// into one obstacle group, which silently moves numbers: the lateral candidate
-// set, the group's top height and the coincident-crossing dedupe all read the
-// group as one building.
+// into one obstacle group, which silently moves numbers: the ways round the
+// group, its width, its top height and the coincident-crossing dedupe all read it
+// as one building.
 func TestExtractSchall03NormativeSceneObstacleIDsCannotCollide(t *testing.T) {
 	t.Parallel()
 
