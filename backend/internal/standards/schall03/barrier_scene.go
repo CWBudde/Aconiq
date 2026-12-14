@@ -18,7 +18,9 @@ type BarrierSegment struct {
 	A geo.Point2D `json:"a"`
 	// B is the second endpoint of the barrier in plan view.
 	B geo.Point2D `json:"b"`
-	// TopHeightM is the barrier top height above ground [m].
+	// TopHeightM is the barrier top height above ground [m], as built. The
+	// scene's entry points compute a low noise wall at a lower one (Nr. 6.5,
+	// NormativeScene.withLowNoiseWalls).
 	TopHeightM float64 `json:"top_height_m"`
 	// BaseHeightM is the height h_abs of the absorbing base (Sockel) above
 	// rail level [m].  Used for D_refl (Gl. 20), and only read when
@@ -51,6 +53,12 @@ type BarrierSegment struct {
 	// facade link names it (geo.FacadeKey.BuildingRef), and empty on anything
 	// that is not a building. ObstacleID cannot serve: it is one part of one
 	// feature, and internal.
+	//
+	// It is also what tells a building from a wall for Nr. 6.5: a panel with no
+	// BuildingRef is a wall, and lowered if it is a low noise wall near the
+	// track (NormativeScene.withLowNoiseWalls). The CLI sets it on every panel
+	// of a building feature; a caller building a scene by hand must set it on
+	// a building's panels too.
 	BuildingRef string `json:"building_ref,omitempty"`
 
 	// Yard numbers the courtyard the panel is a wall of, among the holes of one
@@ -66,6 +74,11 @@ type BarrierSegment struct {
 	// point, as a flank does at a corner: a ray's touch at that point is no
 	// crossing. Set per receiver by NormativeScene.forReceiver.
 	touchesReceiver bool
+
+	// asBuiltTopM is TopHeightM as the caller gave it, on a low noise wall
+	// whose TopHeightM the scene's entry points have lowered, and 0 on every
+	// other panel. See NormativeScene.withLowNoiseWalls.
+	asBuiltTopM float64
 }
 
 // receiverTouchToleranceM is how close to a linked receiver a panel's touch
@@ -73,6 +86,9 @@ type BarrierSegment struct {
 const receiverTouchToleranceM = 1e-6
 
 // Validate checks the barrier segment for geometric and physical validity.
+//
+// It checks the panel as built: a low noise wall's top as the caller gave it,
+// not the one Nr. 6.5 computes it at, which may lie under its base.
 func (b BarrierSegment) Validate() error {
 	if !b.A.IsFinite() || !b.B.IsFinite() {
 		return errors.New("BarrierSegment: endpoints must be finite")
@@ -82,7 +98,12 @@ func (b BarrierSegment) Validate() error {
 		return errors.New("BarrierSegment: barrier has zero length")
 	}
 
-	if math.IsNaN(b.TopHeightM) || math.IsInf(b.TopHeightM, 0) || b.TopHeightM <= 0 {
+	top := b.TopHeightM
+	if b.asBuiltTopM != 0 {
+		top = b.asBuiltTopM
+	}
+
+	if math.IsNaN(top) || math.IsInf(top, 0) || top <= 0 {
 		return errors.New("BarrierSegment: TopHeightM must be finite and > 0")
 	}
 
@@ -90,7 +111,7 @@ func (b BarrierSegment) Validate() error {
 		return errors.New("BarrierSegment: BaseHeightM must be finite and >= 0")
 	}
 
-	if b.BaseHeightM >= b.TopHeightM {
+	if b.BaseHeightM >= top {
 		return errors.New("BarrierSegment: BaseHeightM must be less than TopHeightM")
 	}
 
@@ -196,6 +217,12 @@ func (l *pathLeg) appendCrossings(crossings []BarrierCrossing, barriers []Barrie
 // dedupeCoincidentCrossings drops a crossing that repeats an already-kept
 // crossing of the same named obstacle at the same plan-view point.  crossings
 // must be sorted by DistFromSource, so coincident points are adjacent.
+//
+// Of the two, the one with the higher top is kept, and the earlier one where
+// the tops are equal. The panels of one obstacle used to be of one height;
+// since Nr. 6.5 lowers a low noise wall piece by piece, two panels can meet at a
+// vertex with different tops, and the vertex is as high as the higher one, as a
+// corner where two houses meet is (pullString).
 func dedupeCoincidentCrossings(crossings []BarrierCrossing) []BarrierCrossing {
 	if len(crossings) < 2 {
 		return crossings
@@ -204,13 +231,17 @@ func dedupeCoincidentCrossings(crossings []BarrierCrossing) []BarrierCrossing {
 	kept := crossings[:1]
 
 	for _, c := range crossings[1:] {
-		previous := kept[len(kept)-1]
+		previous := &kept[len(kept)-1]
 
 		duplicate := c.Barrier.ObstacleID != "" &&
 			c.Barrier.ObstacleID == previous.Barrier.ObstacleID &&
 			geo.Distance(c.Point, previous.Point) <= coincidentCrossingToleranceM
 
 		if duplicate {
+			if c.Barrier.TopHeightM > previous.Barrier.TopHeightM {
+				*previous = c
+			}
+
 			continue
 		}
 

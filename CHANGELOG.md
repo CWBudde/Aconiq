@@ -155,6 +155,26 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** Schall 03: a low noise wall near the track is computed lower than it is
+  built, as Nr. 6.5 has it. A wall piece less than 2 m from the nearest track axis whose top stands
+  more than 0.5 m and less than 1.0 m above that track's rail has that height reduced by 30 percent;
+  it was computed at its full height, so levels behind such a wall came out too low. Both limits are
+  excluded, as the text has them.
+  - The height above the rail is the ground where the piece is nearest to the track, plus
+    `height_m`, less the track's `elevation_m`: on level ground with the rail on it, `height_m`
+    itself, and beside a rail 2 m up an embankment a wall 2.8 m high is a low wall. A piece
+    parallel to the track is nearest along a stretch, and the ground is read at its middle,
+    whichever way the piece and the track are drawn. Where the terrain has no height there, the
+    wall keeps its height.
+  - The reduced height shields and, on a reflective barrier, reflects. Buildings are never reduced;
+    a panel is a building's by its `building_ref`, which every `building` feature's panels carry.
+    A scene put together by hand, such as a JSON acceptance scenario, has to set it: the CI-safe
+    `b6_building_footprint` now does, and computes as before.
+  - Behind a wall 0.8 m high, 1.5 m from 600 m of track, a receiver 50 m from the track and 3.5 m
+    up reads 57.54 dB by day, where it read 56.26 dB, with four ICE trains an hour; free field is
+    62.44 dB. No wall in the CI-safe suite, the result digests or the facade pilot is low enough or
+    near enough, and none of them moves.
+  - The engine's shared chunk cache moves to `engine-chunk-v10`.
 - **numeric**, **breaking** Schall 03: the sound goes over and round the obstacles on its way, and the
   energies of these ways add up (Nr. 6.5, Gl. 29). Only the way that let the most through counted, band
   by band. Schall 03 levels move behind almost every barrier and building, up and down; paths that

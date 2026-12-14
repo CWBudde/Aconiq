@@ -44,35 +44,40 @@
       "b": {"x": 3, "y": 15},
       "top_height_m": 9,
       "base_height_m": 0,
-      "obstacle_id": "house-1"
+      "obstacle_id": "house-1",
+      "building_ref": "house-1"
     },
     {
       "a": {"x": 3, "y": 15},
       "b": {"x": 20, "y": 15},
       "top_height_m": 9,
       "base_height_m": 0,
-      "obstacle_id": "house-1"
+      "obstacle_id": "house-1",
+      "building_ref": "house-1"
     },
     {
       "a": {"x": 20, "y": 15},
       "b": {"x": 20, "y": 27},
       "top_height_m": 9,
       "base_height_m": 0,
-      "obstacle_id": "house-1"
+      "obstacle_id": "house-1",
+      "building_ref": "house-1"
     },
     {
       "a": {"x": 20, "y": 27},
       "b": {"x": -20, "y": 27},
       "top_height_m": 9,
       "base_height_m": 0,
-      "obstacle_id": "house-1"
+      "obstacle_id": "house-1",
+      "building_ref": "house-1"
     },
     {
       "a": {"x": -20, "y": 27},
       "b": {"x": -20, "y": 15},
       "top_height_m": 9,
       "base_height_m": 0,
-      "obstacle_id": "house-1"
+      "obstacle_id": "house-1",
+      "building_ref": "house-1"
     }
   ]
 }

@@ -661,7 +661,7 @@ stay live:
   is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
   #154, Schall 03 #157).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v9`).
+  `chunkCacheFormatVersion` (`engine-chunk-v10`).
 
 ### 1.10 GeoTIFF terrain and export
 
@@ -798,11 +798,6 @@ byte at both refusal sites. Four things it leaves live:
       true. Constraint on that work: `ComputeYardPointSourceImmission` still evaluates Gl. 15's
       flat-ground `h_m`, because no caller can hand it a DTM — whatever makes it reachable has to
       thread one in, the way `NormativeScene.Terrain` does for the Strecken chain.
-- [ ] **Schall 03 takes low noise walls at their full height.** Nr. 6.5 reduces the height above the
-      rail of a wall between 0.5 m and 1.0 m high, less than 2 m from the nearest track axis, by 30
-      percent. Levels behind such a wall come out too low. **Accept:** the rule holds for walls and
-      not for buildings, both limits are excluded as the text has them, and no other wall moves by a
-      bit.
 - [ ] **Schall 03 drops an obstacle that ends just below the sight line.** Nr. 6.5 gives z a negative
       sign where source and receiver see each other, so D_z falls from 4.77 dB at the sight line to 0
       below it. `IsObstructing` drops such an obstacle, and the level jumps by up to 4.77 dB when an

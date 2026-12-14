@@ -402,12 +402,16 @@ type NormativeScene struct {
 // diffraction (barriers) and the ground beneath all of them (Gl. 15).
 //
 // It is the single normative propagation entry point; every other one in this
-// file delegates to it.
+// file delegates to it or, for a list of receivers, to
+// ComputeNormativeReceiverOutputsForSceneProgress. These two, and the
+// estimate's kernel (newNormativeKernel), are where the scene is finished,
+// once: low noise walls are lowered as Nr. 6.5 has it (withLowNoiseWalls).
+// Nothing below them does it again.
 func ComputeNormativeReceiverLevelsForScene(
 	receiver ReceiverInput,
 	scene NormativeScene,
 ) (NormativeReceiverLevels, error) {
-	return computeNormativeReceiverLevels(context.Background(), receiver, scene)
+	return computeNormativeReceiverLevels(context.Background(), receiver, scene.withLowNoiseWalls())
 }
 
 // computeNormativeReceiverLevels is ComputeNormativeReceiverLevelsForScene
@@ -792,6 +796,9 @@ func ComputeNormativeReceiverOutputsForSceneProgress(
 	if err := checkNormativeInputs(len(receivers), scene); err != nil {
 		return nil, err
 	}
+
+	// Once for all receivers; see ComputeNormativeReceiverLevelsForScene.
+	scene = scene.withLowNoiseWalls()
 
 	outputs := make([]ReceiverOutput, 0, len(receivers))
 

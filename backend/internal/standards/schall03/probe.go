@@ -260,7 +260,9 @@ func newNormativeKernel(receivers []ReceiverInput, scene NormativeScene, parts [
 		}
 	}
 
-	return &normativeKernel{receivers: receivers, scene: scene, parts: parts, walks: walks}
+	// The run walks the scene with its low noise walls lowered, and so does
+	// the probe.
+	return &normativeKernel{receivers: receivers, scene: scene.withLowNoiseWalls(), parts: parts, walks: walks}
 }
 
 // Units is every walk, once per period.

@@ -55,8 +55,9 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // reflected path of two and three bounces and no other, and shields it along its
 // legs. And v9: Schall 03 adds up the ways over and round the obstacles on a path,
 // pulls the latter round all of them together, and counts an obstacle only where
-// it is wider than the wavelength.
-const chunkCacheFormatVersion = "engine-chunk-v9"
+// it is wider than the wavelength. And v10: Schall 03 lowers a low noise wall
+// near the track by 30 percent of its height above the rail (Nr. 6.5).
+const chunkCacheFormatVersion = "engine-chunk-v10"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}
