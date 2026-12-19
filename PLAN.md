@@ -661,7 +661,7 @@ stay live:
   is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
   #154, Schall 03 #157).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v10`).
+  `chunkCacheFormatVersion` (`engine-chunk-v11`).
 
 ### 1.10 GeoTIFF terrain and export
 
@@ -783,18 +783,26 @@ byte at both refusal sites. Four things it leaves live:
       summary and the report). Flächenschallquellen are not: Gl. 5 aggregation exists as a library
       function, but no area is put into the scene, subdivided to S ≤ d²/4 or held to the 0.1 dB
       halving test. Not in the first release (owner, 2026-12-19).
-- [ ] **A silent Schall 03 level reads as −999 in the map and table views.** A share with no
-      contribution, like a silent total, is written as `silenceDB` = −999; the frontend's receiver
-      picker and table and the report's min/mean/max treat it as a value. The schall03 profile's
-      `SupportedIndicators` also still lists only `LrDay`/`LrNight`, not the yard run's shares;
-      changing it moves `/api/v1/standards` and the generated API types.
-- [ ] **An RLS-19 run computes a rail line as a road.** `extractRLS19RoadSources` takes every line
-      source, so a model with roads and rails gives the tracks road traffic defaults. A normative
-      Schall 03 run already leaves roads out by the opposite rule (road data and no rail marker,
-      `roadsplit.RailProperty`); RLS-19 needs the mirror, and what it does with a line source that
-      carries neither is the owner's decision.
-      Owner decision (2026-12-19): a source with rail data and no road data is left out and
-      counted in the run log; one with both is refused; a plain line stays a road.
+- [ ] **A contour is traced through silent cells.** `contour.FromRaster` (behind
+      `GET /api/v1/runs/{id}/contours` and the kernel's `contours`) interpolates between a level and
+      a −999 cell as if both were levels, so a contour next to a silent receiver lands in the wrong
+      place. The map and table read silence as "no level" through `frontend/src/results/level.ts`
+      (`SILENCE_THRESHOLD_DB`, mirroring `acoustics.SilenceThresholdDB`); the tracer does not.
+- [ ] **A missing indicator reads as 0 dB in the results table and cards.** A row without the
+      indicator sorts and averages as 0 (`?? 0`, pinned by tests), while a silent one now reads
+      "–" and sorts last. Whether a missing value should read as "no level" too is the owner's
+      decision.
+- [ ] **The report does not show the sources a run left out.** The run summary carries
+      `left_out_source_count` (written only above 0) and `run.log` the ids, but
+      `report-context.json` and the rendered reports read neither. A Schall 03 run without a yard
+      writes no count at all: its `left_out_source_count` lives in the `schall03_rangier` block.
+- [ ] **The run dialog's proposed-source message understates the model.** It reads "N sources traced
+      from imagery are still proposed" with the count the run computes (`POST /api/v1/sources/review`),
+      so where a run leaves proposed sources out, the model holds more than it says. Rewording needs
+      `frontend/messages/*.json`.
+- [ ] **`just wasm-build` fails on its second run in a checkout.** It copies `wasm_exec.js` from
+      GOROOT, which is read-only, and the next `cp` cannot overwrite the copy in
+      `frontend/public/`. `cp -f` or `install -m 644` would do.
 - [ ] **Schall 03 drops an obstacle that ends just below the sight line.** Nr. 6.5 gives z a negative
       sign where source and receiver see each other, so D_z falls from 4.77 dB at the sight line to 0
       below it. `IsObstructing` drops such an obstacle, and the level jumps by up to 4.77 dB when an

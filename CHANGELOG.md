@@ -19,6 +19,13 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Added
 
+- `POST /api/v1/sources/review` answers which sources a run computes, which it leaves out and how
+  many unconfirmed ones it would gate, from the same Go code as the WASM kernel's
+  `reviewSources` (`sourcereview.Answer`). The run dialog asks it, in API and browser mode, so its
+  opt-in gate, its proposed count and its grid preview cover only the sources the run computes; a
+  leave-out refusal (road and rail on one source) blocks Start in the run's words. It reads no
+  project and writes nothing.
+
 - The map splits a two-way road into one line per direction group
   (`POST /api/v1/sources/split-road`, the WASM kernel's `splitRoad`), and the feature editor carries
   a road's `lane_count`.
@@ -229,6 +236,26 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19: a run computed every line source as a road, so a model with
+  roads and rails gave the tracks road traffic defaults. A source with rail data (a `railway` tag or
+  a `schall03_*` key) and no road data is now left out, in `aconiq run`, its estimate and browser
+  mode alike; `run.log` names the ids (`rls19_left_out_sources=N`) and the run summary counts them
+  (`left_out_source_count`, written only above 0). A source carrying both is refused, naming both
+  keys. A plain line without either stays a road, and models without rail data keep their bits.
+  The rule lives in one package, `internal/roadrail`, which the CLI and the kernel's
+  `reviewSources` (new `left_out_ids`) share. A normative run (RLS-19, and Schall 03, which leaves
+  roads out) no longer counts or gates an unconfirmed source it leaves out, so a traced rail line
+  or a proposed road half from a direction split does not need `--allow-unconfirmed`; the
+  road-and-rail refusal now comes before the run row exists. The engine's shared chunk cache moves to
+  `engine-chunk-v11`.
+- A silent level (no contribution, written as −999 dB) read as a level in the map, the results
+  table and cards and the report: a −999 circle or a floor-green raster cell, a −999 minimum, a
+  mean dragged down. The frontend now reads anything at or below −900 dB as "no level" (left off
+  the map, transparent in the raster, "–" in the table, sorted last, left out of the cards), and
+  the report's min/mean/max leave it out and say how many receivers were silent
+  (`silent_count`, `indicator_silent_note`; `min`/`mean`/`max` are null when every receiver is
+  silent). `receivers.csv` keeps the raw −999. The schall03 profile's supported indicators
+  (`GET /api/v1/standards`, the kernel's `standards`) now list the four yard shares too.
 - **numeric** Terrain: a NaN cell of a DTM without a GDAL_NODATA tag was read as a height
   wherever it carried interpolation weight, so a NaN could reach a level as a ground height.
   NaN is now no height whatever the tags say, and `ElevationAt` and `EachCell` share one rule for
