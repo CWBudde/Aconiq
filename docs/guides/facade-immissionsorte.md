@@ -99,7 +99,9 @@ the window. `aconiq export` writes the report.
 At a point linked to its facade, a run leaves out what its standard does not count there:
 
 - RLS-19: paths whose **last** reflection is at the point's own facade.
-- Schall 03: **every** path reflected at it. The facade also does not shield its own point.
+- Schall 03: **every** path reflected at it. The facade also does not shield its own point, and a
+  point up to 0.05 m behind it and between its ends, as rounded coordinates leave one, is computed
+  on it.
 - Both: paths that reach the point through a building, off the inner side of any wall or through
   its own house.
 

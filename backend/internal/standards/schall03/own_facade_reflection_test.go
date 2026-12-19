@@ -708,3 +708,222 @@ func TestOwnFacade_Schall03_Linked_RoundingKeepsTheReflectionAcross(t *testing.T
 	assertMeasured(t, "a nanometre behind", level(1e-9)-want, 0, 1e-6)
 	assertMeasured(t, "a centimetre behind", level(0.01)-want, 0, 0.01)
 }
+
+// A linked receiver a little way behind its facade, as coordinates rounded to
+// centimetres leave it, is computed on its facade: at the point facade mode
+// would have placed it, as far along the facade and 0 m out (geo.FacadePoint).
+// Behind it, sound that runs almost in the facade's plane met that plane only
+// beyond the facade's end and crossed the flank: 15.7 to 17.4 dB less here
+// (PLAN.md Priority 2, deviation 11). Further behind than the facade's plane
+// reaches, the point is computed where it stands, and still loses that.
+//
+// The facade is turned off the axes, and the track runs on beyond its end, 5 mm
+// in front of its plane.
+func TestOwnFacade_Schall03_Linked_BehindItsFacadeIsOnIt(t *testing.T) {
+	t.Parallel()
+
+	const lengthM, depthM = 12.0, 10.0
+
+	angle := 23 * math.Pi / 180
+	tx, ty := math.Cos(angle), math.Sin(angle)
+	along := func(u, d float64) geo.Point2D {
+		return geo.Point2D{X: 1000 + u*tx + d*ty, Y: 2000 + u*ty - d*tx}
+	}
+
+	// The street facade runs from a to b, its outside on the right.
+	a, b := along(0, 0), along(lengthM, 0)
+	own := &geo.FacadeKey{BuildingRef: "house", From: a, To: b}
+	walls, footprint := linkedBuilding("house", a, b, along(lengthM, -depthM), along(0, -depthM))
+
+	track := facadeTrack(t, 100)
+	track.TrackCenterline = []geo.Point2D{along(lengthM+20, 0.005), along(lengthM+300, 0.005)}
+
+	roundCM := func(p geo.Point2D) geo.Point2D {
+		return geo.Point2D{X: math.Round(p.X*100) / 100, Y: math.Round(p.Y*100) / 100}
+	}
+
+	// onFacade is the nearest point of the facade to p, placed as facade mode
+	// places a point: u along it, 0 m out. out is how far out p stands.
+	onFacade := func(p geo.Point2D) (geo.Point2D, float64) {
+		length := math.Hypot(b.X-a.X, b.Y-a.Y)
+		ux, uy := (b.X-a.X)/length, (b.Y-a.Y)/length
+		u := float64((p.X-a.X)*ux) + float64((p.Y-a.Y)*uy)
+		out := float64((p.X-a.X)*uy) - float64((p.Y-a.Y)*ux)
+
+		return geo.FacadePoint(a, b, u, 0), out
+	}
+
+	for _, u := range []float64{1, 4, 6.5, 9, 11.5} {
+		receiver := roundCM(along(u, -0.01))
+
+		on, out := onFacade(receiver)
+		if !(out < -1e-3 && out > -0.03) {
+			t.Fatalf("u = %g m: %v is %.4f m out, want a centimetre or so behind", u, receiver, out)
+		}
+
+		for _, scene := range []struct {
+			name      string
+			walls     []schall03.ReflectingWall
+			footprint []schall03.BarrierSegment
+		}{
+			{"footprint", nil, footprint},
+			{"walls and footprint", walls, footprint},
+		} {
+			want := linkedLevel(t, on, own, track, scene.walls, scene.footprint)
+
+			if got := linkedLevel(t, receiver, own, track, scene.walls, scene.footprint); got != want {
+				t.Errorf("u = %g m, %s: %.4f m behind %v dB, on the facade %v dB (%+.3f dB)",
+					u, scene.name, -out, got, want, got-want)
+			}
+
+			// On the facade it hears what an unlinked point just in front does.
+			front := facadeLevel(t, along(u, 1e-5), track, scene.walls, scene.footprint)
+			assertMeasured(t, fmt.Sprintf("u = %g m, %s: on the facade, over unlinked just in front", u, scene.name),
+				want-front, 0, pinnedToleranceDB)
+
+			if deep := linkedLevel(t, along(u, -0.06), own, track, scene.walls, scene.footprint); !(deep < want-10) {
+				t.Errorf("u = %g m, %s: 6 cm behind %v dB, on the facade %v dB: the scene shields nothing behind it",
+					u, scene.name, deep, want)
+			}
+		}
+	}
+}
+
+// A linked receiver behind its facade and past its end is not moved onto it
+// (onOwnFacade): at a party wall it stands in the neighbour, 1 cm behind the
+// row's plane, and is computed there, shielded as before. The facade's end
+// there is the vertex the neighbour's facade and party wall start at, where
+// facade mode places no point. One 1 cm behind and 1 cm inside the end is moved
+// onto the facade and hears what the point there hears.
+//
+// Row houses A and B, 10 m wide, 10 m deep, both as walls and footprint, with
+// a house across the track whose wall reflects onto the facades; near the
+// origin and at UTM magnitude, on the axes and turned.
+//
+// Measured on 2026-12-19 on arm64, over the facade 1 cm inside the end: behind
+// and past the end −10.31 to −12.45 dB, which B's walls take from a point
+// inside them; 1 cm behind and inside the end below 1e-9 dB.
+func TestOwnFacade_Schall03_Linked_PastTheEndAtAPartyWall(t *testing.T) {
+	t.Parallel()
+
+	const widthM, depthM = 10.0, 10.0
+
+	rows := []struct {
+		origin geo.Point2D
+		deg    float64
+	}{
+		{geo.Point2D{X: 1000, Y: 2000}, 0},
+		{geo.Point2D{X: 1000, Y: 2000}, 23},
+		{geo.Point2D{X: 512345, Y: 5801234}, 23},
+		{geo.Point2D{X: 512345, Y: 5801234}, 74.9},
+	}
+
+	for _, c := range rows {
+		origin, deg := c.origin, c.deg
+		angle := deg * math.Pi / 180
+		tx, ty := math.Cos(angle), math.Sin(angle)
+		// along(u, d) is u along the row's street facades and d out of them,
+		// towards the track.
+		along := func(u, d float64) geo.Point2D {
+			return geo.Point2D{X: origin.X + u*tx + d*ty, Y: origin.Y + u*ty - d*tx}
+		}
+
+		a, end := along(0, 0), along(widthM, 0)
+		own := &geo.FacadeKey{BuildingRef: "a", From: a, To: end}
+		aWalls, aFootprint := linkedBuilding("a", a, end, along(widthM, -depthM), along(0, -depthM))
+		bWalls, bFootprint := linkedBuilding("b", end, along(2*widthM, 0), along(2*widthM, -depthM), along(widthM, -depthM))
+		acrossWalls, acrossFootprint := linkedBuilding("across",
+			along(-60, 26), along(-60, 36), along(80, 36), along(80, 26))
+
+		track := facadeTrack(t, 100)
+		track.TrackCenterline = []geo.Point2D{along(-290, 20), along(310, 20)}
+
+		onFacade := geo.FacadePoint(a, end, widthM-0.01, 0)
+
+		for _, scene := range []struct {
+			name      string
+			walls     []schall03.ReflectingWall
+			footprint []schall03.BarrierSegment
+		}{
+			{"footprints", nil, slices.Concat(aFootprint, bFootprint)},
+			{"walls and footprints", slices.Concat(aWalls, bWalls), slices.Concat(aFootprint, bFootprint)},
+			{
+				"walls and footprints, house across",
+				slices.Concat(aWalls, bWalls, acrossWalls), slices.Concat(aFootprint, bFootprint, acrossFootprint),
+			},
+		} {
+			what := fmt.Sprintf("%v, %g°, %s: ", origin, deg, scene.name)
+
+			want := linkedLevel(t, onFacade, own, track, scene.walls, scene.footprint)
+			pastEnd := linkedLevel(t, along(widthM+0.02, -0.01), own, track, scene.walls, scene.footprint)
+			insideEnd := linkedLevel(t, along(widthM-0.01, -0.01), own, track, scene.walls, scene.footprint)
+
+			if math.IsNaN(pastEnd) || math.IsInf(pastEnd, 0) || math.IsNaN(want) || math.IsInf(want, 0) {
+				t.Fatalf("%spast the end %v dB, on the facade %v dB: want finite levels", what, pastEnd, want)
+			}
+
+			t.Logf("%son the facade 1 cm inside the end %.6f dB; 1 cm behind it %+.9f dB, behind and past the end %+.6f dB",
+				what, want, insideEnd-want, pastEnd-want)
+
+			assertMeasured(t, what+"1 cm behind and inside the end, over the facade", insideEnd-want, 0, 1e-6)
+
+			if !(pastEnd < want-5) {
+				t.Errorf("%sbehind and past the end %v dB, on the facade %v dB: want it computed in B, where it stands, "+
+					"not on the facade", what, pastEnd, want)
+			}
+		}
+	}
+}
+
+// A facade key may stand off its footprint edge by up to a millimetre
+// (validation's receiver.facade.moved). A linked receiver behind the facade is
+// put on the wall the scene holds, not on the key's line: half a millimetre
+// behind the wall is far beyond touching it, and the grazing path the move
+// exists for is shielded again (TestOwnFacade_Schall03_Linked_BehindItsFacadeIsOnIt).
+func TestOwnFacade_Schall03_Linked_KeyOffItsWallMovesOntoTheWall(t *testing.T) {
+	t.Parallel()
+
+	const lengthM, depthM, keyOffM = 12.0, 10.0, 0.0005
+
+	angle := 23 * math.Pi / 180
+	tx, ty := math.Cos(angle), math.Sin(angle)
+	along := func(u, d float64) geo.Point2D {
+		return geo.Point2D{X: 1000 + u*tx + d*ty, Y: 2000 + u*ty - d*tx}
+	}
+
+	// The wall from a to b; the key half a millimetre inside the house.
+	a, b := along(0, 0), along(lengthM, 0)
+	own := &geo.FacadeKey{BuildingRef: "house", From: along(0, -keyOffM), To: along(lengthM, -keyOffM)}
+	walls, footprint := linkedBuilding("house", a, b, along(lengthM, -depthM), along(0, -depthM))
+
+	track := facadeTrack(t, 100)
+	track.TrackCenterline = []geo.Point2D{along(lengthM+20, 0.005), along(lengthM+300, 0.005)}
+
+	// onWall is the wall's point as far along it as p, 0 m out.
+	onWall := func(p geo.Point2D) geo.Point2D {
+		length := math.Hypot(b.X-a.X, b.Y-a.Y)
+		ux, uy := (b.X-a.X)/length, (b.Y-a.Y)/length
+
+		return geo.FacadePoint(a, b, float64((p.X-a.X)*ux)+float64((p.Y-a.Y)*uy), 0)
+	}
+
+	for _, u := range []float64{1, 6.5, 11.5} {
+		receiver := along(u, -0.02)
+
+		for _, scene := range []struct {
+			name      string
+			walls     []schall03.ReflectingWall
+			footprint []schall03.BarrierSegment
+		}{
+			{"footprint", nil, footprint},
+			{"walls and footprint", walls, footprint},
+		} {
+			want := linkedLevel(t, onWall(receiver), own, track, scene.walls, scene.footprint)
+
+			if got := linkedLevel(t, receiver, own, track, scene.walls, scene.footprint); got != want {
+				t.Errorf("u = %g m, %s: 2 cm behind the wall %v dB, on it %v dB (%+.3f dB)",
+					u, scene.name, got, want, got-want)
+			}
+		}
+	}
+}
