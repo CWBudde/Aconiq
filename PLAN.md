@@ -668,24 +668,14 @@ stay live:
 **Live constraint:** a test that writes a GeoTIFF states whether its tie point is a pixel's corner
 (`PixelIsArea`, also meant by a file without the key) or its centre (`PixelIsPoint`).
 
-- [ ] **`ExportCOG` writes unreadable files for small rasters.** An image that fits in one 256×256
-      tile has one `TileOffsets` and one `TileByteCounts` value, which TIFF stores in the entry
-      itself; `buildCOGIFD` writes a pointer there. The raster then reads as garbage. The smallest
-      overview of a larger raster is built the same way and has to be checked with it. **Accept:** a
-      COG of one tile, and every overview of a larger one, reads back cell for cell.
-- [ ] **RLS-19 reads a missing ground height as 0.** A road run takes one ground height for all
-      receivers, at the centre of the receiver set, and `terrainElevationAt`
-      (`app/cli/run_modules_special.go`) answers 0 where the terrain has no height there.
-      `wasmkernel/terrain.go` copies that on purpose, so both targets have to change together. On a
-      site at 400 m the receivers then stand at sea level, and nothing says so. It takes receivers
-      beyond the terrain's edge, or a terrain with a gap. Schall 03 uses the mean of the receivers
-      that have a height, logs how many, and refuses a run where none has. **Accept:** the same for
-      RLS-19 on both targets, and a run whose centre has a height keeps its bits.
-- [ ] **A terrain loses its heights one cell early at some gaps.** `gridModel.ElevationAt`
-      interpolates between four cells and answers "no height" when any of them is nodata, also one
-      whose weight is zero. At the centre of a valid cell the eastern, southern and south-eastern
-      neighbours still count, so the last cells west and north of a gap are lost. **Accept:** a
-      neighbour of weight zero is not read, and terrains without gaps keep their bits.
+- [ ] **A NaN cell reads as a height where a DTM has no nodata tag.** `gridModel.ElevationAt`
+      answers `(NaN, true)` when a neighbour of non-zero weight holds NaN and the file declares no
+      GDAL_NODATA value, while `EachCell` always skips NaN. A NaN then reaches a level as a ground
+      height. **Accept:** NaN is "no height" whatever the tags say, and terrains without NaN keep
+      their bits.
+- [ ] **`ExportCOG` panics on a raster too large for classic TIFF.** Offsets are 32-bit and
+      `mustUint32` panics past 4 GiB; BigTIFF is not written. **Accept:** such an export either
+      writes BigTIFF or is refused with a user error, never a panic.
 
 ## Priority 2 — Make the CLI run the normative code
 

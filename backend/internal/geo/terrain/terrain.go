@@ -11,7 +11,8 @@ import (
 type Model interface {
 	// ElevationAt returns the bilinear-interpolated elevation at (x, y) in the
 	// terrain's native CRS. The second return value is false when the point
-	// falls outside the terrain bounds.
+	// falls outside the terrain bounds, or when a nodata cell carries weight
+	// in the interpolation there.
 	ElevationAt(x, y float64) (float64, bool)
 
 	// Bounds returns [minX, minY, maxX, maxY] in the terrain's native CRS.
@@ -152,13 +153,16 @@ func (g *gridModel) ElevationAt(x, y float64) (float64, bool) {
 	fx := px - math.Floor(px)
 	fy := py - math.Floor(py)
 
-	v00 := g.at(x0, y0)
-	v10 := g.at(x1, y0)
-	v01 := g.at(x0, y1)
-	v11 := g.at(x1, y1)
+	// A gap among the four is no height, unless its weight is zero: on a
+	// cell's centre, or on the line to its eastern or southern neighbour's,
+	// the cells beyond take no part, and a gap there must not lose the cell.
+	// A weight is zero when one of its two factors is.
+	v00, ok00 := g.neighbour(x0, y0, fx == 1 || fy == 1)
+	v10, ok10 := g.neighbour(x1, y0, fx == 0 || fy == 1)
+	v01, ok01 := g.neighbour(x0, y1, fx == 1 || fy == 0)
+	v11, ok11 := g.neighbour(x1, y1, fx == 0 || fy == 0)
 
-	// Skip nodata cells.
-	if g.hasNoData && (g.isNoData(v00) || g.isNoData(v10) || g.isNoData(v01) || g.isNoData(v11)) {
+	if !ok00 || !ok10 || !ok01 || !ok11 {
 		return 0, false
 	}
 
@@ -204,6 +208,29 @@ func EachCell(model Model, fn func(x, y, z float64) error) error {
 
 func (g *gridModel) at(x, y int) float64 {
 	return g.data[y*g.width+x]
+}
+
+// neighbour answers the cell at (col, row) as one of the four ElevationAt
+// interpolates between, and false when it is nodata and weighs in.
+//
+// A weightless neighbour is not read. A gap there, or a value that is not
+// finite, comes back as 0, which its zero weight turns into a zero term rather
+// than a NaN. Any other value comes back as it is: times its zero weight it is
+// a zero term already, and one whose sign the sum has always seen, so a
+// terrain without gaps keeps the bits of its elevations.
+func (g *gridModel) neighbour(col, row int, weightless bool) (float64, bool) {
+	v := g.at(col, row)
+	gap := g.hasNoData && g.isNoData(v)
+
+	if !weightless {
+		return v, !gap
+	}
+
+	if gap || !isFinite(v) {
+		return 0, true
+	}
+
+	return v, true
 }
 
 func (g *gridModel) isNoData(v float64) bool {

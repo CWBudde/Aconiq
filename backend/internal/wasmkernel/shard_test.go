@@ -198,7 +198,13 @@ func TestShardsAgreeOnTheGridCentreElevation(t *testing.T) {
 	// little reads a different elevation. A flat model would pass this test
 	// whether or not the bug were present.
 	cfg := road.DefaultPropagationConfig()
-	cfg.ReceiverTerrainZ = wasmkernel.TerrainAtGridCenter(slopeModel{}, receivers)
+
+	groundZ, err := wasmkernel.TerrainAtGridCenter(slopeModel{}, receivers)
+	if err != nil {
+		t.Fatalf("TerrainAtGridCenter: %v", err)
+	}
+
+	cfg.ReceiverTerrainZ = groundZ
 
 	if cfg.ReceiverTerrainZ == 0 {
 		t.Fatal("the test terrain must not read as sea level, or this proves nothing")
@@ -219,7 +225,11 @@ func TestShardsAgreeOnTheGridCentreElevation(t *testing.T) {
 		// And the elevation a shard would derive from its own slice really is
 		// different — otherwise the guard above is vacuous.
 		if count > 1 {
-			half := wasmkernel.TerrainAtGridCenter(slopeModel{}, receivers[:len(receivers)/count])
+			half, err := wasmkernel.TerrainAtGridCenter(slopeModel{}, receivers[:len(receivers)/count])
+			if err != nil {
+				t.Fatalf("TerrainAtGridCenter over a slice: %v", err)
+			}
+
 			if half == cfg.ReceiverTerrainZ {
 				t.Fatalf("shards=%d: the slice centroid matches the whole grid's, so this test cannot fail", count)
 			}

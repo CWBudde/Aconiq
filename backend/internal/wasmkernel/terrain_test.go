@@ -114,7 +114,7 @@ func TestLoadTerrainRefusesACRSItCannotParse(t *testing.T) {
 
 // The defect, pinned. A DTM in degrees queried with metres must answer for the
 // point those metres name, and the unwrapped grid must not — otherwise the run
-// reads a miss, and `cli.terrainElevationAt` turns every miss into sea level.
+// reads a miss at every receiver and refuses the run.
 func TestTerrainIsQueriedInItsOwnCRSNotTheComputeCRS(t *testing.T) {
 	t.Parallel()
 
@@ -301,7 +301,11 @@ func TestApplyCarriesBothTheModelAndTheCentroidElevation(t *testing.T) {
 		t.Fatal("the config carries no terrain model; only the centroid elevation was resolved")
 	}
 
-	want := wasmkernel.TerrainAtGridCenter(cfg.TerrainModel, receivers)
+	want, err := wasmkernel.TerrainAtGridCenter(cfg.TerrainModel, receivers)
+	if err != nil {
+		t.Fatalf("TerrainAtGridCenter: %v", err)
+	}
+
 	if cfg.ReceiverTerrainZ != want {
 		t.Errorf("ReceiverTerrainZ = %v, want %v", cfg.ReceiverTerrainZ, want)
 	}
@@ -311,11 +315,14 @@ func TestApplyCarriesBothTheModelAndTheCentroidElevation(t *testing.T) {
 	}
 }
 
-// Shared with `cli.terrainElevationAt` on purpose: an uncovered centroid reads
-// 0 in both targets. Sea level is a poor reading of "the DTM does not reach
-// here", but the two targets have to agree on it — changing it is a decision
-// that moves both, not a divergence introduced in the kernel.
-func TestTerrainAtGridCenterReadsAMissAsZero(t *testing.T) {
+// The ground the receivers stand on is read at the centre of the receiver set
+// where the DTM has a height there — the rule both targets keep, so a run
+// whose centre is covered keeps its bits. Where it has none the receivers
+// stand on the mean of those that have a height, and a DTM with a height
+// under neither the centre nor any receiver is refused: `cli.rls19ReceiverGround`
+// applies the same three rules, and TestRLS19ReceiverGroundMatchesTheKernel
+// holds the two to the same float and the same refusal.
+func TestTerrainAtGridCenterStandsAnUncoveredCentreOnTheReceivers(t *testing.T) {
 	t.Parallel()
 
 	var store wasmkernel.TerrainStore
@@ -328,22 +335,86 @@ func TestTerrainAtGridCenterReadsAMissAsZero(t *testing.T) {
 		t.Fatalf("InComputeCRS: %v", err)
 	}
 
-	far := []geo.PointReceiver{{
-		ID:      "R1",
-		Point:   geo.Point2D{X: hamburgEastM, Y: hamburgNorthM + 200000},
-		HeightM: 4,
-	}}
+	// Covered centre: the centre's own elevation.
+	covered := hamburgReceivers()
 
-	if z := wasmkernel.TerrainAtGridCenter(model, far); z != 0 {
-		t.Errorf("TerrainAtGridCenter = %v over an uncovered centroid, want 0 for parity with the CLI", z)
+	z, err := wasmkernel.TerrainAtGridCenter(model, covered)
+	if err != nil {
+		t.Fatalf("TerrainAtGridCenter over a covered centre: %v", err)
 	}
 
-	if z := wasmkernel.TerrainAtGridCenter(nil, hamburgReceivers()); z != 0 {
-		t.Errorf("TerrainAtGridCenter = %v with no model, want 0", z)
+	want, ok := model.ElevationAt(hamburgEastM, hamburgNorthM)
+	if !ok || math.Float64bits(z) != math.Float64bits(want) {
+		t.Errorf("TerrainAtGridCenter = %v over a covered centre, want the centre's %v", z, want)
 	}
 
-	if z := wasmkernel.TerrainAtGridCenter(model, nil); z != 0 {
-		t.Errorf("TerrainAtGridCenter = %v with no receivers, want 0", z)
+	// One receiver on the DTM, one far beyond it: the centre falls off the
+	// edge too, and the one receiver with a height carries the run.
+	edge := []geo.PointReceiver{
+		covered[0],
+		{ID: "R9", Point: geo.Point2D{X: hamburgEastM, Y: hamburgNorthM + 200000}, HeightM: 4},
+	}
+
+	z, err = wasmkernel.TerrainAtGridCenter(model, edge)
+	if err != nil {
+		t.Fatalf("TerrainAtGridCenter over an uncovered centre: %v", err)
+	}
+
+	want, ok = model.ElevationAt(covered[0].Point.X, covered[0].Point.Y)
+	if !ok || math.Float64bits(z) != math.Float64bits(want) {
+		t.Errorf("TerrainAtGridCenter = %v over an uncovered centre, want the covered receiver's %v", z, want)
+	}
+
+	// Nothing covered: refused, never sea level.
+	far := []geo.PointReceiver{edge[1]}
+
+	if z, err := wasmkernel.TerrainAtGridCenter(model, far); err == nil {
+		t.Errorf("TerrainAtGridCenter = %v over a DTM that covers no receiver; it must refuse", z)
+	} else {
+		for _, want := range []string{"covers none of the 1 receivers", "RLS-19", "CRS"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("the refusal does not mention %q:\n%v", want, err)
+			}
+		}
+	}
+
+	if z, err := wasmkernel.TerrainAtGridCenter(nil, hamburgReceivers()); err != nil || z != 0 {
+		t.Errorf("TerrainAtGridCenter = %v, %v with no model, want 0", z, err)
+	}
+
+	if z, err := wasmkernel.TerrainAtGridCenter(model, nil); err != nil || z != 0 {
+		t.Errorf("TerrainAtGridCenter = %v, %v with no receivers, want 0", z, err)
+	}
+}
+
+// The refusal reaches the request: a compute request over a terrain that
+// covers none of its receivers is refused when it is prepared, so every
+// export — and the estimate — refuses it in the same words.
+func TestPrepareComputeRequestRefusesATerrainThatCoversNoReceiver(t *testing.T) {
+	t.Parallel()
+
+	var store wasmkernel.TerrainStore
+	if _, err := store.Load(slopedDegreeDTM(t), "EPSG:4326"); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	request, err := json.Marshal(wasmkernel.ComputeRequest{
+		Receivers: []geo.PointReceiver{{
+			ID: "R1", Point: geo.Point2D{X: hamburgEastM, Y: hamburgNorthM + 200000}, HeightM: 4,
+		}},
+		Projection: &wasmkernel.ComputeProjection{ProjectCRS: "EPSG:4326", ComputeCRS: "EPSG:25832", Applied: true},
+	})
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+
+	_, err = store.PrepareComputeRequest(request)
+	if err == nil {
+		t.Fatal("a request over a terrain that covers none of its receivers was prepared")
+	}
+
+	if !strings.Contains(err.Error(), "covers none of the 1 receivers") {
+		t.Errorf("the request was refused for something else: %v", err)
 	}
 }
 

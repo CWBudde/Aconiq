@@ -304,7 +304,7 @@ type ifdEntry struct {
 	count        uint32
 	value        [4]byte
 	resolveExtra int  // index into extraBlocks, or -1
-	resolveImage bool // true if value should be image data offset
+	resolveImage bool // true if value should be image data offset (in a COG, that of a level's one tile)
 }
 
 type extraBlock struct {
@@ -733,14 +733,33 @@ func buildCOGIFD(width, height, tileW, tileH int, nodata float64, gt GeoTransfor
 		value: uint32ToBytes(mustUint32(tileH)), resolveExtra: -1,
 	})
 
-	// TileOffsets — array of uint32, one per tile. Values resolved later.
-	tileOffsetsData := make([]byte, tileCount*4)
-	tileOffsetsIdx := addExtra(tileOffsetsData)
+	entries = append(entries, cogTileTableEntries(tileCount, tileByteCount, addExtra)...)
 
-	entries = append(entries, ifdEntry{
-		tag: tiffTagTileOffsets, typ: tiffTypeLong, count: mustUint32(tileCount),
-		resolveExtra: tileOffsetsIdx,
-	})
+	// Geo metadata and nodata tags.
+	geoEntries, geoExtras := buildGeoIFDEntries(gt, epsgCode, nodata, len(extras))
+	extras = append(extras, geoExtras...)
+	entries = append(entries, geoEntries...)
+
+	return entries, extras
+}
+
+// cogTileTableEntries returns a level's TileOffsets and TileByteCounts entries.
+//
+// Classic TIFF keeps a value of four bytes or fewer in the entry itself, and a
+// reader takes those bytes for the value, not for a pointer to it. The one
+// offset and the one byte count of a level that fits one tile are such values,
+// so they go into the entries; the offset, that of the level's tile data, is
+// resolved later. A level of more tiles keeps both arrays in extra blocks.
+func cogTileTableEntries(tileCount, tileByteCount int, addExtra func([]byte) int) []ifdEntry {
+	if tileCount == 1 {
+		return []ifdEntry{
+			{tag: tiffTagTileOffsets, typ: tiffTypeLong, count: 1, resolveExtra: -1, resolveImage: true},
+			{tag: tiffTagTileByteCounts, typ: tiffTypeLong, count: 1, value: uint32ToBytes(mustUint32(tileByteCount)), resolveExtra: -1},
+		}
+	}
+
+	// TileOffsets — array of uint32, one per tile. Values resolved later.
+	tileOffsetsIdx := addExtra(make([]byte, tileCount*4))
 
 	// TileByteCounts — array of uint32, one per tile.
 	tileByteCountsData := make([]byte, tileCount*4)
@@ -750,17 +769,10 @@ func buildCOGIFD(width, height, tileW, tileH int, nodata float64, gt GeoTransfor
 
 	tileByteCountsIdx := addExtra(tileByteCountsData)
 
-	entries = append(entries, ifdEntry{
-		tag: tiffTagTileByteCounts, typ: tiffTypeLong, count: mustUint32(tileCount),
-		resolveExtra: tileByteCountsIdx,
-	})
-
-	// Geo metadata and nodata tags.
-	geoEntries, geoExtras := buildGeoIFDEntries(gt, epsgCode, nodata, len(extras))
-	extras = append(extras, geoExtras...)
-	entries = append(entries, geoEntries...)
-
-	return entries, extras
+	return []ifdEntry{
+		{tag: tiffTagTileOffsets, typ: tiffTypeLong, count: mustUint32(tileCount), resolveExtra: tileOffsetsIdx},
+		{tag: tiffTagTileByteCounts, typ: tiffTypeLong, count: mustUint32(tileCount), resolveExtra: tileByteCountsIdx},
+	}
 }
 
 // buildFloat64ImageTags returns the common IFD entries that describe a single-band float64 image.
@@ -854,12 +866,19 @@ func buildGeoIFDEntries(gt GeoTransform, epsgCode int, nodata float64, extraBase
 	return entries, extras
 }
 
-// resolveCOGTileOffsets fills the tile offsets extra block with the actual file positions.
+// resolveCOGTileOffsets fills the tile offsets with the actual file positions:
+// the extra block that holds them, or the entry itself for a level of one tile.
 func resolveCOGTileOffsets(entries []ifdEntry, extras []extraBlock, tileDataStart int, tileCount int) {
 	tileByteCount := cogTileSize * cogTileSize * 8
 
 	for i := range entries {
 		if entries[i].tag == tiffTagTileOffsets {
+			if entries[i].resolveImage {
+				binary.LittleEndian.PutUint32(entries[i].value[:], mustUint32(tileDataStart))
+
+				break
+			}
+
 			idx := entries[i].resolveExtra
 			for t := range tileCount {
 				binary.LittleEndian.PutUint32(extras[idx].data[t*4:], mustUint32(tileDataStart+t*tileByteCount))
