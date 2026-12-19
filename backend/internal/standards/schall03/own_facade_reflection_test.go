@@ -874,3 +874,56 @@ func TestOwnFacade_Schall03_Linked_PastTheEndAtAPartyWall(t *testing.T) {
 		}
 	}
 }
+
+// A facade key may stand off its footprint edge by up to a millimetre
+// (validation's receiver.facade.moved). A linked receiver behind the facade is
+// put on the wall the scene holds, not on the key's line: half a millimetre
+// behind the wall is far beyond touching it, and the grazing path the move
+// exists for is shielded again (TestOwnFacade_Schall03_Linked_BehindItsFacadeIsOnIt).
+func TestOwnFacade_Schall03_Linked_KeyOffItsWallMovesOntoTheWall(t *testing.T) {
+	t.Parallel()
+
+	const lengthM, depthM, keyOffM = 12.0, 10.0, 0.0005
+
+	angle := 23 * math.Pi / 180
+	tx, ty := math.Cos(angle), math.Sin(angle)
+	along := func(u, d float64) geo.Point2D {
+		return geo.Point2D{X: 1000 + u*tx + d*ty, Y: 2000 + u*ty - d*tx}
+	}
+
+	// The wall from a to b; the key half a millimetre inside the house.
+	a, b := along(0, 0), along(lengthM, 0)
+	own := &geo.FacadeKey{BuildingRef: "house", From: along(0, -keyOffM), To: along(lengthM, -keyOffM)}
+	walls, footprint := linkedBuilding("house", a, b, along(lengthM, -depthM), along(0, -depthM))
+
+	track := facadeTrack(t, 100)
+	track.TrackCenterline = []geo.Point2D{along(lengthM+20, 0.005), along(lengthM+300, 0.005)}
+
+	// onWall is the wall's point as far along it as p, 0 m out.
+	onWall := func(p geo.Point2D) geo.Point2D {
+		length := math.Hypot(b.X-a.X, b.Y-a.Y)
+		ux, uy := (b.X-a.X)/length, (b.Y-a.Y)/length
+
+		return geo.FacadePoint(a, b, float64((p.X-a.X)*ux)+float64((p.Y-a.Y)*uy), 0)
+	}
+
+	for _, u := range []float64{1, 6.5, 11.5} {
+		receiver := along(u, -0.02)
+
+		for _, scene := range []struct {
+			name      string
+			walls     []schall03.ReflectingWall
+			footprint []schall03.BarrierSegment
+		}{
+			{"footprint", nil, footprint},
+			{"walls and footprint", walls, footprint},
+		} {
+			want := linkedLevel(t, onWall(receiver), own, track, scene.walls, scene.footprint)
+
+			if got := linkedLevel(t, receiver, own, track, scene.walls, scene.footprint); got != want {
+				t.Errorf("u = %g m, %s: 2 cm behind the wall %v dB, on it %v dB (%+.3f dB)",
+					u, scene.name, got, want, got-want)
+			}
+		}
+	}
+}

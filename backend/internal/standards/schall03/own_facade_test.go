@@ -118,12 +118,21 @@ func TestOwnFacadeProbeUnitsAreTheWalks(t *testing.T) {
 	scene.Walls = append(scene.Walls, walls...)
 	scene.Barriers = append(scene.Barriers, panels...)
 
+	// Each on the ground under its own point, as the CLI samples it.
+	grounded := func(r ReceiverInput) ReceiverInput {
+		r.TerrainZ, _ = scene.Terrain.ElevationAt(r.Point.X, r.Point.Y)
+
+		return r
+	}
+
 	plain := receivers[0]
 	plain.Point = geo.Point2D{X: 0, Y: 20}
+	plain = grounded(plain)
 	linked := plain
 	linked.OwnFacade = key
 	behind := linked
 	behind.Point.Y += 0.01
+	behind = grounded(behind)
 	receivers = []ReceiverInput{linked, plain, linked, behind}
 
 	parts, err := prepareSpeedZoneParts(scene.Segments)
@@ -189,6 +198,8 @@ func TestOnOwnFacadeMovesOnlyAReceiverBehindIt(t *testing.T) {
 		{name: "behind, before the start", at: geo.Point2D{X: -5.02, Y: 20.01}, key: key, scene: scene, unchanged: true},
 		{name: "behind the end", at: geo.Point2D{X: 5, Y: 20.01}, key: key, scene: scene, unchanged: true},
 		{name: "behind the start", at: geo.Point2D{X: -5, Y: 20.01}, key: key, scene: scene, unchanged: true},
+		{name: "behind, 1e-8 m inside the end", at: geo.Point2D{X: 5 - 1e-8, Y: 20.01}, key: key, scene: scene, unchanged: true},
+		{name: "behind, 1e-8 m inside the start", at: geo.Point2D{X: -5 + 1e-8, Y: 20.01}, key: key, scene: scene, unchanged: true},
 		{name: "on the facade", at: geo.Point2D{X: 1.5, Y: 20}, key: key, scene: scene, unchanged: true},
 		{name: "a nanometre behind", at: geo.Point2D{X: 1.5, Y: 20 + 1e-9}, key: key, scene: scene, unchanged: true},
 		{name: "a centimetre in front", at: geo.Point2D{X: 1.5, Y: 19.99}, key: key, scene: scene, unchanged: true},
@@ -274,6 +285,7 @@ func TestOnOwnFacadeLeavesAPointPastItsEndWhereItStands(t *testing.T) {
 			point geo.Point2D
 		}{
 			{"behind and past the end, in the neighbour", along(widthM+0.02, -0.01)},
+			{"behind and 1e-8 m inside the end, at the party wall", along(widthM-1e-8, -0.01)},
 			{"behind and before the start, at the free corner", along(-0.02, -0.01)},
 		} {
 			receiver := ReceiverInput{ID: "r", Point: at.point, HeightM: 4, OwnFacade: key}
@@ -286,6 +298,86 @@ func TestOnOwnFacadeLeavesAPointPastItsEndWhereItStands(t *testing.T) {
 		if got := scene.onOwnFacade(inside).Point; !(geo.DistancePointToSegment(got, a, end) <= receiverTouchToleranceM) {
 			t.Fatalf("%v, %g°: 1 cm inside the end and behind it, %v moved to %v, not onto the facade: the scene tests nothing",
 				origin, deg, inside.Point, got)
+		}
+	}
+}
+
+// A linked receiver moved onto its facade stands on the ground there: on a
+// slope its level is the one a receiver placed at the facade point gets, with
+// the ground the run samples under that point, to the bit, in the run and in
+// the estimate's probe. The DTM falls 0.5 m per metre away from the house, so
+// 3 cm behind the facade the ground stands 1.5 cm higher.
+func TestOnOwnFacadeStandsOnTheGroundAtTheFacade(t *testing.T) {
+	t.Parallel()
+
+	walls, panels, key := ownFacadeTestHouse()
+	slope := profileTerrain{
+		bounds: [4]float64{-1000, -1000, 1000, 1000},
+		z:      func(_, y float64) float64 { return 100 + 0.5*y },
+	}
+
+	op, err := NewTrainOperationFromZugart("ICE-1-Zug", 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scene := NormativeScene{
+		Segments: []TrackSegment{{
+			ID: "seg", TrackCenterline: []geo.Point2D{{X: -200, Y: -30}, {X: 200, Y: -30}},
+			Fahrbahn: FahrbahnartSchwellengleis, Surface: SurfaceCondNone, StreckeMaxKPH: 250,
+			Operations: []TrainOperation{*op},
+		}},
+		Walls: walls, Barriers: panels, Terrain: slope,
+	}
+
+	// As the CLI builds them: the ground sampled under each point as it stands.
+	at := func(p geo.Point2D) ReceiverInput {
+		z, _ := slope.ElevationAt(p.X, p.Y)
+
+		return ReceiverInput{ID: "r", Point: p, HeightM: 4, TerrainZ: z, OwnFacade: key}
+	}
+
+	onFacade, behind := at(geo.Point2D{X: 1.5, Y: 20}), at(geo.Point2D{X: 1.5, Y: 20.03})
+
+	want, err := ComputeNormativeReceiverLevelsForScene(onFacade, scene)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ComputeNormativeReceiverLevelsForScene(behind, scene)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got != want {
+		t.Errorf("3 cm behind the facade on a slope: %+v, on the facade %+v (%+.6f dB)", got, want, got.LpAeqDay-want.LpAeqDay)
+	}
+
+	receivers := []ReceiverInput{onFacade, behind}
+
+	parts, err := prepareSpeedZoneParts(scene.Segments)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := newNormativeKernel(receivers, scene, parts)
+	walker := kernel.newWalker()
+
+	for i, r := range receivers {
+		walk, err := walkNormativeReceiver(t.Context(), r, scene)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		walker.Begin(i)
+		walker.sums = receiverSums{}
+
+		for u := range kernel.Units(i) {
+			walker.addUnit(u)
+		}
+
+		if got, want := walker.sums.strecke[periodDay].Sum(), walk.strecke[periodDay].Sum(); math.Float64bits(got) != math.Float64bits(want) {
+			t.Errorf("receiver %d: the probe's units sum to %v, the walk to %v", i, got, want)
 		}
 	}
 }

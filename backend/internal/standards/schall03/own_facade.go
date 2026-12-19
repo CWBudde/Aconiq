@@ -103,61 +103,104 @@ const behindFacadeToleranceM = geo.FacadeCoplanarToleranceM
 
 // onOwnFacade is the receiver as the scene computes it. A receiver linked to
 // a facade of a building of the scene that stands behind that facade, on the
-// house's side of it and within behindFacadeToleranceM of it, with the foot of
-// its perpendicular strictly between the facade's ends, is moved onto it: to
-// the point facade mode would have placed it at, as far along the edge and
-// 0 m out (geo.FacadePoint, whose right-hand normal points out of the house).
-// Every path is then measured from there, the shielding included.
+// house's side of it and within behindFacadeToleranceM of it, is moved onto
+// it: to the point facade mode would have placed it at, as far along the edge
+// and 0 m out (geo.FacadePoint, whose right-hand normal points out of the
+// house). Every path is then measured from there, the shielding included, and
+// from the ground there: where the scene's terrain reaches the new point,
+// TerrainZ is sampled again, as the run samples it under a receiver placed
+// there.
+//
+// The facade is the wall the scene holds, not the key's line: a key may stand
+// up to a millimetre off its footprint edge (receiver.facade.moved), and a
+// point that far behind the wall is shielded as if it had not been moved. It
+// is the building's panel, or failing panels its wall, in the key's plane
+// (geo.FacadeKey.Coplanar) that the receiver stands behind, the nearest if
+// more than one is.
 //
 // Nr. 2.2.10 puts the Immissionsort on the facade. A point a little way
 // behind it hears sound that runs almost in the facade's plane through the
 // flank or the neighbour: that path meets the plane only beyond the facade's
 // end, and lost up to about 20 dB to the house (PLAN.md Priority 2).
 //
-// A point behind the facade but past one of its ends is not moved. Facade mode
-// places no point on a corner, and at a party wall that corner is the vertex
-// the neighbour's facade and party wall start at, where a ray along the party
-// wall is solved a little way off the receiver and shields it (owner,
+// The foot of the receiver's perpendicular must lie between the wall's ends,
+// more than receiverTouchToleranceM from either. Facade mode places no point
+// on a corner, and at a party wall that corner is the vertex the neighbour's
+// facade and party wall start at: a point within touching distance of it has
+// the flank and the neighbour's walls pass through it, and a ray along the
+// party wall is solved a little way off it and shields it (owner,
 // 2026-12-19). A receiver on its facade to within a rounding error, in front
-// of it, further behind it, past an end, unlinked, or linked to a building the
-// scene does not hold, is computed where it stands, to the bit.
+// of it, further behind it, past or at an end, unlinked, or linked to a
+// building the scene does not hold, is computed where it stands, to the bit.
 func (s NormativeScene) onOwnFacade(receiver ReceiverInput) ReceiverInput {
 	key := receiver.OwnFacade
-	if key == nil || key.BuildingRef == "" || !s.holdsBuilding(key.BuildingRef) {
+	if key == nil || key.BuildingRef == "" {
 		return receiver
 	}
 
-	a, b, p := key.From, key.To, receiver.Point
-
-	length := math.Hypot(b.X-a.X, b.Y-a.Y)
-	if !(length > 0) {
+	point, ok := s.ownFacadePoint(receiver.Point, key)
+	if !ok {
 		return receiver
 	}
 
-	tx, ty := (b.X-a.X)/length, (b.Y-a.Y)/length
+	receiver.Point = point
 
-	// Each product is rounded on its own, as geo.FacadePoint rounds them, so
-	// that every architecture moves the point to the same bits.
-	out := float64((p.X-a.X)*ty) - float64((p.Y-a.Y)*tx)
-	if !(out < -receiverTouchToleranceM) || !(geo.DistancePointToSegment(p, a, b) <= behindFacadeToleranceM) {
-		return receiver
+	if s.Terrain != nil {
+		if z, ok := s.Terrain.ElevationAt(point.X, point.Y); ok {
+			receiver.TerrainZ = z
+		}
 	}
-
-	u := float64((p.X-a.X)*tx) + float64((p.Y-a.Y)*ty)
-	if !(u > 0 && u < length) {
-		return receiver
-	}
-
-	receiver.Point = geo.FacadePoint(a, b, u, 0)
 
 	return receiver
 }
 
-// holdsBuilding reports whether a wall or a panel of the scene belongs to the
-// building ref.
-func (s NormativeScene) holdsBuilding(ref string) bool {
-	return slices.ContainsFunc(s.Barriers, func(b BarrierSegment) bool { return b.BuildingRef == ref }) ||
-		slices.ContainsFunc(s.Walls, func(w ReflectingWall) bool { return w.BuildingRef == ref })
+// ownFacadePoint is where onOwnFacade puts a receiver at p: on the nearest
+// panel of the own facade it stands behind, or on the nearest wall when the
+// scene holds no such panel. It reports false when p stands behind none.
+func (s NormativeScene) ownFacadePoint(p geo.Point2D, key *geo.FacadeKey) (geo.Point2D, bool) {
+	best, bestM := geo.Point2D{}, math.Inf(1)
+
+	consider := func(ref string, a, b geo.Point2D) {
+		if ref != key.BuildingRef || !key.Coplanar(a, b) {
+			return
+		}
+
+		// Run the wall the way the key runs, so that out is out of the house.
+		if (b.X-a.X)*(key.To.X-key.From.X)+(b.Y-a.Y)*(key.To.Y-key.From.Y) < 0 {
+			a, b = b, a
+		}
+
+		length := math.Hypot(b.X-a.X, b.Y-a.Y)
+		if !(length > 0) {
+			return
+		}
+
+		tx, ty := (b.X-a.X)/length, (b.Y-a.Y)/length
+
+		// Each product is rounded on its own, as geo.FacadePoint rounds them,
+		// so that every architecture moves the point to the same bits.
+		out := float64((p.X-a.X)*ty) - float64((p.Y-a.Y)*tx)
+		u := float64((p.X-a.X)*tx) + float64((p.Y-a.Y)*ty)
+
+		if !(out < -receiverTouchToleranceM && -out <= behindFacadeToleranceM && -out < bestM) ||
+			!(u > receiverTouchToleranceM && u < length-receiverTouchToleranceM) {
+			return
+		}
+
+		best, bestM = geo.FacadePoint(a, b, u, 0), -out
+	}
+
+	for _, panel := range s.Barriers {
+		consider(panel.BuildingRef, panel.A, panel.B)
+	}
+
+	if math.IsInf(bestM, 1) {
+		for _, wall := range s.Walls {
+			consider(wall.BuildingRef, wall.A, wall.B)
+		}
+	}
+
+	return best, !math.IsInf(bestM, 1)
 }
 
 // ownHouse is the building a linked receiver stands at, all its parts and
