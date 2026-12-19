@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/report/contour"
@@ -339,7 +340,7 @@ func (c *formatExportContext) exportGeoTIFF(out map[string][]string) error {
 
 	paths, err := exportfmt.ExportGeoTIFF(basePath, raster, geoTransform, c.resultsCRS)
 	if err != nil {
-		return fmt.Errorf("geotiff export: %w", err)
+		return rasterExportError("geotiff export", err)
 	}
 
 	relPaths := make([]string, len(paths))
@@ -371,7 +372,7 @@ func (c *formatExportContext) exportCOG(out map[string][]string) error {
 
 	cogPaths, err := exportfmt.ExportCOG(cogBasePath, raster, geoTransform, c.resultsCRS)
 	if err != nil {
-		return fmt.Errorf("cog export: %w", err)
+		return rasterExportError("cog export", err)
 	}
 
 	cogRelPaths := make([]string, len(cogPaths))
@@ -382,6 +383,20 @@ func (c *formatExportContext) exportCOG(out map[string][]string) error {
 	out[string(exportfmt.FormatCOG)] = cogRelPaths
 
 	return nil
+}
+
+// rasterExportError names the format a GeoTIFF or COG export failed in.
+//
+// A raster too large for classic TIFF is refused as user input, exit 2: its
+// size is the run's grid, which the user chose and can coarsen, and BigTIFF is
+// deliberately not written. Any other failure stays unclassified, so that
+// executeFormatExports reports it as internal.
+func rasterExportError(format string, err error) error {
+	if errors.Is(err, exportfmt.ErrRasterTooLargeForTIFF) {
+		return domainerrors.New(domainerrors.KindUserInput, "cli.export", format, err)
+	}
+
+	return fmt.Errorf("%s: %w", format, err)
 }
 
 func (c *formatExportContext) exportGeoPackage(ctx context.Context, out map[string][]string) error {

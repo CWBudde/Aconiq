@@ -668,14 +668,10 @@ stay live:
 **Live constraint:** a test that writes a GeoTIFF states whether its tie point is a pixel's corner
 (`PixelIsArea`, also meant by a file without the key) or its centre (`PixelIsPoint`).
 
-- [ ] **A NaN cell reads as a height where a DTM has no nodata tag.** `gridModel.ElevationAt`
-      answers `(NaN, true)` when a neighbour of non-zero weight holds NaN and the file declares no
-      GDAL_NODATA value, while `EachCell` always skips NaN. A NaN then reaches a level as a ground
-      height. **Accept:** NaN is "no height" whatever the tags say, and terrains without NaN keep
-      their bits.
-- [ ] **`ExportCOG` panics on a raster too large for classic TIFF.** Offsets are 32-bit and
-      `mustUint32` panics past 4 GiB; BigTIFF is not written. **Accept:** such an export either
-      writes BigTIFF or is refused with a user error, never a panic.
+- [ ] **An infinite DTM cell still reads as a height.** `isGap` counts NaN and the nodata value,
+      not ±Inf: `EachCell` yields it, `ElevationAt` interpolates it wherever it carries weight, and
+      a +Inf and a −Inf neighbour that both carry weight give `(NaN, true)`. Whether ±Inf is a gap
+      is the owner's decision.
 
 ## Priority 2 — Make the CLI run the normative code
 
@@ -797,6 +793,8 @@ byte at both refusal sites. Four things it leaves live:
       Schall 03 run already leaves roads out by the opposite rule (road data and no rail marker,
       `roadsplit.RailProperty`); RLS-19 needs the mirror, and what it does with a line source that
       carries neither is the owner's decision.
+      Owner decision (2026-12-19): a source with rail data and no road data is left out and
+      counted in the run log; one with both is refused; a plain line stays a road.
 - [ ] **Schall 03 drops an obstacle that ends just below the sight line.** Nr. 6.5 gives z a negative
       sign where source and receiver see each other, so D_z falls from 4.77 dB at the sight line to 0
       below it. `IsObstructing` drops such an obstacle, and the level jumps by up to 4.77 dB when an
@@ -804,6 +802,12 @@ byte at both refusal sites. Four things it leaves live:
       first: how K_met (Gl. 23) and the ways round the sides are to be read for z < 0, and which
       edges the rubber band offers below the line. It moves every scene with a low wall or a house
       near the path, and costs run time there. Deviation 8 in the conformance declaration.
+      Owner decisions (2026-12-19), from the text of Nr. 6.5: K_met = 1 for z ≤ 0 (Gl. 24), so
+      D_z is 4.77 dB at the line; with no edge breaking the line, the single edge of least
+      negative z carries the way over the top (C₃ = 1); the side ways are computed as above the
+      line; an obstacle below the line counts in a band while its D_z there is above 0. Needs a
+      run-time benchmark on a large scene before merging. ISO 9613 and RLS-19 hold the same
+      z ≤ 0 → 0 rule; they are not part of this item.
 - [ ] **A linked Schall 03 receiver a few centimetres behind its facade is shielded from grazing
       sound.** Where the source lies almost in the facade's plane, the path meets that plane only
       beyond the facade's end and crosses the house's flank or the neighbour, by up to about 20 dB on
@@ -811,6 +815,7 @@ byte at both refusal sites. Four things it leaves live:
       just in front. Rounded coordinates are enough to get there. Shielding such a receiver as if it
       stood on its facade would cure it, but changes the rule in §1.9, so it is a decision. Deviation
       11 in the conformance declaration.
+      Owner decision (2026-12-19): such a receiver is shielded as if it stood on its facade.
 - [ ] **The way round a pocket is one corner, and fails at walls that coil.** Where an obstacle closes
       a side round the source or the receiver, `singleCorner` stands in for the string — kept by
       decision on 2026-12-13, with its limits in deviation 8. At a wall that winds round an end like a
@@ -823,6 +828,7 @@ byte at both refusal sites. Four things it leaves live:
       crosses the line between source and receiver, so it is known up to a constant; the way is at
       least the hull round every part whose number is not 0, and the two shortest choices of the
       constant are the two sides. Two coiled obstacles on one path are still not symmetric under it.
+      Owner decision (2026-12-19): replace the one corner with the winding-number rule.
 - [ ] **Terrain, explicit reflectors and per-direction sources are still CLI-only.** Browser mode
       builds road sources, barriers, buildings and Parkplätze, and `wasm/types.ts` now mirrors the
       terrain and reflector types because the kernel accepts them — but no model can express them
