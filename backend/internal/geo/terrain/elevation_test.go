@@ -2,6 +2,7 @@ package terrain
 
 import (
 	"encoding/binary"
+	"fmt"
 	"math"
 	"testing"
 )
@@ -139,26 +140,44 @@ func TestElevationAtRefusesAnyCellTouchingNoData(t *testing.T) {
 	}
 }
 
-// NaN is treated as nodata whatever the declared nodata value is: a NaN sample
-// would otherwise propagate through the interpolation and make every downstream
-// level NaN.
+// NaN is treated as nodata whatever the declared nodata value is, and when the
+// file declares none: a NaN sample would otherwise propagate through the
+// interpolation and make every downstream level NaN.
 func TestElevationAtTreatsNaNAsNoData(t *testing.T) {
 	t.Parallel()
 
-	values := []float64{10, 11, math.NaN(), 13}
+	for _, noData := range []string{"", "-9999", "nan"} {
+		t.Run(fmt.Sprintf("nodata %q", noData), func(t *testing.T) {
+			t.Parallel()
 
-	model, err := LoadFromBytes(float32GeoTIFF(t, 2, 2, values, 0, 10, 10, "-9999"))
-	if err != nil {
-		t.Fatalf("LoadFromBytes: %v", err)
-	}
+			// 2x2, NaN at pixel (0,1). PixelIsPoint: the tie point is the
+			// centre of pixel (0,0), at (0, 10).
+			values := []float64{10, 11, math.NaN(), 13}
 
-	elevation, ok := model.ElevationAt(0, 0)
-	if ok {
-		t.Fatalf("a NaN sample was reported as covered with elevation %v", elevation)
-	}
+			model, err := LoadFromBytes(float32GeoTIFF(t, 2, 2, values, 0, 10, 10, noData))
+			if err != nil {
+				t.Fatalf("LoadFromBytes: %v", err)
+			}
 
-	if math.IsNaN(elevation) {
-		t.Fatal("a miss returned NaN; the contract is a bare 0")
+			// The NaN cell's centre, and points where it shares the weight.
+			for _, point := range [][2]float64{{0, 0}, {5, 5}, {0, 5}, {5, 0}, {9, 1}} {
+				elevation, ok := model.ElevationAt(point[0], point[1])
+				if ok {
+					t.Errorf("%v: a NaN sample was reported as covered with elevation %v", point, elevation)
+				}
+
+				if elevation != 0 {
+					t.Errorf("%v: a miss returned %v; the contract is a bare 0", point, elevation)
+				}
+			}
+
+			// Where the NaN has no weight, the heights around it stay.
+			for _, point := range [][2]float64{{0, 10}, {10, 10}, {10, 0}, {5, 10}, {10, 5}} {
+				if elevation, ok := model.ElevationAt(point[0], point[1]); !ok || math.IsNaN(elevation) {
+					t.Errorf("%v = (%v, %t), want a height", point, elevation, ok)
+				}
+			}
+		})
 	}
 }
 

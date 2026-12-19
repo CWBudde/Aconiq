@@ -37,7 +37,11 @@ func elevationAtBeforeZeroWeights(g *gridModel, x, y float64) (float64, bool) {
 	v01 := g.at(x0, y1)
 	v11 := g.at(x1, y1)
 
-	if g.hasNoData && (g.isNoData(v00) || g.isNoData(v10) || g.isNoData(v01) || g.isNoData(v11)) {
+	// The nodata test of that time: a NaN was a gap only in a file that
+	// declared a nodata value.
+	isNoData := func(v float64) bool { return v == g.noData || math.IsNaN(v) }
+
+	if g.hasNoData && (isNoData(v00) || isNoData(v10) || isNoData(v01) || isNoData(v11)) {
 		return 0, false
 	}
 
@@ -167,6 +171,11 @@ func TestElevationAtKeepsItsBitsWhereNothingWasMissing(t *testing.T) {
 		{name: "one cell", width: 1, height: 1, originX: 100, originY: 200, pixelSizeX: 5, pixelSizeY: 5},
 		{name: "with gaps", width: 15, height: 11, originX: 1000, originY: 2000, pixelSizeX: 2, pixelSizeY: 2, noData: -9999, hasNoData: true, gaps: 0.2},
 		{name: "with NaN gaps", width: 15, height: 11, originX: 1000, originY: 2000, pixelSizeX: 2, pixelSizeY: 2, noData: math.NaN(), hasNoData: true, gaps: 0.2},
+		{name: "UTM, no tag", width: 19, height: 13, originX: 32440000.3, originY: 5934021.7, pixelSizeX: 0.5, pixelSizeY: 0.5},
+		// Without a tag the old rule read a NaN as a height and answered NaN
+		// wherever one was among the four; everywhere else it answered a
+		// height, and that keeps its bits.
+		{name: "with NaN gaps, no tag", width: 15, height: 11, originX: 1000, originY: 2000, pixelSizeX: 2, pixelSizeY: 2, noData: math.NaN(), gaps: 0.2},
 	}
 
 	for index, spec := range grids {
@@ -182,7 +191,7 @@ func TestElevationAtKeepsItsBitsWhereNothingWasMissing(t *testing.T) {
 
 			for _, point := range bitsTestPoints(rng, grid) {
 				want, wantOK := elevationAtBeforeZeroWeights(grid, point[0], point[1])
-				if spec.gaps > 0 && !wantOK {
+				if spec.gaps > 0 && (!wantOK || math.IsNaN(want)) {
 					continue
 				}
 
