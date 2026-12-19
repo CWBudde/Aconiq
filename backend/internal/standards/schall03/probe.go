@@ -20,10 +20,10 @@ import (
 // every receiver, so whatever the scene fails on, the run fails on at its
 // first receiver.
 //
-// It computes no level anyone reads. A unit is one line-source walk, run by
-// addNormativeWalk — the function the run's walk calls — into a sum the probe
-// then drops, so nothing about a run can differ for having been estimated
-// first.
+// It computes no level anyone reads. A unit is one walk, run by
+// addNormativeWalk or addRangierWalk — the functions the run's walk calls —
+// into a sum the probe then drops, so nothing about a run can differ for
+// having been estimated first.
 //
 // The chain walks its receivers one after another on the calling goroutine,
 // so the estimate is for one worker whatever opts.Workers says, and it
@@ -214,21 +214,23 @@ func previewPoints(receivers []geo.PointReceiver) []geo.Point2D {
 	return points
 }
 
-// subsegmentCount is how many integration steps eachSubsegment cuts a
-// centerline into — the walk's own count, taken by walking it.
-func subsegmentCount(centerline []geo.Point2D) int {
+// subsegmentCount is how many integration steps eachTeilstueck cuts a
+// centerline, or a yard source's geometry, into — the walk's own count, taken
+// by walking it.
+func subsegmentCount(centerline []geo.Point2D, point bool) int {
 	n := 0
 
-	eachSubsegment(nil, centerline, func(geo.Point2D, float64, float64, float64, float64) { n++ })
+	eachTeilstueck(nil, centerline, point, func(geo.Point2D, float64, float64, float64, float64) { n++ })
 
 	return n
 }
 
 // normativeKernel is runestimate.Kernel over the normative chain.
 //
-// A unit is one line-source walk: one operation on one speed-zone part for
-// one period. Unit 2k is walk k by day and unit 2k+1 the same walk by night,
-// and the walks are numbered part by part, operation by operation — the order
+// A unit is one walk: one operation on one speed-zone part for one period, or
+// one yard source for one period. Unit 2k is walk k by day and unit 2k+1 the
+// same walk by night, and the walks are numbered part by part, operation by
+// operation, and then yard source by yard source — the order
 // walkNormativeReceiver runs them in. Every receiver walks all of them, so the
 // count is the same for each.
 //
@@ -267,7 +269,7 @@ func newNormativeKernel(receivers []ReceiverInput, scene NormativeScene, parts [
 
 // Units is every walk, once per period.
 func (k *normativeKernel) Units(int) int {
-	return len(periodSums{}) * len(k.walks)
+	return len(periodSums{}) * (len(k.walks) + len(k.scene.RangierSources))
 }
 
 func (k *normativeKernel) NewWalker() runestimate.Walker {
@@ -280,11 +282,16 @@ func (k *normativeKernel) newWalker() *normativeWalker {
 
 // estimateCounts names what the scene is made of, for the reader of an
 // estimate who wants to know why it is large. subsegments is the integration
-// steps of every part once; each walk of a part steps through all of them.
+// steps of every part and every yard source once, a point source one; each
+// walk of a part steps through all of the part's.
 func (k *normativeKernel) estimateCounts() map[string]int {
 	subsegments := 0
 	for _, part := range k.parts {
-		subsegments += subsegmentCount(part.segment.TrackCenterline)
+		subsegments += subsegmentCount(part.segment.TrackCenterline, false)
+	}
+
+	for _, source := range k.scene.RangierSources {
+		subsegments += subsegmentCount(source.Geometry, source.isPoint())
 	}
 
 	return map[string]int{
@@ -292,6 +299,7 @@ func (k *normativeKernel) estimateCounts() map[string]int {
 		"speed_zone_parts":  len(k.parts),
 		"line_source_walks": k.Units(0),
 		"subsegments":       subsegments,
+		"rangier_sources":   len(k.scene.RangierSources),
 		"walls":             len(k.scene.Walls),
 		"barrier_panels":    len(k.scene.Barriers),
 	}
@@ -307,7 +315,7 @@ type normativeWalker struct {
 	parts    []speedZonePart
 	scene    NormativeScene
 
-	sums periodSums
+	sums receiverSums
 }
 
 // Begin does what walkNormativeReceiver does before a receiver's first walk:
@@ -327,19 +335,27 @@ func (w *normativeWalker) Begin(receiver int) {
 // Unit runs one walk of the receiver last begun and drops what it
 // contributed.
 func (w *normativeWalker) Unit(unit int) {
-	w.sums = periodSums{}
+	w.sums = receiverSums{}
 
 	w.addUnit(unit)
 }
 
 // addUnit adds one walk's contribution to the walker's sum for its period.
 func (w *normativeWalker) addUnit(unit int) {
-	walk := w.kernel.walks[unit/len(w.sums)]
-	period := normativePeriod(unit % len(w.sums))
+	periods := len(periodSums{})
+	index, period := unit/periods, normativePeriod(unit%periods)
+
+	if rangier := index - len(w.kernel.walks); rangier >= 0 {
+		addRangierWalk(&w.scene.RangierSources[rangier], period, w.receiver, w.scene, nil, &w.sums.rangier[period])
+
+		return
+	}
+
+	walk := w.kernel.walks[index]
 	part := w.parts[walk.part]
 
 	// EstimateNormative has already refused an emission this could fail on.
-	_ = addNormativeWalk(part, part.segment.Operations[walk.op], period, w.receiver, w.scene, nil, &w.sums[period])
+	_ = addNormativeWalk(part, part.segment.Operations[walk.op], period, w.receiver, w.scene, nil, &w.sums.strecke[period])
 }
 
 // previewKernel is runestimate.Kernel over the preview data-pack chain. A
@@ -374,7 +390,7 @@ func (k *previewKernel) newWalker() *previewWalker {
 func (k *previewKernel) estimateCounts() map[string]int {
 	subsegments := 0
 	for _, source := range k.sources {
-		subsegments += subsegmentCount(source.TrackCenterline)
+		subsegments += subsegmentCount(source.TrackCenterline, false)
 	}
 
 	return map[string]int{

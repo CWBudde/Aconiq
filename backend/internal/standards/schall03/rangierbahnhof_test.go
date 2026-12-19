@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/standards/schall03"
 )
 
@@ -84,28 +85,23 @@ func TestAreaToPointTeilflaecheGl7(t *testing.T) {
 func TestYardPointSourceImmissionFreeField(t *testing.T) {
 	t.Parallel()
 	// Gleisbremse Zulaufbremse at 50 m distance, h_g=0, h_r=3.5m
-	// n_i=100/h, no barriers.
-	// Expected: a plausible L_p,Aeq,R value, roughly in the 40-70 dB range.
-	data, ok := schall03.Beiblatt3GleisbremsenByType(schall03.GleisbremsZulaufOhneSegmente)
-	if !ok {
-		t.Fatal("not found")
-	}
-
-	level := schall03.ComputePointSourceLevel(data, 100.0, 0)
-
-	result, err := schall03.ComputeYardPointSourceImmission(
-		schall03.YardPointImmissionInput{
-			SourceLevel:     level,
-			SourceHeightM:   data.HeightM,
-			ReceiverDistM:   50.0,
-			ReceiverHeightM: 3.5,
-		},
+	// n_i=100/h, no barriers, on the scene chain.
+	// Expected: a plausible L_p,Aeq,R value, roughly in the 40-90 dB range.
+	levels, err := schall03.ComputeNormativeReceiverLevelsForScene(
+		schall03.ReceiverInput{ID: "r1", Point: geo.Point2D{X: 50}, HeightM: 3.5},
+		schall03.NormativeScene{RangierSources: []schall03.RangierSource{{
+			ID:               "zulauf",
+			Kind:             schall03.RangierGleisbremse,
+			Brake:            schall03.RangierBrakeZulauf,
+			Geometry:         []geo.Point2D{{}},
+			EventsPerHourDay: 100,
+		}}},
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if result < 30 || result > 90 {
+	if result := levels.LpAeqDayRangier; result < 30 || result > 90 {
 		t.Errorf("implausible result %g dB", result)
 	}
 }

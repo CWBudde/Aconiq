@@ -91,10 +91,92 @@ func normativeSinDelta2(rvX, rvY, dp, tvX, tvY, tvLen float64) float64 {
 	return math.Max(0, 1-cosTheta*cosTheta)
 }
 
+// sourceClass is what the propagation chain computes differently for a source
+// in a Rangier- oder Umschlagbahnhof than for a Strecke. Anlage 2 makes exactly
+// two differences:
+//
+//   - c2 is C₂ of Gl. 21: 40 "für Bahnstrecken mit Schallquellenarten nach den
+//     Tabellen 5 und 13", 20 "für flächenhafte Bahnanlagen mit
+//     Schallquellenarten nach Tabelle 10". It enters D_z on every way past an
+//     obstacle — over the top, round the sides, and on a reflected path.
+//   - directivity is D_I of Gl. 8, which Nr. 3.5.1 gives the Teilstücke of
+//     Streckenabschnitte and takes from yard sources: "Für Quellen in Rangier-
+//     und Umschlagbahnhöfen wird nach dieser Rechenvorschrift keine
+//     Richtwirkung berücksichtigt." Without it D_I, and D_Ir of a mirror source
+//     (Gl. 28), is 0 dB.
+//
+// Everything else — Gl. 6's Teilstücke, D_Ω, A_div, A_atm, A_gr over the
+// terrain, the ways round obstacles, the reflections — is the same chain.
+type sourceClass struct {
+	c2          float64
+	directivity bool
+}
+
+var (
+	// streckeClass is a Teilstück of an Eisenbahn- or Straßenbahnstrecke.
+	streckeClass = sourceClass{c2: c2Strecke, directivity: true}
+	// rangierClass is a source of Tabelle 10 (Beiblatt 3).
+	rangierClass = sourceClass{c2: c2Rangierbahnhof, directivity: false}
+)
+
+// emissionTerms is what one point of a source emits: up to three Teilquelle
+// heights above SO/FO, each with its octave spectrum — per metre for a line,
+// whole for a point.
+type emissionTerms struct {
+	count   int
+	heights [3]float64
+	spectra [3]BeiblattSpectrum
+}
+
+func (t *emissionTerms) add(heightAboveSOM float64, spectrum BeiblattSpectrum) {
+	t.heights[t.count], t.spectra[t.count] = heightAboveSOM, spectrum
+	t.count++
+}
+
+// streckeTerms are the heights of a Strecke emission, in the fixed order
+// teilquelleHeightIndices gives them.
+func streckeTerms(emission *StreckeEmissionResult) emissionTerms {
+	var terms emissionTerms
+
+	for _, h := range teilquelleHeightIndices {
+		if spectrum, present := emission.PerHeight[h]; present {
+			terms.add(heightAboveSO[h], spectrum)
+		}
+	}
+
+	return terms
+}
+
+// walkedSource is one source as the walk takes it: what it emits, how it
+// propagates, and where it lies — a centerline for a line source, one point
+// for a point source.
+type walkedSource struct {
+	terms          emissionTerms
+	class          sourceClass
+	geometry       []geo.Point2D
+	elevationM     float64
+	waterFractionW float64
+	// point marks a point source (Beiblatt 3 Einzelschallquelle), walked as
+	// one step; everything else is a line cut into Teilstücke.
+	point bool
+}
+
+// streckeWalked is a Strecke emission along a centerline.
+func streckeWalked(emission *StreckeEmissionResult, centerline []geo.Point2D, elevationM, waterFractionW float64) walkedSource {
+	return walkedSource{
+		terms:          streckeTerms(emission),
+		class:          streckeClass,
+		geometry:       centerline,
+		elevationM:     elevationM,
+		waterFractionW: waterFractionW,
+	}
+}
+
 // subsegmentContrib is the single normative propagation kernel behind every
-// Schall 03 path, direct and reflected.  It returns the total linear acoustic
-// power contribution from one track subsegment step to a receiver, summed over
-// all height levels h and octave bands f (Gl. 6, 8-16).
+// Schall 03 path, direct and reflected, of a Strecke and of a yard source
+// alike. It returns the total linear acoustic power contribution from one
+// Teilstück (or point source) to a receiver, summed over all its heights and
+// octave bands (Gl. 6, 8-16; Gl. 29 and 30).
 //
 // The paths differ in exactly two additive dB terms:
 //
@@ -104,6 +186,12 @@ func normativeSinDelta2(rvX, rvY, dp, tvX, tvY, tvLen float64) float64 {
 //     shielding.  A nil shielding is a scene without barriers: it contributes
 //     nothing and costs no diffraction check.
 //
+// The sources differ in the two terms of their class: D_I, and C₂, which the
+// shielding was made with.
+//
+// stepLen is the length of the Teilstück, l_kS of Gl. 6; a point source is
+// walked with 1 m, which adds 10·lg 1 = 0 dB.
+//
 // waterFractionW is the fraction [0, 1] of the horizontal source–receiver path
 // that crosses water bodies (Wasserflächen). It splits dp into a land portion
 // and a water portion to compute Gl. 13: A_gr = A_gr,B + A_gr,W.
@@ -111,7 +199,7 @@ func normativeSinDelta2(rvX, rvY, dp, tvX, tvY, tvLen float64) float64 {
 // groundOffsetM is the mean elevation of the ground along the path above the
 // receiver's ground plane (Gl. 15, resolvePathGroundOffset).  It is resolved by
 // the caller, once per subsegment→receiver path, because it does not depend on
-// the Teilquelle height h and the loop below runs three times.
+// the Teilquelle height h and the loop below runs once per height.
 //
 // The per-band accumulation is a plain float64 sum by design.  It runs over at
 // most 3 Teilquelle heights × NumBeiblattOctaveBands terms — the fixed-length
@@ -119,30 +207,30 @@ func normativeSinDelta2(rvX, rvY, dp, tvX, tvY, tvLen float64) float64 {
 // summation — while the per-subsegment sum above it, whose term count grows
 // with the model, uses numeric.CompensatedSum.
 func subsegmentContrib(
-	emission *StreckeEmissionResult,
-	elevationM float64,
+	src *walkedSource,
 	receiver ReceiverInput,
-	dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM float64,
+	dp, stepLen, sinDelta2, dRho, groundOffsetM float64,
 	shielding *pathShielding,
 ) float64 {
-	dI := directivityDI(sinDelta2)
+	dI := 0.0
+	if src.class.directivity {
+		dI = directivityDI(sinDelta2)
+	}
+
 	log10Step := math.Log10(stepLen)
 
 	// Gl. 13: A_gr = A_gr,B + A_gr,W
 	// A_gr,B (Gl. 14) depends only on h_m and d; it is applied whenever the path
 	// has a land portion.  A_gr,W (Gl. 16) uses d_w/d_p, the water share.
-	dLand := (1.0 - waterFractionW) * dp
-	dWater := waterFractionW * dp
+	dLand := (1.0 - src.waterFractionW) * dp
+	dWater := src.waterFractionW * dp
 
 	var contrib float64
 
-	for _, h := range teilquelleHeightIndices {
-		spectrum, present := emission.PerHeight[h]
-		if !present {
-			continue
-		}
+	for i := range src.terms.count {
+		spectrum := &src.terms.spectra[i]
 
-		path := newPathGeometry(elevationM+heightAboveSO[h], receiver.TerrainZ, receiver.HeightM, dp, groundOffsetM)
+		path := newPathGeometry(src.elevationM+src.terms.heights[i], receiver.TerrainZ, receiver.HeightM, dp, groundOffsetM)
 		adivVal := adiv(path.SlantDistanceM)
 
 		// Gl. 13: A_gr = A_gr,B + A_gr,W.
@@ -193,7 +281,9 @@ func normativeSubsegmentContrib(
 	receiver ReceiverInput,
 	dp, stepLen, sinDelta2, waterFractionW, groundOffsetM float64,
 ) float64 {
-	return subsegmentContrib(emission, elevationM, receiver, dp, stepLen, sinDelta2, waterFractionW, 0, groundOffsetM, nil)
+	src := streckeWalked(emission, nil, elevationM, waterFractionW)
+
+	return subsegmentContrib(&src, receiver, dp, stepLen, sinDelta2, 0, groundOffsetM, nil)
 }
 
 // eachSubsegment splits every leg of a track centerline into integration steps
@@ -244,6 +334,30 @@ func eachSubsegment(done <-chan struct{}, centerline []geo.Point2D, visit func(p
 	}
 }
 
+// eachTeilstueck is eachSubsegment for any source: a line is cut into its
+// Teilstücke as a track centerline is (Nr. 3.4, Gl. 6), and a point source is
+// visited once, as a step of 1 m with no axis. Its level then enters Gl. 30
+// unchanged, and it has no direction for D_I, which its class does not ask
+// for anyway.
+//
+// Whether a source is a point is what it is, not how many vertices it has: a
+// centerline of one vertex has no length and stays silent, as it always was.
+func eachTeilstueck(done <-chan struct{}, geometry []geo.Point2D, point bool, visit func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64)) {
+	if !point || len(geometry) != 1 {
+		eachSubsegment(done, geometry, visit)
+
+		return
+	}
+
+	select {
+	case <-done:
+		return
+	default:
+	}
+
+	visit(geometry[0], 1, 0, 0, 0)
+}
+
 // directRayTerms returns the horizontal source–receiver distance d_p, clamped
 // to the 1 m near-field floor, and sin²(δ) for the direct ray leaving one
 // subsegment midpoint.
@@ -269,29 +383,25 @@ func lineSourceLevel(total float64) float64 {
 	return 10 * math.Log10(total)
 }
 
-// normativeLineSourceLpAeq integrates the emission spectrum along a track
-// centerline and returns the A-weighted equivalent continuous level L_pAeq at
-// the receiver per the normative propagation chain (Gl. 6, 8-16).
+// normativeLineSourceLpAeq integrates a source along its geometry and returns
+// the A-weighted equivalent continuous level L_pAeq at the receiver per the
+// normative propagation chain (Gl. 6, 8-16), on the unshielded direct path.
 //
-// waterFractionW is forwarded to normativeSubsegmentContrib for Gl. 13.  dtm is
-// the terrain model the run computes over, or nil; it is sampled once per
-// subsegment for Gl. 15's ground term.  done stops the walk; see
+// dtm is the terrain model the run computes over, or nil; it is sampled once
+// per subsegment for Gl. 15's ground term.  done stops the walk; see
 // eachSubsegment.
 func normativeLineSourceLpAeq(
-	emission *StreckeEmissionResult,
-	centerline []geo.Point2D,
-	elevationM float64,
+	src *walkedSource,
 	receiver ReceiverInput,
-	waterFractionW float64,
 	dtm terrain.Model,
 	done <-chan struct{},
 ) float64 {
 	var total numeric.CompensatedSum
 
-	eachSubsegment(done, centerline, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
+	eachTeilstueck(done, src.geometry, src.point, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
 		dp, sd2 := directRayTerms(receiver, pt, tvX, tvY, tvLen)
 		groundOffsetM := resolvePathGroundOffset(dtm, pt, receiver)
-		total.Add(normativeSubsegmentContrib(emission, elevationM, receiver, dp, stepLen, sd2, waterFractionW, groundOffsetM))
+		total.Add(subsegmentContrib(src, receiver, dp, stepLen, sd2, 0, groundOffsetM, nil))
 	})
 
 	return lineSourceLevel(total.Sum())
@@ -309,45 +419,39 @@ func ComputeNormativeReceiverLevels(
 	return ComputeNormativeReceiverLevelsForScene(receiver, NormativeScene{Segments: segments})
 }
 
-// normativeLineSourceLpAeqWithBarriers integrates emission along a track
-// centerline with barrier attenuation on each subsegment's direct path.
+// normativeLineSourceLpAeqWithBarriers integrates a source along its geometry
+// with barrier attenuation on each subsegment's direct path.
 func normativeLineSourceLpAeqWithBarriers(
-	emission *StreckeEmissionResult,
-	centerline []geo.Point2D,
-	elevationM float64,
+	src *walkedSource,
 	receiver ReceiverInput,
-	waterFractionW float64,
 	barriers []BarrierSegment,
 	dtm terrain.Model,
 	done <-chan struct{},
 ) float64 {
 	if len(barriers) == 0 {
-		return normativeLineSourceLpAeq(emission, centerline, elevationM, receiver, waterFractionW, dtm, done)
+		return normativeLineSourceLpAeq(src, receiver, dtm, done)
 	}
 
-	shielding := newPathShielding(barriers)
+	shielding := newClassPathShielding(barriers, src.class)
 
 	var total numeric.CompensatedSum
 
-	eachSubsegment(done, centerline, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
+	eachTeilstueck(done, src.geometry, src.point, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
 		dp, sd2 := directRayTerms(receiver, pt, tvX, tvY, tvLen)
 		groundOffsetM := resolvePathGroundOffset(dtm, pt, receiver)
 
 		shielding.direct(pt, receiver.Point)
-		total.Add(subsegmentContrib(
-			emission, elevationM, receiver, dp, stepLen, sd2, waterFractionW, 0, groundOffsetM, shielding,
-		))
+		total.Add(subsegmentContrib(src, receiver, dp, stepLen, sd2, 0, groundOffsetM, shielding))
 	})
 
 	return lineSourceLevel(total.Sum())
 }
 
-// addDirectWithBarriersAndReflected computes the direct line-source contribution
-// with barrier attenuation plus reflected contributions, and adds the linear
-// power to *sum.
+// addDirectWithBarriersAndReflected computes the direct contribution of a
+// source with barrier attenuation plus its reflected contributions, and adds
+// the linear power to *sum.
 func addDirectWithBarriersAndReflected(
-	emission *StreckeEmissionResult,
-	seg TrackSegment,
+	src *walkedSource,
 	receiver ReceiverInput,
 	walls []ReflectingWall,
 	barriers []BarrierSegment,
@@ -355,9 +459,7 @@ func addDirectWithBarriersAndReflected(
 	done <-chan struct{},
 	sum *numeric.CompensatedSum,
 ) {
-	lp := normativeLineSourceLpAeqWithBarriers(
-		emission, seg.TrackCenterline, seg.ElevationM, receiver, seg.WaterBodyFractionW, barriers, dtm, done,
-	)
+	lp := normativeLineSourceLpAeqWithBarriers(src, receiver, barriers, dtm, done)
 	if !math.IsInf(lp, -1) {
 		sum.Add(math.Pow(10, 0.1*lp))
 	}
@@ -367,17 +469,16 @@ func addDirectWithBarriersAndReflected(
 		return
 	}
 
-	reflLp := reflectedLineSourceLpAeqWithBarriers(
-		emission, seg.TrackCenterline, seg.ElevationM, receiver, seg.WaterBodyFractionW, walls, barriers, dtm, done,
-	)
+	reflLp := reflectedLineSourceLpAeqWithBarriers(src, receiver, walls, barriers, dtm, done)
 	if !math.IsInf(reflLp, -1) {
 		sum.Add(math.Pow(10, 0.1*reflLp))
 	}
 }
 
 // NormativeScene is everything the Anlage-2 chain computes over, beyond the
-// receiver itself: the track segments that emit, the walls that reflect, the
-// barrier panels that shield, and the ground it all stands on.
+// receiver itself: the track segments and the sources of Rangier- und
+// Umschlagbahnhöfe that emit, the walls that reflect, the barrier panels that
+// shield, and the ground it all stands on.
 //
 // It exists so that the ground can reach the propagation kernel at all.  The
 // four older entry points take positional arguments and are called from about
@@ -389,12 +490,19 @@ func addDirectWithBarriersAndReflected(
 //
 // Terrain is optional and may be nil.  It is the imported DTM, in the CRS the
 // run computes in; where it is absent, or does not reach a path, the ground
-// falls back to the receiver's own plane (resolvePathGroundOffset).
+// falls back to the receiver's own plane (resolvePathGroundOffset).  It carries
+// the ground under the yard sources as it does under the tracks.
+//
+// A scene needs a track segment or a yard source; it may have both, and their
+// shares stay apart for Gl. 35 and Gl. 36 (NormativeReceiverLevels).
 type NormativeScene struct {
 	Segments []TrackSegment
-	Walls    []ReflectingWall
-	Barriers []BarrierSegment
-	Terrain  terrain.Model
+	// RangierSources are the Beiblatt 3 sources of Rangier- und
+	// Umschlagbahnhöfe (rangier.go), summed by Gl. 30.
+	RangierSources []RangierSource
+	Walls          []ReflectingWall
+	Barriers       []BarrierSegment
+	Terrain        terrain.Model
 }
 
 // ComputeNormativeReceiverLevelsForScene computes L_pAeq and L_r for one
@@ -440,54 +548,88 @@ func computeNormativeReceiverLevels(
 	receiver ReceiverInput,
 	scene NormativeScene,
 ) (NormativeReceiverLevels, error) {
-	daySum, nightSum, err := walkNormativeReceiver(ctx, receiver, scene)
+	sums, err := walkNormativeReceiver(ctx, receiver, scene)
 	if err != nil {
 		return NormativeReceiverLevels{}, err
 	}
 
-	lpAeqDay := math.Inf(-1)
-	if daySum > 0 {
-		lpAeqDay = 10 * math.Log10(daySum)
+	return sums.levels(), nil
+}
+
+// receiverSums are one receiver's running sums of linear acoustic power, the
+// Strecke's (Gl. 29) and the yard sources' (Gl. 30) apart, because Gl. 35 and
+// Gl. 36 put K_S on the Strecke share only.
+type receiverSums struct {
+	strecke periodSums
+	rangier periodSums
+}
+
+// levels turns the sums into the receiver's levels: each share's L_pAeq, and
+// the totals of Gl. 35 and Gl. 36.
+//
+// A period without yard energy keeps the Strecke's computation as it was,
+// L_r = L_pAeq + K_S (Gl. 33), so a scene without yard sources computes the
+// same floating-point operations in the same order. One without Strecke energy
+// is the yard share alone, which is what Gl. 35 comes to without its second
+// term. Only where both carry energy does Gl. 35 add them.
+func (s *receiverSums) levels() NormativeReceiverLevels {
+	levels := NormativeReceiverLevels{
+		LpAeqDayStrecke:   lineSourceLevel(s.strecke[periodDay].Sum()),
+		LpAeqNightStrecke: lineSourceLevel(s.strecke[periodNight].Sum()),
+		LpAeqDayRangier:   lineSourceLevel(s.rangier[periodDay].Sum()),
+		LpAeqNightRangier: lineSourceLevel(s.rangier[periodNight].Sum()),
 	}
 
-	lpAeqNight := math.Inf(-1)
-	if nightSum > 0 {
-		lpAeqNight = 10 * math.Log10(nightSum)
+	lrDay, lrNight := ComputeCombinedBeurteilungspegel(
+		levels.LpAeqDayRangier, levels.LpAeqNightRangier, levels.LpAeqDayStrecke, levels.LpAeqNightStrecke,
+	)
+
+	levels.LpAeqDay, levels.LrDay = combineShares(levels.LpAeqDayRangier, levels.LpAeqDayStrecke, lrDay)
+	levels.LpAeqNight, levels.LrNight = combineShares(levels.LpAeqNightRangier, levels.LpAeqNightStrecke, lrNight)
+
+	return levels
+}
+
+// combineShares is the total L_pAeq and L_r of one period from the yard share
+// lR, the Strecke share lS and Gl. 35/36's L_r of the two, gl35. With K_S = 0
+// the total L_pAeq is the same energetic sum as L_r.
+func combineShares(lR, lS, gl35 float64) (float64, float64) {
+	const ks = kSStrecke
+
+	switch {
+	case math.IsInf(lR, -1):
+		return lS, beurteilungspegel(lS, ks)
+	case math.IsInf(lS, -1):
+		return lR, lR
+	default:
+		return gl35, gl35
 	}
-
-	const ks = 0.0
-
-	return NormativeReceiverLevels{
-		LpAeqDay:   lpAeqDay,
-		LpAeqNight: lpAeqNight,
-		LrDay:      beurteilungspegel(lpAeqDay, ks),
-		LrNight:    beurteilungspegel(lpAeqNight, ks),
-	}, nil
 }
 
 // walkNormativeReceiver is the walk behind computeNormativeReceiverLevels: it
 // validates the receiver and the scene, splits the segments into speed-zone
 // parts, takes the receiver's own facade out of the scene, and runs one
 // line-source walk per (part, operation, period), day and night interleaved
-// per operation, into one compensated sum per period. It returns the two
-// linear sums, which computeNormativeReceiverLevels turns into levels.
+// per operation, into one compensated sum per period; then one walk per (yard
+// source, period), in source order, into the yard's sums. It returns the sums,
+// which computeNormativeReceiverLevels turns into levels.
 //
 // These preparations are repeated for every receiver; the estimate's probe
 // times them as the receiver's one-off cost (normativeWalker.Begin), and its
-// units are the line-source walks (addNormativeWalk), in this order.
-func walkNormativeReceiver(ctx context.Context, receiver ReceiverInput, scene NormativeScene) (float64, float64, error) {
+// units are the walks (addNormativeWalk, addRangierWalk), in this order.
+func walkNormativeReceiver(ctx context.Context, receiver ReceiverInput, scene NormativeScene) (receiverSums, error) {
 	done := ctx.Done()
+
+	var sums receiverSums
 
 	err := validateNormativeReceiverScene(receiver, scene)
 	if err != nil {
-		return 0, 0, err
+		return sums, err
 	}
-
-	var sums periodSums
 
 	parts, err := prepareSpeedZoneParts(scene.Segments)
 	if err != nil {
-		return 0, 0, err
+		return sums, err
 	}
 
 	scene = scene.forReceiver(receiver)
@@ -495,20 +637,31 @@ func walkNormativeReceiver(ctx context.Context, receiver ReceiverInput, scene No
 	for _, part := range parts {
 		for _, op := range part.segment.Operations {
 			for _, period := range [2]normativePeriod{periodDay, periodNight} {
-				err = addNormativeWalk(part, op, period, receiver, scene, done, &sums[period])
+				err = addNormativeWalk(part, op, period, receiver, scene, done, &sums.strecke[period])
 				if err != nil {
-					return 0, 0, err
+					return sums, err
 				}
 
 				err = stopped(ctx, done)
 				if err != nil {
-					return 0, 0, err
+					return sums, err
 				}
 			}
 		}
 	}
 
-	return sums[periodDay].Sum(), sums[periodNight].Sum(), nil
+	for i := range scene.RangierSources {
+		for _, period := range [2]normativePeriod{periodDay, periodNight} {
+			addRangierWalk(&scene.RangierSources[i], period, receiver, scene, done, &sums.rangier[period])
+
+			err = stopped(ctx, done)
+			if err != nil {
+				return sums, err
+			}
+		}
+	}
+
+	return sums, nil
 }
 
 // normativePeriod is the planning period a line-source walk is run for. It
@@ -558,21 +711,51 @@ func addNormativeWalk(
 		return err
 	}
 
-	addDirectWithBarriersAndReflected(emission, part.segment, receiver, scene.Walls, scene.Barriers, scene.Terrain, done, sum)
+	src := streckeWalked(emission, part.segment.TrackCenterline, part.segment.ElevationM, part.segment.WaterBodyFractionW)
+	addDirectWithBarriersAndReflected(&src, receiver, scene.Walls, scene.Barriers, scene.Terrain, done, sum)
 
 	return nil
+}
+
+// addRangierWalk is one walk of a yard source: its Gl. 3/4 emission for one
+// period, propagated to the receiver along the direct path and every reflected
+// one as a Strecke is, with C₂ = 20 and no D_I, and added to *sum. A period
+// without events adds nothing. The source has been validated.
+func addRangierWalk(
+	source *RangierSource,
+	period normativePeriod,
+	receiver ReceiverInput,
+	scene NormativeScene,
+	done <-chan struct{},
+	sum *numeric.CompensatedSum,
+) {
+	spectrum, emits := rangierPeriodSoundPower(source, period)
+	if !emits {
+		return
+	}
+
+	src := rangierWalked(source, spectrum)
+	addDirectWithBarriersAndReflected(&src, receiver, scene.Walls, scene.Barriers, scene.Terrain, done, sum)
 }
 
 // validateNormativeReceiverScene refuses a receiver or a scene the Anlage-2
 // chain cannot compute over, before any of it is walked.
 func validateNormativeReceiverScene(receiver ReceiverInput, scene NormativeScene) error {
-	if len(scene.Segments) == 0 {
-		return errors.New("at least one TrackSegment is required")
-	}
-
-	err := receiver.Validate()
+	err := requireSources(scene)
 	if err != nil {
 		return err
+	}
+
+	err = receiver.Validate()
+	if err != nil {
+		return err
+	}
+
+	for i, s := range scene.RangierSources {
+		sourceErr := s.Validate()
+		if sourceErr != nil {
+			return fmt.Errorf("rangier_source[%d]: %w", i, sourceErr)
+		}
 	}
 
 	for i, w := range scene.Walls {
@@ -634,6 +817,10 @@ func ComputeNormativeReceiverLevelsWithScene(
 type ReceiverOutput struct {
 	Receiver   geo.PointReceiver
 	Indicators ReceiverIndicators
+	// Normative is the normative chain's levels with their Strecke and yard
+	// shares, unrounded and -Inf where a share is silent; nil on the preview
+	// chain. Indicators is what is persisted.
+	Normative *NormativeReceiverLevels `json:"-"`
 }
 
 // ComputeReceiverOutputs computes indicators for all receivers in order.
@@ -723,15 +910,21 @@ func requireReceivers(count int) error {
 }
 
 // checkNormativeInputs is the normative run's refusal of an empty receiver
-// list or a scene without track, made before any receiver is walked.
+// list or a scene without a source, made before any receiver is walked.
 func checkNormativeInputs(receivers int, scene NormativeScene) error {
 	err := requireReceivers(receivers)
 	if err != nil {
 		return err
 	}
 
-	if len(scene.Segments) == 0 {
-		return errors.New("at least one TrackSegment is required")
+	return requireSources(scene)
+}
+
+// requireSources refuses a scene with nothing in it that emits: neither a
+// track segment nor a yard source.
+func requireSources(scene NormativeScene) error {
+	if len(scene.Segments) == 0 && len(scene.RangierSources) == 0 {
+		return errors.New("at least one TrackSegment or RangierSource is required")
 	}
 
 	return nil
@@ -819,6 +1012,7 @@ func ComputeNormativeReceiverOutputsForSceneProgress(
 				LrDay:   finiteOrSilence(levels.LrDay),
 				LrNight: finiteOrSilence(levels.LrNight),
 			},
+			Normative: &levels,
 		})
 
 		if progress != nil {

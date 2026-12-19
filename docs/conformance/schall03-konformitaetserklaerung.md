@@ -93,24 +93,40 @@ Status: DRAFT — Eisenbahn Strecke + Straßenbahnen + Rangier- und Umschlagbahn
 
 - Gl. 3: Einzelschallquelle (Punktschallquelle) ✓
 - Gl. 4: Linienschallquelle ✓
-- Gl. 5: Flächenschallquelle (Aggregation) ✓
+- Gl. 5: Flächenschallquelle (Aggregation) ✓ — nur als Bibliotheksfunktion; Flächenschallquellen werden nicht in die Szene gestellt und nicht ausgebreitet
 - Gl. 6: Teilstück einer Linienschallquelle → Punktpegel ✓
-- Gl. 7: Teilfläche einer Flächenschallquelle → Punktpegel ✓
+- Gl. 7: Teilfläche einer Flächenschallquelle → Punktpegel ✓ — nur als Bibliotheksfunktion
+- Tabelle 11, Zeilen 4 bis 13: K_L als K_k von Gl. 3 und Gl. 4 ✓ — Kurvenfahrgeräusch 6 dB; Zulaufbremse, Talbremse TW ohne oder mit Segmenten, Richtungsgleisbremse TWE einseitig mit Segmenten, Talbremse FEW 6 dB; Talbremse TW mit GG-Segmenten und schalloptimierte Bremse 3 dB; Schraubenbremse 3 dB; alle drei Retardergeräusche 3 dB (Zeile 9 „gilt auch für Rangierfahrten über Retarderstrecken“); Hemmschuhaufläufe 6 dB; Auflaufstöße 3 dB mit moderner, 6 dB mit älterer Technik; Anreißen und Abbremsen 6 dB
+- K_LA = −3 dB nach Tabelle 11 Spalte D ✓ — als ausdrückliche Angabe je Quelle („Reibmodifikatoren“, Festlegungen zu Tabelle 11, Spalte D); zulässig nur für die Zeilen 4 bis 6, an jeder anderen Quelle wird sie abgewiesen
+- Schraubenbremse: L_WA gilt nach Beiblatt 3 für ein Bremselement von ca. 1,2 m; die Zahl der Elemente ist eine Angabe der Quelle, und ihre Leistungen addieren sich (+10·lg n_Elemente)
+- Ereigniszahlen: die Ereignisse je Stunde jeder Quelle sind Angaben des Anwenders. Die Aufteilung der Hemmschuh- und Auflaufstoßereignisse auf die Drittel der Gleisharfe (15, 25 und 60 Prozent, Festlegungen zu Tabelle 10, Zeilen 8 und 9) nimmt Aconiq nicht vor; wer die Punktquellen setzt, setzt sie mit ihren Zahlen
+
+Zwei Lücken, die Aconiq offenlegt statt sie zu schließen (`NormativeScene.RangierNotes` meldet sie je Quelle):
+
+- **Gummiwalkbremse**: Beiblatt 3 führt sie (i = 8), Tabelle 11 hat keine Zeile für sie. Sie wird mit K_L = 0 dB gerechnet (**mindernd**, soweit ihr Geräusch auffällig ist).
+- **Anreißen und Abbremsen**: Beiblatt 3 bezieht L_W'A = 75 dB auf eine Rangiergruppe von 20 Wagen (400 m Länge). Aconiq setzt den Wert unverändert an, ohne Umrechnung auf andere Gruppen oder Längen.
 
 #### Ausbreitungsberechnung
 
-- Keine Richtwirkung D_I für Quellen in Rangier- und Umschlagbahnhöfen ✓
-- Schirmmaß mit C₂=20 (statt C₂=40 für Strecken) ✓
-- Gl. 30: Immissionspegelberechnung (Summation aller Quellbeiträge) ✓
+Quellen in Rangier- und Umschlagbahnhöfen (`NormativeScene.RangierSources`) laufen durch dieselbe Ausbreitungsrechnung wie die Teilstücke einer Strecke: Teilstücke nach Gl. 6 wie bei einer Strecke (höchstens 10 m), D_Ω, A_div, A_atm, A_gr über dem Geländemodell der Szene (Gl. 15, Abweichung 4), die Wege über und um die Hindernisse (Nr. 6.5, Abweichung 8), Spiegelquellen bis zur 3. Ordnung (Nr. 6.6). Die Quellhöhe ist h_s nach Beiblatt 3 über der SO/FO der Quelle. Es gibt genau zwei Unterschiede:
+
+- Keine Richtwirkung D_I für Quellen in Rangier- und Umschlagbahnhöfen ✓ — weder auf dem direkten Weg noch als D_Ir einer Spiegelquelle (Gl. 28)
+- Schirmmaß mit C₂ = 20 (statt C₂ = 40 für Strecken) ✓ — in D_z (Gl. 21) jedes Wegs: über die Oberkante, um die Seitenkanten und auf Spiegelwegen. Die Grenze von 20 und 25 dB gilt wie bei Strecken nur über die Oberkante.
+- Gl. 30: Immissionspegelberechnung (energetische Summation aller Quellbeiträge, Tag und Nacht getrennt) ✓
 
 #### Beurteilung
 
 - Gl. 35–36: Kombinierter Beurteilungspegel (Rangierbahnhof + Strecke) ✓
 - Gl. 35–36 addieren K_S ausschließlich zum Streckenanteil, nicht zum Rangierbahnhofanteil ✓. Der Wert ist K_S = 0 dB: der Schienenbonus wurde durch das 11. BImSchG-Änderungsgesetz (BGBl. 2013 I S. 1943) abgeschafft — für Eisenbahnen zum 01.01.2015, für Straßenbahnen zum 01.01.2019. Die Termstruktur bleibt erhalten, der Zuschlag ist null.
+- Eine Szene mit Strecken und Quellen in Rangier- und Umschlagbahnhöfen liefert je Immissionsort den Streckenanteil (Gl. 29), den Rangierbahnhofanteil (Gl. 30) und die Summe nach Gl. 35–36 (`NormativeReceiverLevels`). Eine Szene ohne Rangierbahnhofquellen rechnet bit-identisch wie zuvor; eine Szene nur aus Rangierbahnhofquellen ist zulässig.
+
+#### Nachweis
+
+Die Kette für Rangier- und Umschlagbahnhöfe ist **nur gegen Handrechnungen geprüft** (`rangier_test.go`): K_L je Zeile von Tabelle 11, C₂ = 20 gegen C₂ = 40 an einer Wand mit den drei Wegen von Hand, keine Richtwirkung an einer gedrehten Linienquelle, die Summe zweier Quellen nach Gl. 30, die Anteile und die Summe nach Gl. 35–36, h_m über Gelände wie bei einer Strecke, eine Spiegelquelle an einer Wand. Es gibt keine amtliche Testaufgabe und keinen Vergleich mit einer anderen Software.
 
 #### Software-Version
 
-`phase20b-normative-rangierbahnhof-v1`
+`phase20b-normative-rangierbahnhof-v2`
 
 ### Unterstützt (Phase 20c — Nr. 6.6 Pegelerhöhung durch Reflexionen)
 
@@ -190,9 +206,13 @@ code no `aconiq run` invocation could reach. See PLAN.md Priority 2.
 
 ### Library-only, not reachable from the CLI
 
-- **Rangier- und Umschlagbahnhöfe (Nr. 4.8, Phase 20b).** `rangierbahnhof.go`
-  and the Beiblatt 3 tables have no GeoJSON representation and no run-pipeline
-  branch; Gl. 35–36 combined assessment is therefore unreachable from a run.
+- **Rangier- und Umschlagbahnhöfe (Nr. 4.8, Phase 20b).** The library computes
+  them: a `NormativeScene` carries Beiblatt 3 sources (`RangierSources`) through
+  the same propagation as the Strecken and returns both shares and the Gl. 35–36
+  total. But there is no GeoJSON representation for them and the run pipeline
+  builds none, so neither the yard share nor Gl. 35–36 combined assessment is
+  reachable from a run. Tabelle 10 rows 2–5 (the yard's own train movements and
+  Abdrücken, from Beiblatt 1) and Gl. 5 areas are not modelled at all.
 - **Measured vehicle data (Nr. 9).** `measured_vehicle.go` accepts it; no input
   format carries it.
 
@@ -240,7 +260,7 @@ code no `aconiq run` invocation could reach. See PLAN.md Priority 2.
    - Ohne Geländemodell — und ebenso für jeden Ausbreitungsweg, dessen beide Stützpunkte nicht **gemeinsam** im Raster liegen — fällt h_m auf den ebenen Sonderfall zurück. Der Bodenterm gilt ganz oder gar nicht: ein Weg, den das DGM nur an einem Ende erreicht, erhält keinen anteiligen Beitrag, denn `TerrainZ` ist nur dort eine Messung, wo das DGM den Immissionsort überdeckt (andernfalls tritt das Mittel der überdeckten Immissionsorte an seine Stelle, Abweichung 10), und die halbe Differenz zwischen diesem ersatzweisen Mittel und einem echten Rasterwert am Quellenende wäre eine Korrektur auf eine an keinem Ende gemessene Zahl. Das rechnet **bit-identisch** wie der bisherige Stand; eine Fehlstelle wird nicht als Höhe 0 gelesen. Ein normativer Lauf ohne DGM vermerkt beides in `run.log`.
    - Die Bezugsebene für D_Ω (Gl. 9), für d (Gl. 11/12) und für die Abschirmprüfung nach Nr. 6.5 bleibt **eben** (siehe Abweichung 10). Gl. 9 spiegelt die Quelle in einer Ebene, und Nr. 6.5 braucht zwei Endpunkthöhen in einem Bezugssystem; beide sind Endpunktgrößen und haben kein Profil, an dem sie sich ausrichten könnten. Insbesondere schirmt Gelände nicht ab: ein Damm oder eine Kuppe zwischen Quelle und Immissionsort erhöht die Bodendämpfung, erzeugt aber kein D_z. Das wirkt **erhöhend** auf den berechneten Pegel und damit zugunsten des Schutzguts.
    - Auf **Spiegelwegen** wird h_m über dem realen Korridor Teilstück → Immissionsort gemittelt, nicht über dem aufgefalteten Strahl. Der Ursprung eines aufgefalteten Strahls ist eine Konstruktion und kein Ort; das Gelände unter ihm ist Gelände, über das der Schall nie läuft. RLS-19 grenzt an derselben Stelle gleich ab (`hmRefl`).
-   - `ComputeYardPointSourceImmission` (Rangier- und Umschlagbahnhöfe, Nr. 7) wertet weiterhin den ebenen Sonderfall aus. Diese Schnittstelle ist reine Bibliothek: kein CLI-Befehl und keine API-Route baut eine `YardPointImmissionInput`, es gibt also keinen Lauf, der ihr ein DGM reichen könnte.
+   - Quellen in Rangier- und Umschlagbahnhöfen stehen auf demselben Gelände wie die Strecken: sie laufen durch dieselbe Ausbreitungsrechnung und erhalten h_m aus dem Geländemodell der Szene. Die frühere Einzelfunktion `ComputeYardPointSourceImmission`, die nur den ebenen Sonderfall kannte, ist entfernt.
 
 5. **Lateral diffraction around a Seitenkante**: A way round the side climbs evenly from source to receiver along its length in plan view, which is the shortest way there is, and no corner is passed above the top of its obstacle. The standard specifies the geometry only through Gl. 25, Gl. 26 and Bild 5; this is the shortest-path reading of it.
 6. **Extent of the Nr. 5.3.2 substitute speed**: Nr. 5.3.2 restricts the 50 km/h substitution to Weichen, Kreuzungen und Haltestellen an Strecken (each plus 25 m on either side). Aconiq models that extent: a `TrackSegment` may declare those features via `features` (`weiche`, `kreuzung`, `haltestelle`, each a point projected onto the track centerline), and the segment is split at the resulting zone boundaries — the 25 m either side of a feature carry the substitute speed, the stretches between them are computed at the real track speed. Overlapping zones are merged, and a feature more than 25 m from the centerline is rejected rather than projected onto a track it is not on. This deviation is closed.
@@ -251,7 +271,7 @@ code no `aconiq run` invocation could reach. See PLAN.md Priority 2.
 8. **Wege über und um Hindernisse (Nr. 6.5, Gl. 17–19 und 29)**: Geschlossen ist die frühere Abweichung, dass je Seite nur eine Ecke zählte. Aconiq spannt jetzt im Grundriss je ein Seil links und rechts um alle Hindernisse, die den Weg verstellen. Alle Ecken, die es berührt, bilden eine Beugung: z ist der Umweg des Seils (Gl. 25/26), e die Strecke zwischen erster und letzter Ecke, und ab zwei Ecken gilt C₃ nach Gl. 22. Zusammen mit dem Weg über die Oberkante sind das bis zu drei Wege, deren Energien addiert werden. D_I, A_div, A_atm und A_gr sind für alle drei die der geraden Verbindung, auch wo ein Weg um die Seite in eine andere Richtung beginnt und länger ist.
 
    Der Text der Anlage lässt hier Fragen offen. Aconiq liest ihn so:
-   - **Die Grenze von 20 und 25 dB gilt nur über die Oberkante.** Nr. 6.5 sagt, D_z „sollte“ bei dünnen und dicken Schallschirmen „in einem beliebigen Oktavband“ nicht größer angenommen werden, und nimmt die Wege um die Seiten nicht aus. Mit der Grenze ließe jedes Ende einer noch so langen Wand so viel Schall durch wie ihre Oberkante. Ohne sie ist der Pegel niedriger (**mindernd**): hinter einer 200 m langen und 4 m hohen Wand um 0,5 dB, hinter einer Wand von 2 km Länge und 6 m Höhe um 1,9 dB, hinter einer solchen Wand von 4 m Höhe und einer Häuserreihe um 4,1 dB. Die Bibliotheksfunktion für Rangier- und Umschlagbahnhöfe (`ComputeAbarYard`) begrenzt weiterhin beide.
+   - **Die Grenze von 20 und 25 dB gilt nur über die Oberkante.** Nr. 6.5 sagt, D_z „sollte“ bei dünnen und dicken Schallschirmen „in einem beliebigen Oktavband“ nicht größer angenommen werden, und nimmt die Wege um die Seiten nicht aus. Mit der Grenze ließe jedes Ende einer noch so langen Wand so viel Schall durch wie ihre Oberkante. Ohne sie ist der Pegel niedriger (**mindernd**): hinter einer 200 m langen und 4 m hohen Wand um 0,5 dB, hinter einer Wand von 2 km Länge und 6 m Höhe um 1,9 dB, hinter einer solchen Wand von 4 m Höhe und einer Häuserreihe um 4,1 dB. Für Quellen in Rangier- und Umschlagbahnhöfen gilt dasselbe; `ComputeAbarYard` ist dieselbe Formel mit C₂ = 20.
    - **Ein Weg je Seite um alle Hindernisse zusammen.** Lücken zwischen Hindernissen werden nicht als Durchgang gerechnet (**mindernd**). Eine Wand hinter einem Haus öffnet damit keinen Weg durch das Haus und umgekehrt.
    - **Ein Hindernis macht keinen Weg lauter.** Die Summe der Wege wird nicht kleiner als 0 dB angesetzt. Wo der Bodeneinfluss größer ist als D_z und die Seitenkanten nah sind, ergäbe sie bis zu −2,2 dB (**mindernd**).
 

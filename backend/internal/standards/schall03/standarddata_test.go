@@ -15,7 +15,7 @@ import (
 // table moved from the per-table list, confirm the change against the published
 // Anlage 2, and record it in the same commit.
 const (
-	pinnedSchall03DataDigest = "d7b679d5dac4560fd2acbb9f41714d5f36b9c4fe4cf9fd2a6e7a322fae714e6b"
+	pinnedSchall03DataDigest = "23038458ccc69ad6affbfbcc1db0529223a3dda7e1a428061bf5e1a8d00baec3"
 )
 
 var pinnedSchall03TableDigests = map[string]string{
@@ -32,6 +32,7 @@ var pinnedSchall03TableDigests = map[string]string{
 	"anlage2/tabelle-08-fahrbahnzustand":                "c8cc7c5e3a1c10a98838d1799cd3b0710b08bd7d7b61abc3e19369b45282b420",
 	"anlage2/tabelle-09-bruecken":                       "fca1c9c421f2464ef765fdd3ee475a02fc2f52c64c4afcd14c0056694012900e",
 	"anlage2/tabelle-11-kurven":                         "9de913399239e657e773cc5a045ba157d7f6fbe678ae7e3bd4951a6f35097700",
+	"anlage2/tabelle-11-rangier":                        "aa34bbc0a31d5aedfb9ac8c9f979cfb719ac8537d219fb625a11bfe46cbbeb3e",
 	"anlage2/tabelle-15-fahrbahnart-strassenbahn":       "cdc7e5ba57d23cdd7dff2a9ee320537873679903fb6e2b28c73801e4add5003f",
 	"anlage2/tabelle-16-bruecken-strassenbahn":          "3f1e8f2a36d4c49cf4addc6e4f8b787c03c81d836e1b76fe388e31b6509ac413",
 	"anlage2/tabelle-17-luftabsorption":                 "ded5d688c395f234c8695ab6b35196f8b5e0499ff898d59f9ed23a29e375cbf8",

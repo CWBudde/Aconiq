@@ -159,20 +159,22 @@ func TestNormativeProbeUnitsAreTheWalksLineSources(t *testing.T) {
 	walker := kernel.newWalker()
 
 	for i, r := range receivers {
-		wantDay, wantNight, err := walkNormativeReceiver(t.Context(), r, scene)
+		want, err := walkNormativeReceiver(t.Context(), r, scene)
 		if err != nil {
 			t.Fatal(err)
 		}
 
+		wantDay, wantNight := want.strecke[periodDay].Sum(), want.strecke[periodNight].Sum()
+
 		walker.Begin(i)
-		walker.sums = periodSums{}
+		walker.sums = receiverSums{}
 
 		units := kernel.Units(i)
 		for u := range units {
 			walker.addUnit(u)
 		}
 
-		gotDay, gotNight := walker.sums[periodDay].Sum(), walker.sums[periodNight].Sum()
+		gotDay, gotNight := walker.sums.strecke[periodDay].Sum(), walker.sums.strecke[periodNight].Sum()
 
 		if math.Float64bits(gotDay) != math.Float64bits(wantDay) || math.Float64bits(gotNight) != math.Float64bits(wantNight) {
 			t.Fatalf("receiver %s: %d units sum to day %v night %v, the walk to day %v night %v",
@@ -274,7 +276,7 @@ func TestNormativeEstimateSamplesDeterministically(t *testing.T) {
 
 	wantCounts := map[string]int{
 		"track_segments": 2, "speed_zone_parts": 4, "line_source_walks": 12,
-		"subsegments": first.Inputs.Counts["subsegments"], "walls": 16, "barrier_panels": 1,
+		"subsegments": first.Inputs.Counts["subsegments"], "rangier_sources": 0, "walls": 16, "barrier_panels": 1,
 	}
 	if !reflect.DeepEqual(first.Inputs.Counts, wantCounts) || first.Inputs.Counts["subsegments"] < 100 {
 		t.Fatalf("counts %v, want %v with the 600 m and 400 m lines' 10 m steps", first.Inputs.Counts, wantCounts)

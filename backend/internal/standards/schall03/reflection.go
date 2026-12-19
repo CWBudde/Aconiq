@@ -287,7 +287,9 @@ func ReflectedSubsegmentContrib(
 ) float64 {
 	// Gl. 28: the image source level includes D_ρ; the rest of the chain is the
 	// direct-path kernel, here without barriers.
-	return subsegmentContrib(emission, elevationM, receiver, dp, stepLen, sinDelta2, waterFractionW, dRho, groundOffsetM, nil)
+	src := streckeWalked(emission, nil, elevationM, waterFractionW)
+
+	return subsegmentContrib(&src, receiver, dp, stepLen, sinDelta2, dRho, groundOffsetM, nil)
 }
 
 // MaxReflectionOrder is the maximum number of bounces per Schall 03.
@@ -347,9 +349,9 @@ func ComputeReflectedLineSourceLpAeq(
 	waterFractionW float64,
 	walls []ReflectingWall,
 ) float64 {
-	return reflectedLineSourceLpAeqWithBarriers(
-		emission, centerline, elevationM, receiver, waterFractionW, walls, nil, nil, nil,
-	)
+	src := streckeWalked(emission, centerline, elevationM, waterFractionW)
+
+	return reflectedLineSourceLpAeqWithBarriers(&src, receiver, walls, nil, nil, nil)
 }
 
 // reflectedPathGroundOffset resolves the ground under a *mirrored* path.
@@ -416,22 +418,21 @@ func ComputeReflectedLineSourceLpAeqWithBarriers(
 	walls []ReflectingWall,
 	barriers []BarrierSegment,
 ) float64 {
-	return reflectedLineSourceLpAeqWithBarriers(
-		emission, centerline, elevationM, receiver, waterFractionW, walls, barriers, nil, nil,
-	)
+	src := streckeWalked(emission, centerline, elevationM, waterFractionW)
+
+	return reflectedLineSourceLpAeqWithBarriers(&src, receiver, walls, barriers, nil, nil)
 }
 
 // reflectedLineSourceLpAeqWithBarriers is
 // ComputeReflectedLineSourceLpAeqWithBarriers with the run's terrain model in
 // hand.  See reflectedPathGroundOffset for which ground a mirrored path is
 // measured against, and eachSubsegment for done.  Both barriers and dtm may be
-// nil.
+// nil.  src is a track's emission along its centerline or a yard source; its
+// class says whether the mirror source has a D_Ir and which C₂ the shielding
+// of its paths takes.
 func reflectedLineSourceLpAeqWithBarriers(
-	emission *StreckeEmissionResult,
-	centerline []geo.Point2D,
-	elevationM float64,
+	src *walkedSource,
 	receiver ReceiverInput,
-	waterFractionW float64,
 	walls []ReflectingWall,
 	barriers []BarrierSegment,
 	dtm terrain.Model,
@@ -445,12 +446,12 @@ func reflectedLineSourceLpAeqWithBarriers(
 
 	var shielding *pathShielding
 	if len(barriers) > 0 {
-		shielding = newPathShielding(barriers)
+		shielding = newClassPathShielding(barriers, src.class)
 	}
 
 	var total numeric.CompensatedSum
 
-	eachSubsegment(done, centerline, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
+	eachTeilstueck(done, src.geometry, src.point, func(pt geo.Point2D, stepLen, tvX, tvY, tvLen float64) {
 		paths := search.from(pt)
 		if len(paths) == 0 {
 			return
@@ -467,7 +468,7 @@ func reflectedLineSourceLpAeqWithBarriers(
 			}
 
 			total.Add(subsegmentContrib(
-				emission, elevationM, receiver, reflDist, stepLen, sd2, waterFractionW, rp.DRho, groundOffsetM, shielding,
+				src, receiver, reflDist, stepLen, sd2, rp.DRho, groundOffsetM, shielding,
 			))
 		}
 	})

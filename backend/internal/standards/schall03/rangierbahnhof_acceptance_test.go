@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/qa/golden"
 	"github.com/aconiq/backend/internal/standards/schall03"
 )
@@ -82,26 +83,30 @@ func TestR1GleisbremseZulaufPointSourceEmission(t *testing.T) {
 
 // TestR2RetarderVerzoegerungsstreckeImmission exercises Gl. 30 for
 // Retarder Verzögerungsstrecke at 50 m free field, h_g=0 m, h_r=3.5 m,
-// n_i=200 events/h, no barrier.
+// n_i=200 events/h, no barrier, on the scene chain: Gl. 3 with Tabelle 11's
+// K_L = 3 dB (Zeile 9), no D_I.
 //
-// The immission level is expected in a plausible 30–70 dB(A) range for a
+// The immission level is expected in a plausible 30–80 dB(A) range for a
 // 90 dB L_WA source at 50 m.
 func TestR2RetarderVerzoegerungsstreckeImmission(t *testing.T) {
 	t.Parallel()
 
-	data := schall03.Beiblatt3RetarderVerzoegerungsstrecke
-	level := schall03.ComputePointSourceLevel(data, 200.0, 0)
-
-	result, err := schall03.ComputeYardPointSourceImmission(schall03.YardPointImmissionInput{
-		SourceLevel:     level,
-		SourceHeightM:   data.HeightM,
-		ReceiverDistM:   50.0,
-		ReceiverHeightM: 3.5,
-	})
-	if err != nil {
-		t.Fatalf("ComputeYardPointSourceImmission: %v", err)
+	source := schall03.RangierSource{
+		ID:               "retarder",
+		Kind:             schall03.RangierRetarderVerzoegerung,
+		Geometry:         []geo.Point2D{{}},
+		EventsPerHourDay: 200,
 	}
 
+	levels, err := schall03.ComputeNormativeReceiverLevelsForScene(
+		schall03.ReceiverInput{ID: "r2", Point: geo.Point2D{X: 50}, HeightM: 3.5},
+		schall03.NormativeScene{RangierSources: []schall03.RangierSource{source}},
+	)
+	if err != nil {
+		t.Fatalf("ComputeNormativeReceiverLevelsForScene: %v", err)
+	}
+
+	result := levels.LpAeqDayRangier
 	if result < 30 || result > 80 {
 		t.Errorf("implausible immission level %g dB(A) — expected 30–80 range", result)
 	}
@@ -110,8 +115,8 @@ func TestR2RetarderVerzoegerungsstreckeImmission(t *testing.T) {
 		"scenario":          "r2_retarder_verzoegerungsstrecke_immission",
 		"source":            "Beiblatt3RetarderVerzoegerungsstrecke",
 		"n_per_hour":        200,
-		"k_k_db":            0,
-		"source_height_m":   data.HeightM,
+		"k_k_db":            source.Tabelle11().KL,
+		"source_height_m":   schall03.Beiblatt3RetarderVerzoegerungsstrecke.HeightM,
 		"receiver_dist_m":   50.0,
 		"receiver_height_m": 3.5,
 		"barrier":           nil,

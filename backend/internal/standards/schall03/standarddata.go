@@ -25,6 +25,7 @@ func StandardData() framework.StandardData {
 		{Name: "anlage2/tabelle-08-fahrbahnzustand", Value: C2SurfaceConditionTable},
 		{Name: "anlage2/tabelle-09-bruecken", Value: BridgeCorrectionTable},
 		{Name: "anlage2/tabelle-11-kurven", Value: CurveNoiseCorrectionTable},
+		{Name: "anlage2/tabelle-11-rangier", Value: RangierCorrectionTable},
 		{Name: "anlage2/tabelle-15-fahrbahnart-strassenbahn", Value: C1StrassenbahnTable},
 		{Name: "anlage2/tabelle-16-bruecken-strassenbahn", Value: BridgeCorrectionStrassenbahnTable},
 		{Name: "anlage2/tabelle-17-luftabsorption", Value: AirAbsorptionAlpha},
