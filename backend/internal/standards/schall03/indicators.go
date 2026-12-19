@@ -30,6 +30,12 @@ const (
 	// Gl. 8-16 propagation chain.
 	NormativeModelVersion = "anlage2-2014-strecke-v1"
 
+	// NormativeRangierModelVersion identifies the same chain over a scene
+	// that also computes a Rangier- oder Umschlagbahnhof: the Beiblatt 3
+	// sources and Abdrücken (Tabelle 10 rows 4 to 13, Tabelle 11), the yard
+	// movement tracks (Tabelle 10 rows 2 and 3), and Gl. 30 and Gl. 35-36.
+	NormativeRangierModelVersion = "anlage2-2014-strecke-rangier-v1"
+
 	// PreviewModelVersion identifies the placeholder data-pack chain.  It is
 	// deliberately named for what it is; nothing about it is normative.
 	PreviewModelVersion = "baseline-preview-datapack-v1"
@@ -38,6 +44,11 @@ const (
 	// tables.  See docs/conformance/schall03-konformitaetserklaerung.md for the
 	// scope this covers and the deviations it does not.
 	ComplianceBoundaryNormative = "anlage2-2014-strecke-eisenbahn-strassenbahn"
+
+	// ComplianceBoundaryNormativeRangier marks normative output whose scene
+	// includes a Rangier- oder Umschlagbahnhof. The yard chain is checked by
+	// hand calculation only; the conformance declaration says so.
+	ComplianceBoundaryNormativeRangier = "anlage2-2014-strecke-rangierbahnhof-eisenbahn-strassenbahn"
 
 	// ComplianceBoundaryPreview marks output produced from invented spectra.
 	ComplianceBoundaryPreview = "baseline-preview-no-normative-tables"
@@ -48,35 +59,61 @@ const (
 )
 
 // ModelVersionForEngine returns the model version stamped for one engine.
-func ModelVersionForEngine(engine string) string {
-	if engine == EngineNormative {
+// rangier says the normative scene computes a Rangier- oder Umschlagbahnhof
+// (NormativeScene.HasRangier); a Strecke-only scene keeps the Strecke stamp.
+// The preview chain computes no yard.
+func ModelVersionForEngine(engine string, rangier bool) string {
+	switch {
+	case engine != EngineNormative:
+		return PreviewModelVersion
+	case rangier:
+		return NormativeRangierModelVersion
+	default:
 		return NormativeModelVersion
 	}
-
-	return PreviewModelVersion
 }
 
-// ComplianceBoundaryForEngine returns the compliance boundary for one engine.
-func ComplianceBoundaryForEngine(engine string) string {
-	if engine == EngineNormative {
+// ComplianceBoundaryForEngine returns the compliance boundary for one engine,
+// read as ModelVersionForEngine reads rangier.
+func ComplianceBoundaryForEngine(engine string, rangier bool) string {
+	switch {
+	case engine != EngineNormative:
+		return ComplianceBoundaryPreview
+	case rangier:
+		return ComplianceBoundaryNormativeRangier
+	default:
 		return ComplianceBoundaryNormative
 	}
+}
 
-	return ComplianceBoundaryPreview
+// HasRangier reports whether the scene computes a Rangier- oder
+// Umschlagbahnhof: a RangierSource, or a yard movement track.
+func (s NormativeScene) HasRangier() bool {
+	if len(s.RangierSources) > 0 {
+		return true
+	}
+
+	for _, segment := range s.Segments {
+		if segment.Rangier {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ResolvedProvenanceMetadata returns the metadata that only becomes knowable
-// once the engine is resolved, which happens after the model is loaded.  It is
-// merged into the run provenance by the caller.
+// once the engine is resolved and the scene extracted, which happens after the
+// model is loaded.  It is merged into the run provenance by the caller.
 //
 // The data-pack version is stamped only on the preview path: the normative
 // chain never reads a data pack, and recording one there would reintroduce
 // exactly the contradiction this split removes.
-func ResolvedProvenanceMetadata(engine string) map[string]string {
+func ResolvedProvenanceMetadata(engine string, rangier bool) map[string]string {
 	metadata := map[string]string{
 		ParamEngine:           engine,
-		"model_version":       ModelVersionForEngine(engine),
-		"compliance_boundary": ComplianceBoundaryForEngine(engine),
+		"model_version":       ModelVersionForEngine(engine, rangier),
+		"compliance_boundary": ComplianceBoundaryForEngine(engine, rangier),
 	}
 
 	if engine != EngineNormative {

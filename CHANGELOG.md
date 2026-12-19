@@ -100,7 +100,7 @@ anyone who ran an earlier working tree holds results those changes invalidate.
     removed. Its retarder scenario, 200 events an hour 50 m away, reads 69.20 dB where it read
     66.20 dB: the 3 dB of Tabelle 11 row 9 it left out. `ComputeAbarYard` no longer limits D_z
     round the sides, as on a Strecke.
-  - No run reaches any of it yet: there is no GeoJSON vocabulary for yard sources. Strecke levels
+  - No run reached any of it then: there was no GeoJSON vocabulary for yard sources. Strecke levels
     compute bit for bit as before. The standard-data digest moves, because it now carries
     `anlage2/tabelle-11-rangier`.
 - Schall 03, library only: Tabelle 10 rows 2, 3 and 5, the yard sources computed from Beiblatt 1.
@@ -120,6 +120,30 @@ anyone who ran an earlier working tree holds results those changes invalidate.
     3 source or an Abdrücken path is no Gleisachse.
   - Strecke and Beiblatt 3 levels compute bit for bit as before. The standard-data digest moves,
     because it now carries `anlage2/tabelle-10-beiblatt1`.
+- Schall 03: Rangier- und Umschlagbahnhöfe are reachable from `aconiq run` through a
+  `schall03_yard_*` vocabulary on `source` features.
+  - `schall03_yard_kind` makes a feature a Beiblatt 3 source or Abdrücken, a `Point` or a line as
+    the kind requires, with its events per hour by day and night and the brake, brake elements,
+    retarders per metre, Rangiertechnik, friction modifier, loco Fz and pushing speed where the kind
+    takes them. `schall03_yard_movements: true` makes a track a yard movement track at 70 km/h: the
+    Zugart's speed is dropped, and a `speed_kph` or `schall03_strecke_max_kph` on it is refused.
+  - A user `K_L` or source height, an unknown `schall03_yard_*` key and a property the feature does
+    not read are refused.
+  - A normative run no longer drops a source it cannot compute. Of the sources that are neither a
+    track nor a Rangier source, another standard's source — a road, industrial or aircraft source,
+    recognised by the keys those modules read, with no rail marker — is left out and counted in
+    `run.log` (`schall03_left_out_sources`). A rail line without `schall03_operations` (an OSM
+    `railway`, a CNOSSOS `rail_*` line, a train count), and a source with no standard's data, are
+    refused by name. A source with `review_status: rejected` is still left out.
+  - A yard with no Strecke runs. The auto grid and `aconiq run --estimate` cover the yard's
+    sources, and `run.log` records the notes on the Gummiwalkbremse, Anreißen und Abbremsen and
+    the Abdrück speed. The schall03 profile lists `point` among its source types.
+  - A run whose scene computes a yard is stamped `anlage2-2014-strecke-rangier-v1` /
+    `anlage2-2014-strecke-rangierbahnhof-eisenbahn-strassenbahn` in `provenance.json` and
+    `run-summary.json`; a Strecke-only run keeps `anlage2-2014-strecke-v1` /
+    `anlage2-2014-strecke-eisenbahn-strassenbahn`.
+  - The receiver table carries the total L_r. The Strecke and Rangier shares are not yet in the
+    output or the report. Strecke-only models compute bit for bit as before.
 - A standard-data digest in `provenance.json` and in generated reports: a SHA-256 over every
   coefficient table a standards module carries, per table and overall, with the evidence tier as an
   input to the hash. Two runs whose digests agree used byte-identical coefficient data; re-tiering a

@@ -64,15 +64,15 @@ func persistRLS19RoadRunOutputs(
 
 func persistSchall03RunOutputs(
 	runDir string,
-	outputs []schall03.ReceiverOutput,
-	layout results.GridLayout,
-	sourceCount int,
+	result schall03RunResult,
 	receivers receiverSet,
-	engine string,
 	tier framework.EvidenceTier,
 	projection computeProjection,
 ) (persistedRunOutputs, string, time.Time, error) {
 	const scope = "cli.persistSchall03RunOutputs"
+
+	engine := result.Engine
+	layout := result.Layout
 
 	// Before the plan literal: `export` closes over layout, so a stamp
 	// applied later would reach the run summary and miss the raster sidecar.
@@ -82,10 +82,10 @@ func persistSchall03RunOutputs(
 		scope:          scope,
 		hashLabel:      "Schall 03 receiver outputs",
 		hashErrMessage: "hash Schall 03 outputs",
-		modelVersion:   schall03.ModelVersionForEngine(engine),
+		modelVersion:   schall03.ModelVersionForEngine(engine, result.Rangier),
 		indicatorOrder: []string{schall03.IndicatorLrDay, schall03.IndicatorLrNight},
 		decorateSummary: func(summary map[string]any) {
-			summary["compliance_boundary"] = schall03.ComplianceBoundaryForEngine(engine)
+			summary["compliance_boundary"] = schall03.ComplianceBoundaryForEngine(engine, result.Rangier)
 			summary[schall03.ParamEngine] = engine
 			summary["reporting_precision_db"] = schall03.ReportingPrecisionDB
 			summary["band_model"] = "octave-63Hz-8000Hz"
@@ -104,10 +104,10 @@ func persistSchall03RunOutputs(
 				schall03.IndicatorLrNight: output.Indicators.LrNight,
 			}
 		},
-		export: exportBundle(scope, "export Schall 03 results", schall03.ExportResultBundle, outputs, layout),
+		export: exportBundle(scope, "export Schall 03 results", schall03.ExportResultBundle, result.Outputs, layout),
 	}
 
-	return persistReceiverRunOutputs(plan, runDir, outputs, layout, sourceCount, receivers, tier, projection)
+	return persistReceiverRunOutputs(plan, runDir, result.Outputs, layout, result.SourceCount, receivers, tier, projection)
 }
 
 func persistISO9613RunOutputs(

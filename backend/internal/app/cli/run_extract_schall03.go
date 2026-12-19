@@ -7,6 +7,11 @@ import (
 )
 
 func extractSchall03Sources(model modelgeojson.Model, options schall03RunOptions, supportedSourceTypes []string) ([]schall03.RailSource, error) {
+	err := schall03PreviewRefusesRangierSources(model)
+	if err != nil {
+		return nil, err
+	}
+
 	return extractSources(model, supportedSourceTypes, sourceExtraction[schall03.RailSource, []geo.Point2D]{
 		scope:        "cli.extractSchall03Sources",
 		idPrefix:     "schall03-source-%03d",
