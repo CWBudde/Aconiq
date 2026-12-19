@@ -47,6 +47,10 @@ type StreckeEmissionInput struct {
 	// When a VehicleInput references an Fz in this slice, its measured spectra
 	// are used instead of the standard tables.
 	MeasuredVehicles []MeasuredVehicle
+
+	// scope is which Teilquellen count: all of them on a Strecke (the zero
+	// value), fewer for the sources of Tabelle 10 (rangier_movement.go).
+	scope teilquelleScope
 }
 
 // VehicleInput describes one Fahrzeug-Kategorie contribution to a train.
@@ -126,6 +130,10 @@ func ComputeStreckeEmission(input StreckeEmissionInput) (*StreckeEmissionResult,
 		nFz := vi.NPerHour
 
 		for _, tq := range fz.Teilquellen {
+			if !input.scope.includes(fz.Fz, tq) {
+				continue
+			}
+
 			nQ := vi.AxleCount
 			nQ0 := fz.NAchs0
 

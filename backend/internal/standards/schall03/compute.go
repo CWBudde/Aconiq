@@ -40,6 +40,12 @@ func buildVehicleInputs(part speedZonePart, op TrainOperation, trainsPerHour flo
 	isStrassenbahn := len(op.FzComposition) > 0 && IsStrassenbahnFz(op.FzComposition[0].Fz)
 	effectiveSpeed := resolveEffectiveSpeed(seg.StreckeMaxKPH, op.SpeedKPH, seg.IsStation, isStrassenbahn)
 
+	scope := scopeStrecke
+	if seg.Rangier {
+		// Festlegungen zu Tabelle 10: 70 km/h in every part of the yard.
+		effectiveSpeed, scope = RangierMovementSpeedKPH, scopeRangierMovement
+	}
+
 	vehicles := make([]VehicleInput, 0, len(op.FzComposition))
 	for _, fc := range op.FzComposition {
 		vehicles = append(vehicles, VehicleInput{
@@ -60,6 +66,8 @@ func buildVehicleInputs(part speedZonePart, op TrainOperation, trainsPerHour flo
 		PermanentlySlow: seg.PermanentlySlow,
 
 		SubstitutionSuppressed: part.substitutionSuppressed,
+
+		scope: scope,
 	}
 }
 
@@ -496,9 +504,13 @@ func addDirectWithBarriersAndReflected(
 // A scene needs a track segment or a yard source; it may have both, and their
 // shares stay apart for Gl. 35 and Gl. 36 (NormativeReceiverLevels).
 type NormativeScene struct {
+	// Segments are the tracks: the Strecken, and the movement tracks of
+	// Rangier- und Umschlagbahnhöfe (TrackSegment.Rangier), whose walks add to
+	// the Rangier share.
 	Segments []TrackSegment
-	// RangierSources are the Beiblatt 3 sources of Rangier- und
-	// Umschlagbahnhöfe (rangier.go), summed by Gl. 30.
+	// RangierSources are the other sources of Rangier- und Umschlagbahnhöfe:
+	// the Beiblatt 3 sources (rangier.go) and Abdrücken (Tabelle 10 row 5,
+	// rangier_movement.go), summed by Gl. 30.
 	RangierSources []RangierSource
 	Walls          []ReflectingWall
 	Barriers       []BarrierSegment
@@ -562,6 +574,16 @@ func computeNormativeReceiverLevels(
 type receiverSums struct {
 	strecke periodSums
 	rangier periodSums
+}
+
+// share is the sums a track's walks add to: the Rangier share for a yard
+// movement track (Tabelle 10 rows 2 and 3), the Strecke share otherwise.
+func (s *receiverSums) share(segment *TrackSegment) *periodSums {
+	if segment.Rangier {
+		return &s.rangier
+	}
+
+	return &s.strecke
 }
 
 // levels turns the sums into the receiver's levels: each share's L_pAeq, and
@@ -635,9 +657,11 @@ func walkNormativeReceiver(ctx context.Context, receiver ReceiverInput, scene No
 	scene = scene.forReceiver(receiver)
 
 	for _, part := range parts {
+		share := sums.share(&part.segment)
+
 		for _, op := range part.segment.Operations {
 			for _, period := range [2]normativePeriod{periodDay, periodNight} {
-				err = addNormativeWalk(part, op, period, receiver, scene, done, &sums.strecke[period])
+				err = addNormativeWalk(part, op, period, receiver, scene, done, &share[period])
 				if err != nil {
 					return sums, err
 				}
@@ -696,7 +720,9 @@ func normativeEmission(part speedZonePart, op TrainOperation, period normativePe
 // addNormativeWalk is one line-source walk of the normative chain: the
 // emission of one operation on one speed-zone part for one period, propagated
 // to the receiver along the direct path and every reflected one, and added to
-// *sum. It is the walk's unit of work, and the estimate's: both call it.
+// *sum. It is the walk's unit of work, and the estimate's: both call it. A yard
+// movement track walks as a source of Tabelle 10, into the sum of the Rangier
+// share its caller passes (receiverSums.share).
 func addNormativeWalk(
 	part speedZonePart,
 	op TrainOperation,
@@ -712,6 +738,11 @@ func addNormativeWalk(
 	}
 
 	src := streckeWalked(emission, part.segment.TrackCenterline, part.segment.ElevationM, part.segment.WaterBodyFractionW)
+	if part.segment.Rangier {
+		// A source of Tabelle 10: no D_I (Nr. 3.5.1) and C₂ = 20 (Gl. 21).
+		src.class = rangierClass
+	}
+
 	addDirectWithBarriersAndReflected(&src, receiver, scene.Walls, scene.Barriers, scene.Terrain, done, sum)
 
 	return nil

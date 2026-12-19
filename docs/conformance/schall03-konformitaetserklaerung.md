@@ -101,6 +101,18 @@ Status: DRAFT — Eisenbahn Strecke + Straßenbahnen + Rangier- und Umschlagbahn
 - Schraubenbremse: L_WA gilt nach Beiblatt 3 für ein Bremselement von ca. 1,2 m; die Zahl der Elemente ist eine Angabe der Quelle, und ihre Leistungen addieren sich (+10·lg n_Elemente)
 - Ereigniszahlen: die Ereignisse je Stunde jeder Quelle sind Angaben des Anwenders. Die Aufteilung der Hemmschuh- und Auflaufstoßereignisse auf die Drittel der Gleisharfe (15, 25 und 60 Prozent, Festlegungen zu Tabelle 10, Zeilen 8 und 9) nimmt Aconiq nicht vor; wer die Punktquellen setzt, setzt sie mit ihren Zahlen
 
+#### Tabelle 10, Zeilen 2, 3 und 5 — Fahrbewegungen und Abdrücken nach Beiblatt 1
+
+- Fahrbewegungen in Einfahr-, Richtungs-, Nachordnungs- und Ausfahrgruppe sowie in Autoreisezuganlagen (Zeilen 2 und 3) ✓ — als Gleis mit Fahrbewegungen (`TrackSegment` mit `rangier`), dessen Betriebsangaben die Fahrbewegungen sind. Nach Nr. 3.3 („Fahrbewegungen … von Rangierfahrten werden nach Nummer 3.2 berücksichtigt“) ist das eine Linienschallquelle nach Gl. 1 und Gl. 2; jede Fahrbewegung ist ein Ereignis, n_Fz ist die Zahl der Fahrbewegungen je Stunde mal der Zahl der Fahrzeuge dieser Kategorie im Verband.
+  - **70 km/h** in allen Teilen des Bahnhofs, gleich welche Geschwindigkeit Fahrzeuge oder Gleis zulassen (Festlegungen zu Tabelle 10). Ein solches Gleis nimmt keine eigene Geschwindigkeit an: `speed_kph` der Fahrbewegung, `strecke_max_kph`, `is_station` und die Straßenbahn-Angaben nach Nr. 5.3.2 werden abgewiesen, nicht überschrieben.
+  - **Teilquellen**: das Rollgeräusch (m = 1 bis 4) jedes Fahrzeugs sowie Aggregat- und Antriebsgeräusch (m = 8 bis 11) der Lok, jeweils in Höhenbereich 1 und 2. „Der Lok“ liest Aconiq als die angetriebenen Fahrzeugkategorien nach Tabelle 3 (Fz 1, 3 bis 8); die Aggregate nicht angetriebener Wagen (Fz 2 und 9, Fz 10 hat keine) zählen nicht. Für die Zugarten der Tabelle 4 macht das bei 70 km/h höchstens 0,04 dB für lokbespannte Züge und 0 dB für Güterzüge aus; nur für ICE- und Thalys-Verbände, die in einem Rangierbahnhof nicht verkehren, bis zu 0,10 dB (**mindernd**).
+  - **Aerodynamische Teilquellen** (m = 5 bis 7) nennt die Festlegung nicht; sie zählen nicht. Bei 70 km/h tragen sie für jede Zugart der Tabelle 4 höchstens 0,006 dB zur Emission bei.
+  - Korrekturen für Fahrbahnart (c1, Tabelle 7), Fahrflächenzustand (c2, Tabelle 8) und Brücken (K_Br, K_LM, Tabelle 9) gelten wie auf einer Strecke; sie hängen nicht von der Geschwindigkeit ab.
+  - **Keine Kurvenkorrektur nach Tabelle 11, Zeilen 1 bis 3**: Kurvenfahrgeräusch im Rangierbahnhof ist die Beiblatt-3-Quelle mit Zeile 4. Ein Kurvenradius an einem Gleis mit Fahrbewegungen wird abgewiesen.
+  - Nicht zu berücksichtigen sind nach der Festlegung die Rollgeräusche der abzudrückenden Güterwagen und der abdrückenden Lok sowie der vom Ablaufberg ablaufenden Güterwagen. Das ist eine Angabe des Anwenders: wer die Fahrbewegungen einträgt, lässt diese weg. Aconiq kann sie von anderen nicht unterscheiden.
+- Abdrücken (Zeile 5) ✓ — als Linienschallquelle entlang des Abdrückwegs (`RangierSource` der Art `abdruecken`) in Höhenbereich 2 (h_s = 4 m): Gl. 1 und Gl. 2 nach Beiblatt 1 für die abdrückende Lok, **Fz 7 oder 8** (andere werden abgewiesen), mit den Aggregat- und Antriebsteilquellen in Höhenbereich 2 — m = 8 für die E-Lok, m = 8 und m = 10 für die V-Lok —, ohne Roll- und aerodynamische Teilquellen. n ist die Zahl der Abdrückvorgänge je Stunde, eine Lok je Vorgang. Die **Abdrückgeschwindigkeit ist eine Pflichtangabe**: Anlage 2 nennt keine, und ohne sie (oder mit 0, negativ, NaN) wird die Quelle abgewiesen. `RangierNotes` meldet je Quelle Lok und Geschwindigkeit. Tabelle 11 hat keine Zeile für das Abdrücken, und Nr. 4.9 setzt K_L nur auf die Teilquellen 1 und 2; es wird kein K_L angesetzt. Korrekturen nach Tabellen 7 bis 9 erreichen keine der gezählten Teilquellen.
+- Beide sind Quellen der Tabelle 10: keine Richtwirkung, C₂ = 20, und ihr Beitrag zählt zum Rangierbahnhofanteil von Gl. 35–36, nicht zum Streckenanteil.
+
 Zwei Lücken, die Aconiq offenlegt statt sie zu schließen (`NormativeScene.RangierNotes` meldet sie je Quelle):
 
 - **Gummiwalkbremse**: Beiblatt 3 führt sie (i = 8), Tabelle 11 hat keine Zeile für sie. Sie wird mit K_L = 0 dB gerechnet (**mindernd**, soweit ihr Geräusch auffällig ist).
@@ -108,7 +120,7 @@ Zwei Lücken, die Aconiq offenlegt statt sie zu schließen (`NormativeScene.Rang
 
 #### Ausbreitungsberechnung
 
-Quellen in Rangier- und Umschlagbahnhöfen (`NormativeScene.RangierSources`) laufen durch dieselbe Ausbreitungsrechnung wie die Teilstücke einer Strecke: Teilstücke nach Gl. 6 wie bei einer Strecke (höchstens 10 m), D_Ω, A_div, A_atm, A_gr über dem Geländemodell der Szene (Gl. 15, Abweichung 4), die Wege über und um die Hindernisse (Nr. 6.5, Abweichung 8), Spiegelquellen bis zur 3. Ordnung (Nr. 6.6). Die Quellhöhe ist h_s nach Beiblatt 3 über der SO/FO der Quelle. Es gibt genau zwei Unterschiede:
+Quellen in Rangier- und Umschlagbahnhöfen (`NormativeScene.RangierSources` und die Gleise mit Fahrbewegungen) laufen durch dieselbe Ausbreitungsrechnung wie die Teilstücke einer Strecke: Teilstücke nach Gl. 6 wie bei einer Strecke (höchstens 10 m), D_Ω, A_div, A_atm, A_gr über dem Geländemodell der Szene (Gl. 15, Abweichung 4), die Wege über und um die Hindernisse (Nr. 6.5, Abweichung 8), Spiegelquellen bis zur 3. Ordnung (Nr. 6.6). Die Quellhöhe ist h_s nach Beiblatt 3 bzw. Tabelle 10 über der SO/FO der Quelle; ein Gleis mit Fahrbewegungen hat die Höhenbereiche 1 und 2 von Beiblatt 1 (0 m und 4 m). Es gibt genau zwei Unterschiede:
 
 - Keine Richtwirkung D_I für Quellen in Rangier- und Umschlagbahnhöfen ✓ — weder auf dem direkten Weg noch als D_Ir einer Spiegelquelle (Gl. 28)
 - Schirmmaß mit C₂ = 20 (statt C₂ = 40 für Strecken) ✓ — in D_z (Gl. 21) jedes Wegs: über die Oberkante, um die Seitenkanten und auf Spiegelwegen. Die Grenze von 20 und 25 dB gilt wie bei Strecken nur über die Oberkante.
@@ -122,11 +134,11 @@ Quellen in Rangier- und Umschlagbahnhöfen (`NormativeScene.RangierSources`) lau
 
 #### Nachweis
 
-Die Kette für Rangier- und Umschlagbahnhöfe ist **nur gegen Handrechnungen geprüft** (`rangier_test.go`): K_L je Zeile von Tabelle 11, C₂ = 20 gegen C₂ = 40 an einer Wand mit den drei Wegen von Hand, keine Richtwirkung an einer gedrehten Linienquelle, die Summe zweier Quellen nach Gl. 30, die Anteile und die Summe nach Gl. 35–36, h_m über Gelände wie bei einer Strecke, eine Spiegelquelle an einer Wand. Es gibt keine amtliche Testaufgabe und keinen Vergleich mit einer anderen Software.
+Die Kette für Rangier- und Umschlagbahnhöfe ist **nur gegen Handrechnungen geprüft** (`rangier_test.go`, `rangier_movement_test.go`): K_L je Zeile von Tabelle 11, C₂ = 20 gegen C₂ = 40 an einer Wand mit den drei Wegen von Hand, keine Richtwirkung an einer gedrehten Linienquelle, die Summe zweier Quellen nach Gl. 30, die Anteile und die Summe nach Gl. 35–36, h_m über Gelände wie bei einer Strecke, eine Spiegelquelle an einer Wand; für Tabelle 10 Zeilen 2, 3 und 5 eine Fahrbewegung (E-Lok und Güterwagen) und ein Abdrückvorgang (V-Lok) nach Gl. 1 und Gl. 2 von Hand, die Abweisung jeder anderen Geschwindigkeit als 70 km/h und eines Abdrückens ohne Geschwindigkeit, und die Anteile neben einer Strecke. Es gibt keine amtliche Testaufgabe und keinen Vergleich mit einer anderen Software.
 
 #### Software-Version
 
-`phase20b-normative-rangierbahnhof-v2`
+`phase20b-normative-rangierbahnhof-v3`
 
 ### Unterstützt (Phase 20c — Nr. 6.6 Pegelerhöhung durch Reflexionen)
 
@@ -147,7 +159,7 @@ Die Kette für Rangier- und Umschlagbahnhöfe ist **nur gegen Handrechnungen gep
 - Abschirmung durch Hindernisse (Gl. 18–26) im Ausbreitungsweg ✓ — mit den Lesarten und Grenzen aus Abweichung 8.
 - Niedrige Schallschutzwände (Nr. 6.5) ✓ — für Wände mit 1,0 m > h_LSW > 0,5 m und d_s < 2 m zur nächstgelegenen Gleisachse wird die Höhe h_LSW über der Schienenoberkante für die Ausbreitungsrechnung um 30 Prozent reduziert. Beide Grenzen gehören, wie im Text, nicht dazu: eine Wand mit h_LSW von genau 0,5 m oder 1,0 m oder im Abstand von genau 2 m behält ihre Höhe. Aconiq liest die Regel so:
   - **h_LSW** ist die Höhe der Wandoberkante über der Schienenoberkante: Gelände unter der Stelle der Wand, die dem Gleis am nächsten ist, plus `height_m` der Wand, minus `elevation_m` des nächstgelegenen Gleises. Verläuft die Wand parallel zum Gleis, ist sie ihm auf einer ganzen Strecke gleich nah; das Gelände wird dann in der Mitte dieser Strecke abgelesen, gleich in welcher Richtung Wand und Gleis gezeichnet sind und wie das Gleis in Abschnitte geteilt ist. Als gleich nah gilt, was weniger als 1 µm weiter entfernt ist (`geo.HullCollinearToleranceM`), und die Abstände werden auf jeder Rechnerarchitektur gleich gerundet. Ohne DGM ist das Gelände die Bezugsebene 0; auf ebenem Boden mit der Schiene auf Geländehöhe ist h_LSW also `height_m`, und neben einer Schiene 2 m über Gelände ist eine 2,8 m hohe Wand eine niedrige. Hat das DGM unter diesem Punkt keine Höhe, bleibt die Wand unverändert. Der Wandfuß bleibt, wo er ist; gerechnet wird die Wand mit `height_m` − 0,3·h_LSW über Grund.
-  - **d_s** wird je Wandstück gemessen (je Kante eines `barrier`-Features), vom nächstgelegenen Punkt des Stücks zur nächstgelegenen Gleisachse. Ein Stück, das nur mit einem Ende in die 2-m-Zone reicht, ist ganz eine niedrige Wand; ein Stück derselben Wand, das sich vom Gleis entfernt, behält seine Höhe. Liegen zwei Gleise gleich nah, entscheidet das erste des Modells.
+  - **d_s** wird je Wandstück gemessen (je Kante eines `barrier`-Features), vom nächstgelegenen Punkt des Stücks zur nächstgelegenen Gleisachse. Gleisachse ist jedes Gleis mit Fahrbewegungen: eine Strecke ebenso wie ein Gleis mit Fahrbewegungen in einem Rangier- oder Umschlagbahnhof (Tabelle 10, Zeilen 2 und 3). Die übrigen Quellen eines Rangierbahnhofs sind keine Gleisachse — weder die Punkt- und Linienquellen nach Beiblatt 3 (Bremsen, Retarder, Kurvenfahrgeräusch) noch der Abdrückweg, dessen Rollgeräusch Tabelle 10 ausnimmt; liegt eine solche Quelle auf einem Gleis mit Fahrbewegungen, ist dieses Gleis die Achse. Ein Stück, das nur mit einem Ende in die 2-m-Zone reicht, ist ganz eine niedrige Wand; ein Stück derselben Wand, das sich vom Gleis entfernt, behält seine Höhe. Liegen zwei Gleise gleich nah, entscheidet das erste des Modells.
   - **Die geminderte Höhe gilt für Abschirmung und Reflexion.** Eine reflektierende niedrige Wand reflektiert mit derselben geminderten Höhe (l_min in Gl. 27); die Breite nach Gl. 17 folgt aus der neuen Höhe. Die Sockelhöhe h_abs (Gl. 20) bleibt unverändert, und die Eingabeprüfung liest die gebaute Höhe.
   - **Gebäude** sind keine Schallschutzwände und werden nie gemindert. Ein Gebäude erkennt Aconiq allein an `building_ref` an seinen Wandtafeln und Wänden. Die CLI setzt es für jedes `building`-Feature; wer eine Szene als Bibliotheksaufruf oder JSON-Szenario selbst zusammenstellt, muss es an den Tafeln eines Gebäudes angeben, sonst wird ein niedriges Gebäude nah am Gleis wie eine Wand gemindert.
 - Mindestbreite eines Hindernisses (Gl. 17) ✓ — ein Hindernis zählt in einem Oktavband nur, wenn es quer zur Verbindungslinie von Quelle und Immissionsort breiter ist als die Wellenlänge, bei 63 Hz also breiter als 5,40 m. Gemessen wird das ganze Hindernis, nicht die einzelne Wandtafel, und auf einem Spiegelweg quer zu der Teilstrecke, auf der es steht. Zählt es in einem Band nicht, so ist es in diesem Band nicht da, weder für den Weg über die Oberkante noch für die Wege um die Seiten.
@@ -211,8 +223,11 @@ code no `aconiq run` invocation could reach. See PLAN.md Priority 2.
   the same propagation as the Strecken and returns both shares and the Gl. 35–36
   total. But there is no GeoJSON representation for them and the run pipeline
   builds none, so neither the yard share nor Gl. 35–36 combined assessment is
-  reachable from a run. Tabelle 10 rows 2–5 (the yard's own train movements and
-  Abdrücken, from Beiblatt 1) and Gl. 5 areas are not modelled at all.
+  reachable from a run. The library also computes Tabelle 10 rows 2, 3 and 5:
+  yard movement tracks (`TrackSegment.Rangier`, Beiblatt 1 at 70 km/h) and
+  Abdrücken (a `RangierSource`, Beiblatt 1 Fz 7 or 8 at the given speed); row 4 is
+  the Beiblatt 3 Kurvenfahrgeräusch. None of them has a GeoJSON representation
+  yet. Gl. 5 areas are not modelled at all.
 - **Measured vehicle data (Nr. 9).** `measured_vehicle.go` accepts it; no input
   format carries it.
 
