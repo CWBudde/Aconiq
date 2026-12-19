@@ -87,13 +87,24 @@ func ResolvedProvenanceMetadata(engine string) map[string]string {
 }
 
 // NormativeReceiverLevels holds the unrounded L_pAeq and L_r planning period
-// levels computed via the normative Gl. 1-2 (emission) + Gl. 8-16 (propagation)
-// + Gl. 33-34 (assessment) chain.
+// levels computed via the normative chain: Gl. 1-2 (Strecke emission) and
+// Gl. 3-4 (yard sources), Gl. 6, 8-16 (propagation), Gl. 29 and 30, and
+// Gl. 33-36 (assessment).
+//
+// The totals are the receiver's levels. The shares are what the Strecken
+// (Gl. 29) and the sources of Rangier- und Umschlagbahnhöfe (Gl. 30)
+// contribute; a silent share is -Inf. Without yard sources the totals are the
+// Strecke share, L_r = L_pAeq + K_S (Gl. 33-34); with them, Gl. 35-36.
 type NormativeReceiverLevels struct {
-	LpAeqDay   float64 // unrounded L_pAeq,Tag
-	LpAeqNight float64 // unrounded L_pAeq,Nacht
-	LrDay      float64 // L_r,Tag = LpAeqDay + K_S (K_S = 0 for Eisenbahnen)
-	LrNight    float64 // L_r,Nacht = LpAeqNight + K_S
+	LpAeqDay   float64 // unrounded L_pAeq,Tag of both shares
+	LpAeqNight float64 // unrounded L_pAeq,Nacht of both shares
+	LrDay      float64 // L_r,Tag, Gl. 33 or Gl. 35 (K_S = 0 for Eisenbahnen)
+	LrNight    float64 // L_r,Nacht, Gl. 34 or Gl. 36
+
+	LpAeqDayStrecke   float64 // L_pAeq,Tag of the Strecken (Gl. 29)
+	LpAeqNightStrecke float64 // L_pAeq,Nacht of the Strecken (Gl. 29)
+	LpAeqDayRangier   float64 // L_pAeq,Tag,R of the yard sources (Gl. 30)
+	LpAeqNightRangier float64 // L_pAeq,Nacht,R of the yard sources (Gl. 30)
 }
 
 // beurteilungspegel computes the Beurteilungspegel per Gl. 33.

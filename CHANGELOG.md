@@ -86,6 +86,23 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   Langsamfahr flags, water fraction and wall surfaces.
 - `aconiq compare --param`, so a comparison can select the same engine and options as the run it
   compares against.
+- Schall 03, library only: the sources of Rangier- und Umschlagbahnhöfe compute on the propagation
+  chain of the Strecken. A `NormativeScene` carries `RangierSources` — the Beiblatt 3 data sheets
+  as point or line sources on the elevation of their SO/FO — and computes them with Tabelle 11's
+  K_L (rows 4 to 13), over the scene's terrain, barriers and walls, with C₂ = 20 in D_z of every
+  way past an obstacle and without D_I. K_LA is an explicit per-source input and is refused where
+  Tabelle 11 gives none. Gl. 30 sums them, and `NormativeReceiverLevels` carries the Strecke share,
+  the yard share and their total by Gl. 35 and Gl. 36; a scene of yard sources alone computes.
+  - Two gaps are reported, not hidden (`NormativeScene.RangierNotes`): the Gummiwalkbremse has no
+    Tabelle 11 row and is computed with K_L = 0 dB, and Anreißen und Abbremsen keeps Beiblatt 3's
+    75 dB for a group of 20 wagons (400 m) unscaled.
+  - `ComputeYardPointSourceImmission`, the flat-ground single-path function the chain replaces, is
+    removed. Its retarder scenario, 200 events an hour 50 m away, reads 69.20 dB where it read
+    66.20 dB: the 3 dB of Tabelle 11 row 9 it left out. `ComputeAbarYard` no longer limits D_z
+    round the sides, as on a Strecke.
+  - No run reaches any of it yet: there is no GeoJSON vocabulary for yard sources. Strecke levels
+    compute bit for bit as before. The standard-data digest moves, because it now carries
+    `anlage2/tabelle-11-rangier`.
 - A standard-data digest in `provenance.json` and in generated reports: a SHA-256 over every
   coefficient table a standards module carries, per table and overall, with the evidence tier as an
   input to the hash. Two runs whose digests agree used byte-identical coefficient data; re-tiering a

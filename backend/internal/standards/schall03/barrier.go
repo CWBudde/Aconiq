@@ -157,48 +157,13 @@ func drefl(geom BarrierGeometry) float64 {
 	return math.Max(3.0-geom.Habs, 0.0)
 }
 
-// ComputeAbarYard computes barrier attenuation for a Rangierbahnhof path
-// using C₂=20 (Gl. 21 note for flächenhafte Bahnanlagen).
-// Signature matches ComputeAbar.
+// ComputeAbarYard is ComputeAbar for a path from a source of a Rangier- oder
+// Umschlagbahnhof: D_z with C₂ = 20 (Gl. 21, "für flächenhafte Bahnanlagen
+// mit Schallquellenarten nach Tabelle 10"). It is the formula the scene chain
+// applies to such a source's ways (sourceClass), limit included: D_z is
+// limited over the top only.
 func ComputeAbarYard(geom BarrierGeometry, agrBandValues BeiblattSpectrum) BeiblattSpectrum {
-	dzCap := DzCapSingle
-	if geom.IsDouble {
-		dzCap = DzCapDouble
-	}
-
-	var result BeiblattSpectrum
-
-	for f := range NumBeiblattOctaveBands {
-		fm := BeiblattOctaveBandFrequencies[f]
-		lam := wavelength(fm)
-
-		c3 := 1.0
-		if geom.IsDouble && geom.E > 0 {
-			c3 = c3Multiple(lam, geom.E)
-		}
-
-		km := kmet(geom.Ds, geom.Dr, geom.D, geom.Z)
-		dz := barrierDzWithC2(c2Rangierbahnhof, lam, c3, geom.Z, km)
-
-		if dz > dzCap {
-			dz = dzCap
-		}
-
-		var abar float64
-
-		if geom.TopDiffraction {
-			// Gl. 19: A_bar = D_z - D_refl - A_gr ≥ 0
-			dr := drefl(geom)
-			abar = math.Max(dz-dr-agrBandValues[f], 0)
-		} else {
-			// Gl. 18: A_bar = D_z ≥ 0
-			abar = math.Max(dz, 0)
-		}
-
-		result[f] = abar
-	}
-
-	return result
+	return computeAbarWithC2(c2Rangierbahnhof, geom, agrBandValues)
 }
 
 // ComputeAbar computes the barrier attenuation A_bar for a single propagation
@@ -216,7 +181,14 @@ func ComputeAbarYard(geom BarrierGeometry, agrBandValues BeiblattSpectrum) Beibl
 // one of the way through the thickness of a screen. Limited, the way round the
 // end of a wall several hundred metres long would let through as much as the way
 // over it.
+//
+// C₂ is 40, that of a Strecke; ComputeAbarYard is the same with 20.
 func ComputeAbar(geom BarrierGeometry, agrBandValues BeiblattSpectrum) BeiblattSpectrum {
+	return computeAbarWithC2(c2Strecke, geom, agrBandValues)
+}
+
+// computeAbarWithC2 is A_bar of one way with D_z of Gl. 21 taking c2.
+func computeAbarWithC2(c2 float64, geom BarrierGeometry, agrBandValues BeiblattSpectrum) BeiblattSpectrum {
 	dzCap := DzCapSingle
 	if geom.IsDouble {
 		dzCap = DzCapDouble
@@ -238,7 +210,7 @@ func ComputeAbar(geom BarrierGeometry, agrBandValues BeiblattSpectrum) BeiblattS
 		}
 
 		km := kmet(geom.Ds, geom.Dr, geom.D, geom.Z)
-		dz := barrierDz(lam, c3, geom.Z, km)
+		dz := barrierDzWithC2(c2, lam, c3, geom.Z, km)
 
 		if dz > dzCap {
 			dz = dzCap

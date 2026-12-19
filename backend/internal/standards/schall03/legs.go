@@ -70,6 +70,9 @@ type legCrossing struct {
 // buffers are reused from path to path; it serves one goroutine.
 type pathShielding struct {
 	barriers []BarrierSegment
+	// c2 is C₂ of Gl. 21 for the source class whose paths these are, in D_z
+	// of every way past the obstacles.
+	c2 float64
 	// known is the obstacle of each panel, once it has been asked for.
 	known []*obstacle
 
@@ -96,8 +99,15 @@ type pathShielding struct {
 	part         []int
 }
 
+// newPathShielding is the shielding of a Strecke's paths.
 func newPathShielding(barriers []BarrierSegment) *pathShielding {
-	return &pathShielding{barriers: barriers}
+	return newClassPathShielding(barriers, streckeClass)
+}
+
+// newClassPathShielding is the shielding of the paths of a source of class:
+// D_z takes its C₂ over the top, round the sides and on reflected paths alike.
+func newClassPathShielding(barriers []BarrierSegment, class sourceClass) *pathShielding {
+	return &pathShielding{barriers: barriers, c2: class.c2}
 }
 
 // direct takes the straight path from source to receiver.
@@ -241,7 +251,7 @@ func (s *pathShielding) ways(sourceHeightM, receiverHeightM float64, agrBandValu
 		return ways
 	}
 
-	ways.add(ComputeAbar(ComputeBarrierGeometryFromEdges(edges, sourceHeightM, receiverHeightM, s.totalM), agrBandValues))
+	ways.add(computeAbarWithC2(s.c2, ComputeBarrierGeometryFromEdges(edges, sourceHeightM, receiverHeightM, s.totalM), agrBandValues))
 
 	if !wayRound {
 		return ways
@@ -256,7 +266,7 @@ func (s *pathShielding) ways(sourceHeightM, receiverHeightM float64, agrBandValu
 
 	for i := range s.sides {
 		if side := &s.sides[i]; side.open {
-			ways.add(ComputeAbar(side.geometry(sourceHeightM, receiverHeightM, s.totalM), agrBandValues))
+			ways.add(computeAbarWithC2(s.c2, side.geometry(sourceHeightM, receiverHeightM, s.totalM), agrBandValues))
 		}
 	}
 

@@ -134,19 +134,21 @@ func TestOwnFacadeProbeUnitsAreTheWalks(t *testing.T) {
 	days := make([]float64, 0, len(receivers))
 
 	for i, r := range receivers {
-		wantDay, wantNight, err := walkNormativeReceiver(t.Context(), r, scene)
+		want, err := walkNormativeReceiver(t.Context(), r, scene)
 		if err != nil {
 			t.Fatal(err)
 		}
 
+		wantDay, wantNight := want.strecke[periodDay].Sum(), want.strecke[periodNight].Sum()
+
 		walker.Begin(i)
-		walker.sums = periodSums{}
+		walker.sums = receiverSums{}
 
 		for u := range kernel.Units(i) {
 			walker.addUnit(u)
 		}
 
-		gotDay, gotNight := walker.sums[periodDay].Sum(), walker.sums[periodNight].Sum()
+		gotDay, gotNight := walker.sums.strecke[periodDay].Sum(), walker.sums.strecke[periodNight].Sum()
 		if math.Float64bits(gotDay) != math.Float64bits(wantDay) || math.Float64bits(gotNight) != math.Float64bits(wantNight) {
 			t.Errorf("receiver %d: units sum to %v / %v, the walk to %v / %v", i, gotDay, gotNight, wantDay, wantNight)
 		}
