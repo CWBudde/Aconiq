@@ -7,7 +7,8 @@ import (
 
 // EachCell answers what the raster stores, at the centres the tie point and
 // pixel scale place, north-west first — and skips nodata without dropping the
-// valid cells beside it, which ElevationAt's four-neighbour rule would.
+// valid cells beside it, which ElevationAt could at a centre computed a hair
+// off, where the gap weighs in.
 func TestEachCellYieldsStoredValuesAtCellCentres(t *testing.T) {
 	t.Parallel()
 
