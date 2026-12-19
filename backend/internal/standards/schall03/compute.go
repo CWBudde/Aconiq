@@ -630,7 +630,8 @@ func combineShares(lR, lS, gl35 float64) (float64, float64) {
 
 // walkNormativeReceiver is the walk behind computeNormativeReceiverLevels: it
 // validates the receiver and the scene, splits the segments into speed-zone
-// parts, takes the receiver's own facade out of the scene, and runs one
+// parts, puts a linked receiver that stands a little way behind its facade on
+// it, takes the receiver's own facade out of the scene, and runs one
 // line-source walk per (part, operation, period), day and night interleaved
 // per operation, into one compensated sum per period; then one walk per (yard
 // source, period), in source order, into the yard's sums. It returns the sums,
@@ -654,6 +655,7 @@ func walkNormativeReceiver(ctx context.Context, receiver ReceiverInput, scene No
 		return sums, err
 	}
 
+	receiver = scene.onOwnFacade(receiver)
 	scene = scene.forReceiver(receiver)
 
 	for _, part := range parts {

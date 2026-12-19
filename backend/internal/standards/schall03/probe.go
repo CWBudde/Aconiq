@@ -320,15 +320,16 @@ type normativeWalker struct {
 
 // Begin does what walkNormativeReceiver does before a receiver's first walk:
 // it validates the receiver and every wall and barrier panel of the scene,
-// splits the segments into speed-zone parts, and takes the receiver's own
-// facade out of the scene. The run repeats all three for every receiver, so
-// the probe does too.
+// splits the segments into speed-zone parts, puts a linked receiver behind
+// its facade on it, and takes the receiver's own facade out of the scene. The
+// run repeats all of it for every receiver, so the probe does too.
 func (w *normativeWalker) Begin(receiver int) {
 	w.receiver = w.kernel.receivers[receiver]
 
 	// EstimateNormative has already refused anything these could fail on.
 	_ = validateNormativeReceiverScene(w.receiver, w.kernel.scene)
 	w.parts, _ = prepareSpeedZoneParts(w.kernel.scene.Segments)
+	w.receiver = w.kernel.scene.onOwnFacade(w.receiver)
 	w.scene = w.kernel.scene.forReceiver(w.receiver)
 }
 
