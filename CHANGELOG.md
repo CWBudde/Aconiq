@@ -236,6 +236,14 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** Schall 03: a receiver linked to its facade but standing a few
+  centimetres behind it, as rounded coordinates leave one, was shielded from grazing sound by the
+  house's flank or the neighbour, by up to about 20 dB on such a path. A receiver up to 0.05 m
+  behind the wall its facade key names, with its foot more than 1e-6 m inside both ends, is now
+  moved onto that wall before its paths are found, and takes the DTM height there; it computes
+  bit for bit as a receiver placed on the facade. A point past an end, in front, further behind,
+  unlinked, or linked to a building not in the scene keeps its bits. The engine's shared chunk
+  cache moves to `engine-chunk-v12`.
 - **numeric**, **breaking** RLS-19: a run computed every line source as a road, so a model with
   roads and rails gave the tracks road traffic defaults. A source with rail data (a `railway` tag or
   a `schall03_*` key) and no road data is now left out, in `aconiq run`, its estimate and browser

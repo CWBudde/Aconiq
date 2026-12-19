@@ -661,7 +661,7 @@ stay live:
   is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
   #154, Schall 03 #157).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v11`).
+  `chunkCacheFormatVersion` (`engine-chunk-v12`).
 
 ### 1.10 GeoTIFF terrain and export
 
@@ -816,14 +816,20 @@ byte at both refusal sites. Four things it leaves live:
       line; an obstacle below the line counts in a band while its D_z there is above 0. Needs a
       run-time benchmark on a large scene before merging. ISO 9613 and RLS-19 hold the same
       z ≤ 0 → 0 rule; they are not part of this item.
-- [ ] **A linked Schall 03 receiver a few centimetres behind its facade is shielded from grazing
-      sound.** Where the source lies almost in the facade's plane, the path meets that plane only
-      beyond the facade's end and crosses the house's flank or the neighbour, by up to about 20 dB on
-      that path — too low. On the facade and in front of it the level agrees with an unlinked receiver
-      just in front. Rounded coordinates are enough to get there. Shielding such a receiver as if it
-      stood on its facade would cure it, but changes the rule in §1.9, so it is a decision. Deviation
-      11 in the conformance declaration.
-      Owner decision (2026-12-19): such a receiver is shielded as if it stood on its facade.
+- [ ] **RLS-19 may shield a linked receiver a few centimetres behind its facade from grazing sound.**
+      Schall 03 moves such a receiver onto the wall its key names (#168's rule); RLS-19 does not,
+      and a path that meets the facade's plane beyond its end may cross the flank or the neighbour
+      as it did in Schall 03. Unverified: needs the Schall 03 grazing scene run through RLS-19.
+- [ ] **A linked Schall 03 receiver exactly on a party-wall corner can be shielded by the neighbour.**
+      At the vertex where a facade ends and the neighbour's party wall and facade begin, a source
+      straight in front sends a ray almost along the party wall; its computed crossing lands about
+      1.5e-5 m from the receiver, beyond `receiverTouchToleranceM` (1e-6 m), so the party wall shields
+      the loudest sources: up to −0.51 dB in 41 of 1,030 rotation/origin cases. A first-order
+      reflection off the neighbour's facade can also reach it with a last leg of 1e-13 m, which
+      `FresnelCheck` (refuses only ≤ 0) counts. Facade mode never places a point on a corner; a hand-
+      placed one can. The cure is in the path search: ignore a crossing of a panel that touches the
+      receiver where the leg runs along it, and drop a last bounce within `coincidentBounceM` of the
+      receiver, as between bounces.
 - [ ] **The way round a pocket is one corner, and fails at walls that coil.** Where an obstacle closes
       a side round the source or the receiver, `singleCorner` stands in for the string — kept by
       decision on 2026-12-13, with its limits in deviation 8. At a wall that winds round an end like a
