@@ -382,12 +382,12 @@ func TestOnOwnFacadeStandsOnTheGroundAtTheFacade(t *testing.T) {
 	}
 }
 
-// Only a wall of the own facade that runs along it and faces the way it does
-// takes a receiver: not another part's wall facing it across a gap within the
-// facade's plane, nor a step a few centimetres long between two stretches of
-// the facade. A receiver on its facade keeps its bits, and one behind it is put
-// on the facade itself.
-func TestOnOwnFacadeTakesOnlyAWallFacingTheKeysWay(t *testing.T) {
+// Only the wall the key names, in one piece or several, facing the way it
+// does, takes a receiver: not another part's wall facing it across a gap
+// within the facade's plane, nor a step a few centimetres long between two
+// stretches of the facade, nor a wall turned off a short facade. A receiver on
+// its facade keeps its bits, and one behind it is put on the facade itself.
+func TestOnOwnFacadeTakesOnlyTheWallTheKeyNames(t *testing.T) {
 	t.Parallel()
 
 	// ring is one part of building h, as walls and as panels.
@@ -446,6 +446,38 @@ func TestOnOwnFacadeTakesOnlyAWallFacingTheKeysWay(t *testing.T) {
 		on := ReceiverInput{ID: "r", Point: geo.Point2D{X: 0.995, Y: 20}, HeightM: 4, OwnFacade: stepKey}
 		if got := scene.onOwnFacade(on); got != on {
 			t.Errorf("step, scene %d: on the facade %v moved to %v, want it where it stands", i, on.Point, got.Point)
+		}
+	}
+
+	// A facade 8 cm long, from (0, 20) to (0.08, 20), and a 4 cm wall turned
+	// 45° back into the house from its end, inside the facade's plane. The
+	// receiver stands 1 cm behind the diagonal wall, beyond the facade's end.
+	diagonal := 0.04 / math.Sqrt2
+	shortWalls, shortPanels := ring("h#0",
+		geo.Point2D{X: 0, Y: 20}, geo.Point2D{X: 0.08, Y: 20}, geo.Point2D{X: 0.08 + diagonal, Y: 20 + diagonal},
+		geo.Point2D{X: 0.08 + diagonal, Y: 30}, geo.Point2D{X: 0, Y: 30})
+	shortKey := &geo.FacadeKey{BuildingRef: "h", From: geo.Point2D{X: 0, Y: 20}, To: geo.Point2D{X: 0.08, Y: 20}}
+	behindDiagonal := geo.Point2D{X: 0.08 + diagonal/2 - 0.01/math.Sqrt2, Y: 20 + diagonal/2 + 0.01/math.Sqrt2}
+
+	for i, scene := range scenes(shortWalls, shortPanels) {
+		r := ReceiverInput{ID: "r", Point: behindDiagonal, HeightM: 4, OwnFacade: shortKey}
+		if got := scene.onOwnFacade(r); got != r {
+			t.Errorf("short facade, scene %d: behind the diagonal wall %v moved to %v, want it where it stands", i, r.Point, got.Point)
+		}
+	}
+
+	// One footprint edge from (−5, 20) to (5, 20) split at x = 2, and the key
+	// naming the whole of it: behind either piece the receiver is put on it.
+	splitWalls, splitPanels := ring("h#0",
+		geo.Point2D{X: -5, Y: 20}, geo.Point2D{X: 2, Y: 20}, geo.Point2D{X: 5, Y: 20},
+		geo.Point2D{X: 5, Y: 30}, geo.Point2D{X: -5, Y: 30})
+
+	for i, scene := range scenes(splitWalls, splitPanels) {
+		for _, x := range []float64{0, 3.5} {
+			r := ReceiverInput{ID: "r", Point: geo.Point2D{X: x, Y: 20.01}, HeightM: 4, OwnFacade: key}
+			if got := scene.onOwnFacade(r).Point; got != (geo.Point2D{X: x, Y: 20}) {
+				t.Errorf("split facade, scene %d: %v moved to %v, want onto the piece at (%g, 20)", i, r.Point, got, x)
+			}
 		}
 	}
 }

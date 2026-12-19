@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/aconiq/backend/internal/geo"
+	"github.com/aconiq/backend/internal/geo/modelgeojson"
 )
 
 // forReceiver is the scene as one receiver hears it: the caller's scene for a
@@ -114,10 +115,9 @@ const behindFacadeToleranceM = geo.FacadeCoplanarToleranceM
 // The facade is the wall the scene holds, not the key's line: a key may stand
 // up to a millimetre off its footprint edge (receiver.facade.moved), and a
 // point that far behind the wall is shielded as if it had not been moved. It
-// is the building's panel, or failing panels its wall, in the key's plane
-// (geo.FacadeKey.Coplanar), running along the key and facing its way by its
-// own winding, that the receiver stands behind, the nearest if more than one
-// is (ownFacadePoint).
+// is the building's panel, or failing panels its wall, that the key names,
+// facing its way by its own winding, that the receiver stands behind, the
+// nearest if more than one is (ownFacadePoint).
 //
 // Nr. 2.2.10 puts the Immissionsort on the facade. A point a little way
 // behind it hears sound that runs almost in the facade's plane through the
@@ -159,16 +159,16 @@ func (s NormativeScene) onOwnFacade(receiver ReceiverInput) ReceiverInput {
 // panel of the own facade it stands behind, or on the nearest wall when the
 // scene holds no such panel. It reports false when p stands behind none.
 //
-// A panel or wall of the own facade is one of the linked building in the key's
-// plane (geo.FacadeKey.Coplanar) that runs along the key and faces the way it
-// does. Which way a wall faces is its own: a wall's InteriorSide, a panel's
-// from the winding of its ring (panelInteriorSides), never the key's, so that
-// another part's wall facing the facade across a gap narrower than the plane
-// is not read as the facade turned round. It runs along the key when it turns
-// off it by no more than a wall as long as the facade could within the plane:
-// sin θ ≤ 2 · behindFacadeToleranceM / |key|, the angle between one end on
-// either side of the band. A step or jog a few centimetres long between two
-// stretches of the facade is in the plane too, but runs across it.
+// A panel or wall of the own facade is one of the linked building that the key
+// names and that faces the way the key does. The key names it when both its
+// ends lie on the key's segment to within modelgeojson.FacadeMoveToleranceM,
+// how far validation lets a key's ends stand off the footprint edge it names
+// before the receiver counts as moved: the edge itself, or a piece of it where
+// the footprint splits it. A step or jog between two stretches of the facade,
+// a wall turned off its end, or another part's wall across a gap is in the
+// facade's plane but not on its segment, however short the facade. Which way
+// a wall faces is its own: a wall's InteriorSide, a panel's from the winding
+// of its ring (panelInteriorSides), never the key's.
 func (s NormativeScene) ownFacadePoint(p geo.Point2D, key *geo.FacadeKey) (geo.Point2D, bool) {
 	keyLength := math.Hypot(key.To.X-key.From.X, key.To.Y-key.From.Y)
 	if !(keyLength > 0) {
@@ -176,16 +176,17 @@ func (s NormativeScene) ownFacadePoint(p geo.Point2D, key *geo.FacadeKey) (geo.P
 	}
 
 	kx, ky := (key.To.X-key.From.X)/keyLength, (key.To.Y-key.From.Y)/keyLength
-	maxSin := 2 * behindFacadeToleranceM / keyLength
 
 	best, bestM := geo.Point2D{}, math.Inf(1)
 
 	consider := func(ref string, a, b geo.Point2D, interior geo.LineSide) {
-		if ref != key.BuildingRef || !key.Coplanar(a, b) {
+		if ref != key.BuildingRef ||
+			!(geo.DistancePointToSegment(a, key.From, key.To) <= modelgeojson.FacadeMoveToleranceM) ||
+			!(geo.DistancePointToSegment(b, key.From, key.To) <= modelgeojson.FacadeMoveToleranceM) {
 			return
 		}
 
-		a, b, ok := runAlongKey(a, b, interior, kx, ky, maxSin)
+		a, b, ok := runAlongKey(a, b, interior, kx, ky)
 		if !ok {
 			return
 		}
@@ -224,9 +225,8 @@ func (s NormativeScene) ownFacadePoint(p geo.Point2D, key *geo.FacadeKey) (geo.P
 // runAlongKey is the wall from a to b run with the building on its left, as a
 // facade key runs, so that its right-hand side is out of the house. It reports
 // false when the wall's interior side is not known, when it has no length, or
-// when it does not run along the key (unit direction kx, ky) and face its way:
-// turned off it by more than maxSin, or round.
-func runAlongKey(a, b geo.Point2D, interior geo.LineSide, kx, ky, maxSin float64) (geo.Point2D, geo.Point2D, bool) {
+// when it faces the other way from the key (unit direction kx, ky).
+func runAlongKey(a, b geo.Point2D, interior geo.LineSide, kx, ky float64) (geo.Point2D, geo.Point2D, bool) {
 	switch interior {
 	case geo.LineSideLeft:
 	case geo.LineSideRight:
@@ -242,7 +242,7 @@ func runAlongKey(a, b geo.Point2D, interior geo.LineSide, kx, ky, maxSin float64
 
 	tx, ty := (b.X-a.X)/length, (b.Y-a.Y)/length
 
-	return a, b, tx*kx+ty*ky > 0 && math.Abs(tx*ky-ty*kx) <= maxSin
+	return a, b, tx*kx+ty*ky > 0
 }
 
 // panelInteriorSides is, by index into the scene's panels, the side of A→B
