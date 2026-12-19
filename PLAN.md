@@ -817,7 +817,7 @@ byte at both refusal sites. Four things it leaves live:
       run-time benchmark on a large scene before merging. ISO 9613 and RLS-19 hold the same
       z ≤ 0 → 0 rule; they are not part of this item.
 - [ ] **RLS-19 may shield a linked receiver a few centimetres behind its facade from grazing sound.**
-      Schall 03 moves such a receiver onto the wall its key names (#168's rule); RLS-19 does not,
+      Schall 03 moves such a receiver onto the wall its key names (the owner's rule of 2026-12-19); RLS-19 does not,
       and a path that meets the facade's plane beyond its end may cross the flank or the neighbour
       as it did in Schall 03. Unverified: needs the Schall 03 grazing scene run through RLS-19.
 - [ ] **A linked Schall 03 receiver exactly on a party-wall corner can be shielded by the neighbour.**
