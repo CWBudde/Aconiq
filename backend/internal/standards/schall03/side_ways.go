@@ -74,6 +74,10 @@ type obstacle struct {
 	// yards are the walls of the obstacle's courtyards. They lie within it and
 	// are in no string's way.
 	yards []BarrierSegment
+
+	// pocketShape is the obstacle as the search round a pocket goes round it,
+	// once it has, on a leg that bounces off none of its walls.
+	pocketShape *pocketShape
 }
 
 type obstacleVertex struct {
@@ -197,6 +201,11 @@ type placedVertex struct {
 	// hidden marks a corner behind the wall the leg bounces off.
 	hidden bool
 
+	// atReceiver marks the corner at the end of the receiver's own facade
+	// that the receiver stands at, though it may lie a little way behind the
+	// facade, on the flank. It is on the line.
+	atReceiver bool
+
 	// joins marks a corner whose part of the obstacle meets the line between
 	// source and receiver. leaves marks one whose part meets the line outside
 	// them, or goes behind the wall the leg bounces off. A part that does both
@@ -267,6 +276,7 @@ func (s *pathShielding) place(o *legObstacle) {
 		case v.endsFacade && v.endsFlank && leg.endsPath() && geo.Distance(v.at, leg.receiver) <= geo.FacadeCoplanarToleranceM:
 			// The receiver stands at this corner. Though it may lie a little way
 			// behind the facade, on the flank, the sound need not go round it.
+			p.atReceiver = true
 		case p.yM > onLineToleranceM:
 			p.side = leftSide
 		case p.yM < -onLineToleranceM:
@@ -504,18 +514,55 @@ func (s *pathShielding) pullStrings() {
 		return
 	}
 
-	s.searchPockets()
+	// A way round a pocket goes round its own obstacle only. Where it, or the
+	// string round the others, runs through a part of another obstacle that
+	// meets the line only behind the source or beyond the receiver, that
+	// obstacle closes a pocket too, and the ways are found again. Each round
+	// adds every such obstacle at once, so the order of the obstacles does not
+	// matter, and each obstacle at most once.
+	for range len(s.counting) {
+		s.searchPockets()
 
-	// A side no searched obstacle closes keeps its string round everything:
-	// it is the taut way round all of them there, as it is without a pocket.
-	for side := range s.sides {
-		if s.searchedCloses(pathSide(side)) {
-			s.pullString(pathSide(side), true)
+		// A side no searched obstacle closes keeps its string round
+		// everything: it is the taut way round all of them there, as it is
+		// without a pocket.
+		for side := range s.sides {
+			s.pullString(pathSide(side), s.searchedCloses(pathSide(side)))
+		}
+
+		s.choosePocketWays()
+
+		if !s.findCutObstacles() {
+			break
 		}
 	}
 
-	s.choosePocketWays()
 	s.raiseSharedTops()
+}
+
+// findCutObstacles adds the counting obstacles that a way on either side now
+// runs through to the pockets, and reports whether there are any.
+func (s *pathShielding) findCutObstacles() bool {
+	n := len(s.pockets)
+
+	for _, i := range s.counting {
+		if slices.ContainsFunc(s.pockets[:n], func(p pocketObstacle) bool { return p.index == i }) {
+			continue
+		}
+
+		o := &s.obstacles[i]
+
+		var closes [2]bool
+		for side := range closes {
+			closes[side] = s.sides[side].open && o.isCut(pathSide(side), s.totalM, s.sides[side].corners)
+		}
+
+		if closes[leftSide] || closes[rightSide] {
+			s.pockets = append(s.pockets, pocketObstacle{index: i, closes: closes})
+		}
+	}
+
+	return len(s.pockets) > n
 }
 
 // searchedCloses reports whether an obstacle whose ways come from the winding
@@ -734,7 +781,7 @@ func (s *pathShielding) searchPockets() {
 
 		o := &s.obstacles[p.index]
 		if !o.searched {
-			o.pocket, o.pocketOK = o.pocketWays(&s.search, s.totalM, s.legs[o.leg].endsPath(), o.pocket[:0])
+			o.pocket, o.pocketOK = o.pocketWays(&s.search, &s.legs[o.leg], s.totalM, o.pocket[:0])
 			o.searched = true
 		}
 

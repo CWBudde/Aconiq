@@ -1,0 +1,77 @@
+package schall03
+
+import (
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/aconiq/backend/internal/geo"
+)
+
+// jaggedBlock is the U-shaped house of uShapedRing with every wall broken
+// into a sawtooth of small steps, about n corners in all: a block merged from
+// many houses, as CityGML and OSM give them.
+func jaggedBlock(n int) []BarrierSegment {
+	ring := uShapedRing()
+
+	perimeter := 0.0
+	for i := range len(ring) - 1 {
+		perimeter += geo.Distance(ring[i], ring[i+1])
+	}
+
+	stepM := perimeter / float64(n)
+	jagged := make([]geo.Point2D, 0, n+len(ring))
+
+	for i := range len(ring) - 1 {
+		a, b := ring[i], ring[i+1]
+		length := geo.Distance(a, b)
+		ux, uy := (b.X-a.X)/length, (b.Y-a.Y)/length
+		steps := max(1, int(math.Round(length/stepM)))
+
+		for k := range steps {
+			t := float64(k) / float64(steps) * length
+
+			off := 0.0
+			if k%2 == 1 {
+				off = 0.2 // outwards on a counterclockwise ring is to the right
+			}
+
+			jagged = append(jagged, geo.Point2D{X: a.X + ux*t + uy*off, Y: a.Y + uy*t - ux*off})
+		}
+	}
+
+	return ringBarriers(append(jagged, jagged[0]), 20, "block")
+}
+
+// BenchmarkPocketBlock is a path into the court of a block of many corners:
+// the search round the pocket runs on every path. Along a track, a source's
+// paths to a receiver share one shielding, and what the block's corners see
+// of each other is kept from one to the next (warm); the first pays for it
+// (cold).
+func BenchmarkPocketBlock(b *testing.B) {
+	for _, n := range []int{300, 1000} {
+		barriers := jaggedBlock(n)
+		receiver := geo.Point2D{X: 100}
+
+		b.Run(fmt.Sprint("corners=", n, "/warm"), func(b *testing.B) {
+			s := newPathShielding(barriers)
+			k := 0
+
+			for b.Loop() {
+				// A Teilstück every metre along a track from (-50, 0) to (30, 0).
+				s.direct(geo.Point2D{X: -50 + float64(k%80)}, receiver)
+				s.attenuation(2, 2, BeiblattSpectrum{})
+
+				k++
+			}
+		})
+
+		b.Run(fmt.Sprint("corners=", n, "/cold"), func(b *testing.B) {
+			for b.Loop() {
+				s := newPathShielding(barriers)
+				s.direct(geo.Point2D{}, receiver)
+				s.attenuation(2, 2, BeiblattSpectrum{})
+			}
+		})
+	}
+}
