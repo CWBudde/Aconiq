@@ -229,6 +229,23 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19: a road run no longer stands its receivers at sea level where
+  the terrain has no height at the centre of the receiver set (receivers beyond the DTM's edge, or
+  a gap there). The centre's height is still used where it has one, so those runs keep their bits.
+  Without it, the receivers stand on the mean of the receivers the terrain has a height at, and the
+  run log says how many (`rls19_receiver_terrain_samples=N/M`, with a warning); a terrain that
+  covers neither the centre nor any receiver is refused, as Schall 03 refuses it. The CLI, its
+  estimate and the WASM kernel apply the same rule.
+- **numeric** Terrain: a point at the centre of the last cell before a DTM gap, or on the line
+  between two such centres, had no height, because `ElevationAt` read the gap's cell although its
+  interpolation weight was zero. A neighbour of zero weight is no longer read; every other answer,
+  and every answer on a terrain without gaps, keeps its bits. RLS-19 and Schall 03 terrain
+  sampling, the Schall 03 source and wall-foot heights and the receiver ground heights see fewer
+  misses next to a gap.
+- `aconiq export --format cog` wrote an unreadable file for a raster that fits in one 256×256 tile,
+  and an unreadable smallest overview for a larger one: TIFF stores a single tile's offset and byte
+  count in the directory entry itself, and the export wrote a pointer there. Every level now reads
+  back cell for cell; COGs whose levels all have several tiles keep their bytes.
 - **numeric**, **breaking** Schall 03: a low noise wall near the track is computed lower than it is
   built, as Nr. 6.5 has it. A wall piece less than 2 m from the nearest track axis whose top stands
   more than 0.5 m and less than 1.0 m above that track's rail has that height reduced by 30 percent;
