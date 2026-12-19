@@ -800,18 +800,25 @@ byte at both refusal sites. Four things it leaves live:
       scene's terrain and Tabelle 11 rows 4–13, and summed per Gl. 30 and 35/36. Tabelle 10 rows 2–5
       are in the library too: yard movement tracks (`TrackSegment.Rangier`, 70 km/h, rolling noise
       plus aggregate and drive noise of the driven vehicles), the curve noise as a Beiblatt 3 source,
-      and Abdrücken per Beiblatt 1 Fz 7/8 at its required speed. Still open, in this order: the
-      `schall03_yard_*` vocabulary, extraction and refusals in `aconiq run`, with no silent skip of a
-      `source` without `schall03_operations` (the extractor must zero the speed
-      `NewTrainOperationFromZugart` sets on a yard track, and log `RangierNotes`); Strecke and
-      Rangier `L_pAeq` in the run's output and report, with a compliance boundary and
-      `NormativeModelVersion` that no longer say Strecke only. Areas (Gl. 5, subdivision to
+      and Abdrücken per Beiblatt 1 Fz 7/8 at its required speed. `aconiq run` reaches all of it
+      through the `schall03_yard_*` vocabulary (`schall03_yard_kind` sources,
+      `schall03_yard_movements` tracks), with the notes in `run.log`. Such a run is stamped
+      `anlage2-2014-strecke-rangier-v1` with its own compliance boundary; a Strecke-only run keeps
+      the Strecke stamp. Still open: Strecke and Rangier `L_pAeq` (Gl. 35/36) in the run's output
+      and report. Areas (Gl. 5, subdivision to
       S ≤ d²/4) are not in the first release. The owner decided on 2026-12-19: the Abdrück speed is a
       required input; Hemmschuh and Auflaufstoß points are placed by the user and the 15/25/60 % rule
       is documented, not coded; Gummiwalkbremse `K_L` = 0 and Anreißen unscaled, both reported; the
       tier stays normative, "checked by hand calculation only"; low noise walls (Nr. 6.5) are lowered
       against Strecke and yard movement tracks, not against Beiblatt 3 or Abdrücken sources; only
-      driven vehicles carry aggregate noise on a yard movement.
+      driven vehicles carry aggregate noise on a yard movement; a normative run leaves out a source
+      that carries another standard's data (road, industry, aircraft) and no rail marker, counted in
+      `run.log`, and refuses any other source without Schall 03 data by name, a rail line included.
+- [ ] **An RLS-19 run computes a rail line as a road.** `extractRLS19RoadSources` takes every line
+      source, so a model with roads and rails gives the tracks road traffic defaults. A normative
+      Schall 03 run already leaves roads out by the opposite rule (road data and no rail marker,
+      `roadsplit.RailProperty`); RLS-19 needs the mirror, and what it does with a line source that
+      carries neither is the owner's decision.
 - [ ] **Schall 03 drops an obstacle that ends just below the sight line.** Nr. 6.5 gives z a negative
       sign where source and receiver see each other, so D_z falls from 4.77 dB at the sight line to 0
       below it. `IsObstructing` drops such an obstacle, and the level jumps by up to 4.77 dB when an
