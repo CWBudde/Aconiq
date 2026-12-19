@@ -2,14 +2,17 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/io/projectfs"
+	exportfmt "github.com/aconiq/backend/internal/report/export"
 	"github.com/aconiq/backend/internal/report/reporting"
 )
 
@@ -604,5 +607,39 @@ func TestDeleteRunRetainsTheFormatExportFiles(t *testing.T) {
 
 	for _, path := range tiffPaths {
 		assertFileExists(t, filepath.Join(store.Root(), filepath.FromSlash(path)))
+	}
+}
+
+// TestRasterExportErrorClassifiesTheClassicTIFFLimit pins that a raster too
+// large for classic TIFF leaves `aconiq export` as user input - the grid is
+// the user's to coarsen - while any other GeoTIFF or COG failure stays
+// unclassified, for executeFormatExports to report as internal.
+//
+// A raster that large cannot be run in a test, so the refusal comes from
+// EncodeGeoTIFF, which measures the file before it reads a cell: the same
+// check, and the same sentinel, as ExportGeoTIFF and ExportCOG.
+func TestRasterExportErrorClassifiesTheClassicTIFFLimit(t *testing.T) {
+	t.Parallel()
+
+	_, refusal := exportfmt.EncodeGeoTIFF(nil, 1<<29, 1, -9999,
+		exportfmt.GeoTransform{OriginX: 500000, OriginY: 5800030, PixelSizeX: 10, PixelSizeY: -10}, "EPSG:25832")
+	if !errors.Is(refusal, exportfmt.ErrRasterTooLargeForTIFF) {
+		t.Fatalf("EncodeGeoTIFF of 2^29 cells = %v, want ErrRasterTooLargeForTIFF", refusal)
+	}
+
+	err := rasterExportError("cog export", refusal)
+	if !domainerrors.IsUserError(err) {
+		t.Errorf("the classic TIFF refusal is not classified as user input: %v", err)
+	}
+
+	if !errors.Is(err, exportfmt.ErrRasterTooLargeForTIFF) || !strings.Contains(err.Error(), "cog export") {
+		t.Errorf("err = %v, want the refusal under the format's name", err)
+	}
+
+	other := rasterExportError("geotiff export", errors.New("disk full"))
+
+	var appErr *domainerrors.AppError
+	if errors.As(other, &appErr) {
+		t.Errorf("an ordinary write failure was classified as %s: %v", appErr.Kind, other)
 	}
 }

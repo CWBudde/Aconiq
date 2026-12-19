@@ -58,14 +58,14 @@ func FormatMatrix() []FormatInfo {
 			Label:       "GeoTIFF",
 			Description: "Raster results as GeoTIFF with embedded CRS metadata, one band per indicator",
 			Category:    "raster",
-			Extension:   ".tif",
+			Extension:   tiffExtension,
 		},
 		{
 			Format:      FormatCOG,
 			Label:       "Cloud Optimized GeoTIFF",
 			Description: "Raster results as Cloud Optimized GeoTIFF with tiles and overview pyramids",
 			Category:    "raster",
-			Extension:   ".tif",
+			Extension:   tiffExtension,
 		},
 		{
 			Format:      FormatGeoPackage,

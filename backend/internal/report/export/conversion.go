@@ -63,6 +63,11 @@ func srsIDBits(srsID int) uint32 {
 //
 // Both bounds are checked, which the suppression this used to carry claimed
 // while only the lower one was: a value above uint32 truncated in silence.
+//
+// The panic is an invariant check, not a refusal. The GeoTIFF and COG paths
+// measure their file through checkClassicTIFFSize before they build it, and
+// every value they narrow here - an offset, a byte count, a tile count or a
+// side - is smaller than that file, which classic TIFF caps at 4 GiB.
 func mustUint32(value int) uint32 {
 	if value < 0 || value > math.MaxUint32 {
 		panic(fmt.Sprintf("value %d is out of range for uint32", value))

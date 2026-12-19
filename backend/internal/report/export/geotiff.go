@@ -71,12 +71,8 @@ const (
 // Each band is written as a separate file: <basePath>_<bandName>.tif.
 // Returns the list of written file paths.
 func ExportGeoTIFF(basePath string, raster *results.Raster, gt GeoTransform, crs string) ([]string, error) {
-	return exportRasterBands(basePath, raster, gt, crs, ".tif", writeGeoTIFFFile)
+	return exportRasterBands(basePath, raster, gt, crs, geoTIFFFormat)
 }
-
-// maxGeoTIFFCells is the most float64 cells one strip can hold: classic TIFF
-// counts a strip's bytes in 32 bits.
-const maxGeoTIFFCells = math.MaxUint32 / 8
 
 // EncodeGeoTIFF returns the bytes of a single-band float64 PixelIsArea GeoTIFF,
 // the file ExportGeoTIFF writes for the same raster.
@@ -86,12 +82,12 @@ const maxGeoTIFFCells = math.MaxUint32 / 8
 // of the grid, so its PixelSizeY is negative. An empty crs means that the file
 // declares none.
 func EncodeGeoTIFF(data []float64, width, height int, nodata float64, gt GeoTransform, crs string) ([]byte, error) {
-	err := validateGeoTIFFGrid(len(data), width, height, gt)
+	epsgCode, err := geoKeyEPSGCode(crs)
 	if err != nil {
 		return nil, err
 	}
 
-	epsgCode, err := geoKeyEPSGCode(crs)
+	err = validateGeoTIFFGrid(len(data), width, height, nodata, gt, epsgCode)
 	if err != nil {
 		return nil, err
 	}
@@ -101,14 +97,16 @@ func EncodeGeoTIFF(data []float64, width, height int, nodata float64, gt GeoTran
 
 // validateGeoTIFFGrid refuses a grid that buildGeoTIFF cannot encode or that no
 // reader could place.
-func validateGeoTIFFGrid(cells, width, height int, gt GeoTransform) error {
+func validateGeoTIFFGrid(cells, width, height int, nodata float64, gt GeoTransform, epsgCode int) error {
 	if width <= 0 || height <= 0 {
 		return fmt.Errorf("a GeoTIFF of %dx%d cells has no area", width, height)
 	}
 
-	// Divided, because the product of the two can wrap.
-	if width > maxGeoTIFFCells/height {
-		return fmt.Errorf("a raster of %dx%d cells is too large for a GeoTIFF (maximum %d cells)", width, height, maxGeoTIFFCells)
+	// Measured before the cells are counted: the size saturates where the
+	// product of width and height would wrap.
+	err := checkClassicTIFFSize(geoTIFFFormat, width, height, nodata, epsgCode)
+	if err != nil {
+		return err
 	}
 
 	if cells != width*height {
@@ -151,8 +149,7 @@ func exportRasterBands(
 	raster *results.Raster,
 	gt GeoTransform,
 	crs string,
-	ext string,
-	writer func(path string, data []float64, w, h int, nodata float64, gt GeoTransform, epsg int) error,
+	format rasterFormat,
 ) ([]string, error) {
 	if raster == nil {
 		return nil, errors.New("raster is nil")
@@ -163,14 +160,21 @@ func exportRasterBands(
 		return nil, errors.New("raster has invalid dimensions")
 	}
 
-	err := os.MkdirAll(filepath.Dir(basePath), 0o750)
-	if err != nil {
-		return nil, fmt.Errorf("create output directory: %w", err)
-	}
-
 	epsgCode, err := geoKeyEPSGCode(crs)
 	if err != nil {
 		return nil, err
+	}
+
+	// Every band makes a file of the same size, so one check covers them all,
+	// and it comes before a directory, a band buffer or a byte of the file.
+	err = checkClassicTIFFSize(format, meta.Width, meta.Height, meta.NoData, epsgCode)
+	if err != nil {
+		return nil, err
+	}
+
+	err = os.MkdirAll(filepath.Dir(basePath), 0o750)
+	if err != nil {
+		return nil, fmt.Errorf("create output directory: %w", err)
 	}
 
 	paths := make([]string, 0, meta.Bands)
@@ -181,7 +185,7 @@ func exportRasterBands(
 			bandName = meta.BandNames[band]
 		}
 
-		outPath := fmt.Sprintf("%s_%s%s", basePath, bandName, ext)
+		outPath := fmt.Sprintf("%s_%s%s", basePath, bandName, format.ext)
 
 		bandData := make([]float64, meta.Width*meta.Height)
 		for y := range meta.Height {
@@ -195,7 +199,7 @@ func exportRasterBands(
 			}
 		}
 
-		err = writer(outPath, bandData, meta.Width, meta.Height, meta.NoData, gt, epsgCode)
+		err = format.write(outPath, bandData, meta.Width, meta.Height, meta.NoData, gt, epsgCode)
 		if err != nil {
 			return nil, fmt.Errorf("write %s: %w", outPath, err)
 		}
@@ -468,7 +472,7 @@ const (
 // COG files use 256x256 tiles and include overview pyramids.
 // Returns the list of written file paths.
 func ExportCOG(basePath string, raster *results.Raster, gt GeoTransform, crs string) ([]string, error) {
-	return exportRasterBands(basePath, raster, gt, crs, ".cog.tif", writeCOGFile)
+	return exportRasterBands(basePath, raster, gt, crs, cogFormat)
 }
 
 // cogLevel holds the image data and dimensions for one COG resolution level.
@@ -496,13 +500,16 @@ type cogFileLayout struct {
 // writeCOGFile writes a single-band float64 Cloud Optimized GeoTIFF.
 // The file is tiled (256x256) and includes overview pyramid levels.
 func writeCOGFile(path string, data []float64, width, height int, nodata float64, gt GeoTransform, epsgCode int) error {
+	return writeTIFFBytes(path, buildCOG(data, width, height, nodata, gt, epsgCode))
+}
+
+// buildCOG assembles a single-band float64 Cloud Optimized GeoTIFF in memory.
+func buildCOG(data []float64, width, height int, nodata float64, gt GeoTransform, epsgCode int) []byte {
 	levels := buildCOGOverviews(data, width, height, nodata)
 	layouts := computeCOGLevelLayouts(levels)
 	fileLayout := computeCOGFileLayout(levels, layouts, nodata, gt, epsgCode)
 
-	buf := assembleCOGFile(fileLayout, levels, nodata)
-
-	return writeTIFFBytes(path, buf)
+	return assembleCOGFile(fileLayout, levels, nodata)
 }
 
 // computeCOGLevelLayouts computes tile counts and data sizes for each COG level.
@@ -631,24 +638,38 @@ func assembleCOGFile(layout cogFileLayout, levels []cogLevel, nodata float64) []
 // Each overview halves the dimensions by averaging 2x2 blocks.
 // The first element is always the full-resolution data.
 func buildCOGOverviews(data []float64, width, height int, nodata float64) []cogLevel {
-	levels := []cogLevel{{data: data, width: width, height: height}}
+	dims := cogLevelDims(width, height)
 
-	curData := data
-	curW := width
-	curH := height
+	levels := make([]cogLevel, len(dims))
+	levels[0] = cogLevel{data: data, width: width, height: height}
 
-	for curW >= cogTileSize*2 || curH >= cogTileSize*2 {
-		newW := (curW + 1) / 2
-		newH := (curH + 1) / 2
-		newData := downsample2x(curData, curW, curH, newW, newH, nodata)
+	for i := 1; i < len(dims); i++ {
+		prev := levels[i-1]
+		newW, newH := dims[i][0], dims[i][1]
 
-		levels = append(levels, cogLevel{data: newData, width: newW, height: newH})
-		curData = newData
-		curW = newW
-		curH = newH
+		levels[i] = cogLevel{
+			data:  downsample2x(prev.data, prev.width, prev.height, newW, newH, nodata),
+			width: newW, height: newH,
+		}
 	}
 
 	return levels
+}
+
+// cogLevelDims lists the width and height of every COG level, full resolution
+// first: each overview halves the one before, rounding up, until both sides
+// are below two tiles. cogFileSize measures a file from these alone.
+func cogLevelDims(width, height int) [][2]int {
+	dims := [][2]int{{width, height}}
+
+	for width >= cogTileSize*2 || height >= cogTileSize*2 {
+		// Half, rounded up, without the overflow of (n + 1) / 2.
+		width -= width / 2
+		height -= height / 2
+		dims = append(dims, [2]int{width, height})
+	}
+
+	return dims
 }
 
 // downsample2x produces a half-resolution image by averaging 2x2 blocks.
