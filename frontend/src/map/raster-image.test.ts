@@ -145,6 +145,22 @@ describe("rasterToRGBA", () => {
     expect(pixel(rgba, 2, 1, 0)).toEqual([0, 0, 0, 0]);
   });
 
+  it("makes a silent cell transparent rather than the ramp's floor", () => {
+    // -999 is the silence sentinel a standard writes for a cell with no
+    // contribution. Clamped to the first stop it would read "< 40 dB(A)",
+    // which is a level; it has to vanish the way a nodata cell does.
+    const rgba = rasterToRGBA({
+      values: Float64Array.from([-999, 55]),
+      width: 2,
+      height: 1,
+      nodata: NODATA,
+      ramp: NOISE_LEVEL_RAMP,
+    });
+
+    expect(pixel(rgba, 2, 0, 0)).toEqual([0, 0, 0, 0]);
+    expect(pixel(rgba, 2, 1, 0)[3]).toBe(255);
+  });
+
   it("emits four channels per cell", () => {
     const rgba = rasterToRGBA({
       values: Float64Array.from([50, 55, 60, 65, 70, 75]),

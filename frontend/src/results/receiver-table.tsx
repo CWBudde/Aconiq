@@ -12,12 +12,18 @@ import { Button } from "@/ui/components/button";
 import { Card } from "@/ui/components/card";
 import { Input } from "@/ui/components/input";
 import { Callout } from "@/ui/callout";
-import { formatCoordinate, formatLevel, formatNumber } from "@/ui/format";
+import {
+  formatCoordinate,
+  formatLevel,
+  formatNumber,
+  MISSING_VALUE,
+} from "@/ui/format";
 import { LoadingLine } from "@/ui/loading-line";
 import { useReceiverTable } from "@/api/hooks";
 import type { RunSummary } from "@/api/client";
 import { unitFor } from "@/map/result-units";
 import { buildReceiverTableCSV } from "@/model/receiver-csv";
+import { isComputedLevel } from "@/results/level";
 import { summariseIndicators } from "@/results/summarise";
 import { RUN_PARAM, SELECT_PARAM } from "@/map/map-params";
 import { useModelStore } from "@/model/model-store";
@@ -193,6 +199,26 @@ function SortIcon({
   );
 }
 
+/** The columns every table has; any other column is an indicator. */
+const FIXED_COLUMNS = new Set(["id", "x", "y", "height_m"]);
+
+/**
+ * A value the table holds that is not a level: the silence sentinel a
+ * standard writes where nothing reaches the receiver (see `level.ts`). A
+ * missing value is not silence — it still reads as 0, below.
+ */
+function isSilent(value: number | undefined): boolean {
+  return value !== undefined && !isComputedLevel(value);
+}
+
+/**
+ * One indicator cell. A silent receiver prints the missing-value dash every
+ * formatter prints for a value it cannot show, rather than "-999,0".
+ */
+function cellValue(value: number | undefined): string {
+  return isSilent(value) ? MISSING_VALUE : formatNumber(value ?? 0);
+}
+
 // The level formatter wants a unit; a table that names none falls back to
 // the bare number rather than printing a dangling space.
 function level(value: number, unit: string): string {
@@ -258,6 +284,15 @@ export function ReceiversTab({
   const sortedRecords = useMemo(() => {
     const copy = [...filteredRecords];
     copy.sort((a, b) => {
+      // A silent receiver has no level to be ordered by. It goes after every
+      // level in either direction rather than being sorted as -999, which
+      // would put it ahead of every real level in an ascending sort.
+      if (!FIXED_COLUMNS.has(sortCol)) {
+        const aSilent = isSilent(a.values[sortCol]);
+        const bSilent = isSilent(b.values[sortCol]);
+        if (aSilent !== bSilent) return aSilent ? 1 : -1;
+        if (aSilent) return 0;
+      }
       let av: string | number;
       let bv: string | number;
       if (sortCol === "id") {
@@ -572,7 +607,7 @@ export function ReceiversTab({
                   </td>
                   {indicators.map((ind) => (
                     <td key={ind} className="px-3 py-1.5 tabular-nums">
-                      {formatNumber(r.values[ind] ?? 0)}
+                      {cellValue(r.values[ind])}
                     </td>
                   ))}
                 </tr>

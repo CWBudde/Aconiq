@@ -35,6 +35,7 @@ import { useArtifactContent, useReceiverTable } from "@/api/hooks";
 import { useRunFromRoute } from "@/run/use-run-from-route";
 import { Button } from "@/ui/components/button";
 import { EvidenceTierBadge } from "@/ui/evidence-tier-badge";
+import { isComputedLevel } from "@/results/level";
 import { m } from "@/i18n/messages";
 import { NOISE_LEVEL_RAMP } from "./color-ramp";
 import { DISPLAY_CRS } from "./display-model";
@@ -238,7 +239,9 @@ function toPositions(coordinates: number[], count: number): ProjectedPositions {
  *
  * A receiver the table has no value for is left out rather than drawn at zero:
  * the ramp's bottom colour is a real answer ("below 40 dB(A)") and inventing
- * it would put a green dot over a receiver nothing was computed for.
+ * it would put a green dot over a receiver nothing was computed for. A silent
+ * receiver — the -999 dB sentinel, see `level.ts` — is left out for the same
+ * reason: clamped to the ramp it would be that same green dot.
  */
 function toCollection(
   records: ReceiverRecord[],
@@ -250,7 +253,7 @@ function toCollection(
   for (const [index, record] of records.entries()) {
     const position = positions[index];
     const level = record.values[indicator];
-    if (position === undefined || level === undefined) continue;
+    if (position === undefined || !isComputedLevel(level)) continue;
 
     features.push({
       type: "Feature",

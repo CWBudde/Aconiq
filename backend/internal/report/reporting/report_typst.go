@@ -184,8 +184,9 @@ const reportTypstTemplate = `
   [== Tables (receiver stats)]
   if report.Indicators.len() > 0 [
     #for indicator in report.Indicators [
-      - #indicator.Indicator#if indicator.Unit != "" { " (" + indicator.Unit + ")" }: min #indicator.Min, mean #indicator.Mean, max #indicator.Max
+      - #indicator.Indicator#if indicator.Unit != "" { " (" + indicator.Unit + ")" }: #if indicator.Min == none [no level] else [min #indicator.Min, mean #indicator.Mean, max #indicator.Max]
     ]
+    #if report.IndicatorSilentNote != "" [#report.IndicatorSilentNote]
   ] else [
     No receiver statistics were available.
   ]

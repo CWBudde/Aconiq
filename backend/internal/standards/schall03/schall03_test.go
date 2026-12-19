@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,6 +120,32 @@ func TestDescriptorValidates(t *testing.T) {
 	err := Descriptor().Validate()
 	if err != nil {
 		t.Fatalf("validate descriptor: %v", err)
+	}
+}
+
+// The profile lists every indicator a run of it can write: the totals, then
+// the Strecke and Rangier shares a yard run writes beside them — in the order
+// the receiver table carries them.
+func TestDescriptorListsTheYardShares(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		IndicatorLrDay, IndicatorLrNight,
+		IndicatorLpAeqDayStrecke, IndicatorLpAeqNightStrecke,
+		IndicatorLpAeqDayRangier, IndicatorLpAeqNightRangier,
+	}
+
+	resolved, err := Descriptor().ResolveVersionProfile("", "")
+	if err != nil {
+		t.Fatalf("resolve default profile: %v", err)
+	}
+
+	if !slices.Equal(resolved.SupportedIndicators, want) {
+		t.Fatalf("supported indicators %v, want %v", resolved.SupportedIndicators, want)
+	}
+
+	if !slices.Equal(resolved.SupportedIndicators, IndicatorOrder(true)) {
+		t.Fatalf("supported indicators %v disagree with a yard run's order %v", resolved.SupportedIndicators, IndicatorOrder(true))
 	}
 }
 

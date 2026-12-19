@@ -43,6 +43,37 @@ describe("summariseIndicators", () => {
     ]);
   });
 
+  it("leaves a silent receiver out of min, max and mean", () => {
+    // -999 is the sentinel a standard writes for "no contribution here". It
+    // is not a level: counted, it would be every table's minimum and drag
+    // the mean a thousand decibels down.
+    const records = [
+      record({ LpAeqDayRangier: 48.2 }),
+      record({ LpAeqDayRangier: -999 }),
+      record({ LpAeqDayRangier: 52.4 }),
+    ];
+
+    expect(summariseIndicators(records, ["LpAeqDayRangier"])).toEqual([
+      {
+        ind: "LpAeqDayRangier",
+        min: 48.2,
+        max: 52.4,
+        mean: (48.2 + 52.4) / 2,
+      },
+    ]);
+  });
+
+  it("gives an indicator silent at every receiver no figures at all", () => {
+    // NaN, which the level formatter prints as the missing-value dash, rather
+    // than a zero card that would read as "0 dB everywhere".
+    const records = [record({ s: -999 }), record({ s: -999 })];
+
+    const [summary] = summariseIndicators(records, ["s"]);
+    expect(summary?.min).toBeNaN();
+    expect(summary?.max).toBeNaN();
+    expect(summary?.mean).toBeNaN();
+  });
+
   it("gives an empty table a zeroed card per indicator", () => {
     expect(summariseIndicators([], ["Lden", "Lnight"])).toEqual([
       { ind: "Lden", min: 0, max: 0, mean: 0 },

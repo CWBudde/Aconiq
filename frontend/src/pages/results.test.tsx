@@ -23,6 +23,7 @@ import { useModelStore } from "@/model/model-store";
 import { resetProjectSyncStore } from "@/model/use-project-sync";
 import { m } from "@/i18n/messages";
 import { unitFor } from "@/map/result-units";
+import { formatLevel, formatNumber, MISSING_VALUE } from "@/ui/format";
 
 /**
  * Mostly characterisation tests: they describe what the results page does
@@ -1211,6 +1212,91 @@ describe("ResultsPage receiver sorting", () => {
     fireEvent.click(sortHeader("id"));
 
     expect(rowIds()).toEqual(["R10", "R1"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Receivers tab: a silent receiver
+// ---------------------------------------------------------------------------
+
+describe("ResultsPage silent receivers", () => {
+  /*
+   * -999 is the sentinel a standard writes where a receiver has no
+   * contribution — a Schall 03 yard share away from the yard, a silent
+   * total. It is not a level, so the table must not print it, sort it or
+   * count it as one.
+   */
+  const silentTable: ReceiverTable = {
+    indicator_order: ["LpAeqDayRangier"],
+    units: { LpAeqDayRangier: "dB(A)" },
+    records: [
+      { id: "A", x: 0, y: 0, height_m: 4, values: { LpAeqDayRangier: 52.4 } },
+      { id: "B", x: 0, y: 0, height_m: 4, values: { LpAeqDayRangier: -999 } },
+      { id: "C", x: 0, y: 0, height_m: 4, values: { LpAeqDayRangier: 48.2 } },
+    ],
+  };
+  const header = `LpAeqDayRangier (${unitFor(silentTable.units, "LpAeqDayRangier")})`;
+
+  function levelCells(): string[] {
+    return within(screen.getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[4]?.textContent ?? "");
+  }
+
+  it("prints a silent level as the missing-value dash", () => {
+    state.receiverTable = silentTable;
+    renderResults();
+
+    expect(levelCells()).toEqual([
+      formatNumber(52.4),
+      MISSING_VALUE,
+      formatNumber(48.2),
+    ]);
+    expect(screen.queryByText(formatNumber(-999))).toBeNull();
+  });
+
+  it("sorts a silent receiver after every level, in both directions", () => {
+    state.receiverTable = silentTable;
+    renderResults();
+
+    fireEvent.click(sortHeader(header));
+    expect(rowIds()).toEqual(["C", "A", "B"]);
+
+    fireEvent.click(sortHeader(header));
+    expect(rowIds()).toEqual(["A", "C", "B"]);
+  });
+
+  it("keeps a silent receiver out of the summary card", () => {
+    state.receiverTable = silentTable;
+    const { container } = renderResults();
+
+    // Min, max and mean over the two levels; -999 is none of them.
+    const unit = unitFor(silentTable.units, "LpAeqDayRangier");
+    const figures = [...container.querySelectorAll("dd")].map(
+      (dd) => dd.textContent,
+    );
+    expect(figures).toEqual([
+      formatLevel(48.2, unit),
+      formatLevel(52.4, unit),
+      formatLevel((48.2 + 52.4) / 2, unit),
+    ]);
+  });
+
+  it("shows no figures for an indicator silent at every receiver", () => {
+    state.receiverTable = {
+      ...silentTable,
+      records: silentTable.records.map((record) => ({
+        ...record,
+        values: { LpAeqDayRangier: -999 },
+      })),
+    };
+    const { container } = renderResults();
+
+    const figures = [...container.querySelectorAll("dd")].map(
+      (dd) => dd.textContent,
+    );
+    expect(figures).toEqual([MISSING_VALUE, MISSING_VALUE, MISSING_VALUE]);
   });
 });
 

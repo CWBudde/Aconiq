@@ -24,6 +24,7 @@
  * resolves through `Color.interpolate` with its default `rgb` space: a
  * component-wise lerp of the unpremultiplied sRGB channels. So does this.
  */
+import { isComputedLevel } from "@/results/level";
 import type { ColorStop } from "./color-ramp";
 
 /** Channels per pixel. RGBA, because nodata is expressed as transparency. */
@@ -116,8 +117,9 @@ export interface RasterPixelsInput {
 /**
  * RGBA for a canvas, top-down, with uncomputed cells transparent.
  *
- * `nodata` and any non-finite value become alpha 0 rather than the ramp's
- * bottom colour. `#1a9641` means "below 40 dB(A)", which is an answer; painting
+ * `nodata`, any non-finite value and a silent cell — the -999 dB sentinel a
+ * standard writes where nothing reaches the receiver, see `level.ts` — become
+ * alpha 0 rather than the ramp's bottom colour. `#1a9641` means "below 40 dB(A)", which is an answer; painting
  * a cell that was never computed with it would present an absence as a result,
  * the same lie `toCollection` already refuses to tell for a receiver.
  */
@@ -152,7 +154,7 @@ export function rasterToRGBA(input: RasterPixelsInput): RGBABytes {
       const value = values[sourceRow * width + x];
       const at = (row * width + x) * CHANNELS;
 
-      if (value === undefined || !Number.isFinite(value) || value === nodata) {
+      if (!isComputedLevel(value) || value === nodata) {
         // Alpha stays 0, and the colour channels stay 0 with it: a transparent
         // pixel's RGB is still sampled when the texture is filtered, so leaving
         // a colour there would bleed it into the neighbouring cell's edge.
