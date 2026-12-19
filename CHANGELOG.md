@@ -229,6 +229,14 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric** Terrain: a NaN cell of a DTM without a GDAL_NODATA tag was read as a height
+  wherever it carried interpolation weight, so a NaN could reach a level as a ground height.
+  NaN is now no height whatever the tags say, and `ElevationAt` and `EachCell` share one rule for
+  what a height is. Terrains without NaN keep their bits.
+- `aconiq export --format geotiff` and `--format cog` panicked on a raster too large for classic
+  TIFF (32-bit offsets). The export now computes the file's size before it writes or allocates
+  anything and refuses such a raster with a user error (exit 2) naming the 4 GiB limit; BigTIFF
+  is not written. Smaller exports keep their bytes.
 - **numeric**, **breaking** RLS-19: a road run no longer stands its receivers at sea level where
   the terrain has no height at the centre of the receiver set (receivers beyond the DTM's edge, or
   a gap there). The centre's height is still used where it has one, so those runs keep their bits.
