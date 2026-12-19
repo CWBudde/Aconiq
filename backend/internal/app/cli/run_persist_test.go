@@ -138,7 +138,7 @@ func TestPersistRunOutputsWriteUnifiedModelVersion(t *testing.T) {
 			wantTier: framework.EvidenceTierNormative,
 			want:     schall03.NormativeModelVersion,
 			persist: func(runDir string) (persistedRunOutputs, string, error) {
-				out, hash, _, err := persistSchall03RunOutputs(runDir, nil, results.GridLayout{}, 0, receiverSet{mode: receiverModeCustom}, schall03.EngineNormative, framework.EvidenceTierNormative, testProjection)
+				out, hash, _, err := persistSchall03RunOutputs(runDir, schall03RunResult{Engine: schall03.EngineNormative}, receiverSet{mode: receiverModeCustom}, framework.EvidenceTierNormative, testProjection)
 
 				return out, hash, err
 			},
@@ -148,7 +148,7 @@ func TestPersistRunOutputsWriteUnifiedModelVersion(t *testing.T) {
 			wantTier: framework.EvidenceTierNormative,
 			want:     schall03.PreviewModelVersion,
 			persist: func(runDir string) (persistedRunOutputs, string, error) {
-				out, hash, _, err := persistSchall03RunOutputs(runDir, nil, results.GridLayout{}, 0, receiverSet{mode: receiverModeCustom}, schall03.EnginePreview, framework.EvidenceTierNormative, testProjection)
+				out, hash, _, err := persistSchall03RunOutputs(runDir, schall03RunResult{Engine: schall03.EnginePreview}, receiverSet{mode: receiverModeCustom}, framework.EvidenceTierNormative, testProjection)
 
 				return out, hash, err
 			},
@@ -287,7 +287,7 @@ func TestPersistSchall03RunOutputsStampsOnlyTheEngineThatRan(t *testing.T) {
 		t.Run(testCase.engine, func(t *testing.T) {
 			t.Parallel()
 
-			persisted, _, _, err := persistSchall03RunOutputs(t.TempDir(), nil, results.GridLayout{}, 0, receiverSet{mode: receiverModeCustom}, testCase.engine, framework.EvidenceTierNormative, testProjection)
+			persisted, _, _, err := persistSchall03RunOutputs(t.TempDir(), schall03RunResult{Engine: testCase.engine}, receiverSet{mode: receiverModeCustom}, framework.EvidenceTierNormative, testProjection)
 			if err != nil {
 				t.Fatalf("persist schall03 outputs: %v", err)
 			}

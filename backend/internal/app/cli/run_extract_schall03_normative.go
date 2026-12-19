@@ -28,6 +28,10 @@ const (
 	propSchall03PermanentlySlow = "schall03_permanently_slow"
 	propSchall03TrackFeatures   = "schall03_track_features"
 
+	// propElevationM is the absolute Z of SO/FO under a track or a Rangier
+	// source; it is shared with the preview path.
+	propElevationM = "elevation_m"
+
 	propSchall03Reflective     = "schall03_reflective"
 	propSchall03BaseHeight     = "schall03_base_height_m"
 	propSchall03Thickness      = "schall03_thickness_m"
@@ -39,25 +43,31 @@ const (
 const extractNormativeScope = "cli.extractSchall03NormativeScene"
 
 // schall03NormativeScene is the normative input set the Anlage-2 chain
-// consumes: track segments plus the reflecting and shielding geometry around
-// them.
+// consumes: track segments and the sources of Rangier- und Umschlagbahnhöfe,
+// plus the reflecting and shielding geometry around them.
 type schall03NormativeScene struct {
-	Segments []schall03.TrackSegment
-	Walls    []schall03.ReflectingWall
-	Barriers []schall03.BarrierSegment
+	Segments       []schall03.TrackSegment
+	RangierSources []schall03.RangierSource
+	Walls          []schall03.ReflectingWall
+	Barriers       []schall03.BarrierSegment
+
+	// LeftOutSources are the ids of the other standards' sources the run
+	// leaves out (classifySchall03Source), in model order, for the run log.
+	LeftOutSources []string
 }
 
 // modelHasSchall03NormativeTracks reports whether any source feature declares
-// normative train operations.  This is the signal the `auto` engine setting
-// resolves on: without operations there is no Zugart, no Fz composition and
-// therefore no Beiblatt 1/2 spectrum to compute from.
+// normative train operations or is a Rangier source.  This is the signal the
+// `auto` engine setting resolves on: without either there is no Zugart, no Fz
+// composition and no Beiblatt 3 source, and therefore nothing for Anlage 2 to
+// compute from.  A yard with no Strecke has something.
 func modelHasSchall03NormativeTracks(model modelgeojson.Model) bool {
 	for _, feature := range model.Features {
 		if feature.Kind != modelgeojson.FeatureKindSource {
 			continue
 		}
 
-		if raw, ok := feature.Properties[propSchall03Operations]; ok && raw != nil {
+		if hasSchall03Property(feature, propSchall03Operations) || isSchall03RangierSource(feature) {
 			return true
 		}
 	}
@@ -77,7 +87,7 @@ func extractSchall03NormativeScene(model modelgeojson.Model, supportedSourceType
 
 		switch feature.Kind {
 		case modelgeojson.FeatureKindSource:
-			err = appendSchall03Segments(&scene, feature, featureIndex, allowedSourceType)
+			err = appendSchall03Source(&scene, feature, featureIndex, allowedSourceType)
 		case modelgeojson.FeatureKindBarrier:
 			err = appendSchall03Barriers(&scene, feature, featureIndex)
 		case modelgeojson.FeatureKindBuilding:
@@ -89,11 +99,12 @@ func extractSchall03NormativeScene(model modelgeojson.Model, supportedSourceType
 		}
 	}
 
-	if len(scene.Segments) == 0 {
+	if len(scene.Segments) == 0 && len(scene.RangierSources) == 0 {
 		return schall03NormativeScene{}, domainerrors.New(
 			domainerrors.KindValidation,
 			extractNormativeScope,
-			"model does not contain any line source feature carrying "+propSchall03Operations,
+			"model does not contain any line source feature carrying "+propSchall03Operations+
+				" nor any source feature carrying "+propSchall03RangierKind,
 			nil,
 		)
 	}
@@ -122,24 +133,27 @@ func appendSchall03Segments(
 	featureIndex int,
 	allowedSourceType map[string]struct{},
 ) error {
-	rawOperations, ok := feature.Properties[propSchall03Operations]
-	if !ok || rawOperations == nil {
-		return nil
-	}
-
-	normalizedSourceType := strings.ToLower(strings.TrimSpace(feature.SourceType))
-	if normalizedSourceType != "" {
-		if _, supported := allowedSourceType[normalizedSourceType]; !supported {
-			return validationErrorf("feature %q source_type %q is not supported by selected standard/profile", feature.ID, feature.SourceType)
-		}
-	}
-
-	operations, err := parseSchall03Operations(feature.ID, rawOperations)
+	err := checkSchall03SourceType(feature, allowedSourceType)
 	if err != nil {
 		return err
 	}
 
-	template, err := parseSchall03SegmentTemplate(feature)
+	err = checkSchall03TrackRangierKeys(feature)
+	if err != nil {
+		return err
+	}
+
+	rangier, err := schall03RangierMovements(feature)
+	if err != nil {
+		return err
+	}
+
+	operations, err := parseSchall03Operations(feature.ID, feature.Properties[propSchall03Operations], rangier)
+	if err != nil {
+		return err
+	}
+
+	template, err := parseSchall03SegmentTemplate(feature, rangier)
 	if err != nil {
 		return err
 	}
@@ -177,9 +191,10 @@ func appendSchall03Segments(
 }
 
 // parseSchall03SegmentTemplate reads every per-track property except geometry
-// and operations, which vary per line part.
-func parseSchall03SegmentTemplate(feature modelgeojson.Feature) (schall03.TrackSegment, error) {
-	var segment schall03.TrackSegment
+// and operations, which vary per line part.  rangier marks a yard movement
+// track.
+func parseSchall03SegmentTemplate(feature modelgeojson.Feature, rangier bool) (schall03.TrackSegment, error) {
+	segment := schall03.TrackSegment{Rangier: rangier}
 
 	err := parseSchall03TrackEnums(feature, &segment)
 	if err != nil {
@@ -320,7 +335,7 @@ func parseSchall03TrackNumbers(feature modelgeojson.Feature, segment *schall03.T
 		key    string
 		target *float64
 	}{
-		{"elevation_m", &segment.ElevationM},
+		{propElevationM, &segment.ElevationM},
 		{propSchall03CurveRadius, &segment.CurveRadiusM},
 		{propSchall03StreckeMaxKPH, &segment.StreckeMaxKPH},
 		{propSchall03WaterFraction, &segment.WaterBodyFractionW},
@@ -335,7 +350,16 @@ func parseSchall03TrackNumbers(feature modelgeojson.Feature, segment *schall03.T
 		}
 	}
 
-	if segment.StreckeMaxKPH == 0 {
+	// A yard movement track is computed at 70 km/h whatever the track allows
+	// (Festlegungen zu Tabelle 10), so it takes no Streckenhöchstgeschwindigkeit
+	// at all — not even a 0, which would read as one the run ignored.
+	switch {
+	case segment.Rangier && hasSchall03Property(feature, propSchall03StreckeMaxKPH):
+		return validationErrorf(
+			"feature %q property %q does not apply to a yard movement track (%s), which is computed at %g km/h",
+			feature.ID, propSchall03StreckeMaxKPH, propSchall03RangierMovements, schall03.RangierMovementSpeedKPH,
+		)
+	case !segment.Rangier && segment.StreckeMaxKPH == 0:
 		return validationErrorf("feature %q requires property %q (Streckenhöchstgeschwindigkeit in km/h)", feature.ID, propSchall03StreckeMaxKPH)
 	}
 
@@ -366,7 +390,8 @@ func parseSchall03TrackFlags(feature modelgeojson.Feature, segment *schall03.Tra
 
 // parseSchall03Operations decodes the schall03_operations array.  Each entry
 // either names a Zugart from Beiblatt 1/2 or gives an explicit Fz composition.
-func parseSchall03Operations(featureID string, raw any) ([]schall03.TrainOperation, error) {
+// rangier says the operations are the movements of a yard movement track.
+func parseSchall03Operations(featureID string, raw any, rangier bool) ([]schall03.TrainOperation, error) {
 	entries, ok := raw.([]any)
 	if !ok || len(entries) == 0 {
 		return nil, validationErrorf("feature %q property %q must be a non-empty array", featureID, propSchall03Operations)
@@ -380,7 +405,7 @@ func parseSchall03Operations(featureID string, raw any) ([]schall03.TrainOperati
 			return nil, validationErrorf("feature %q property %q[%d] must be an object", featureID, propSchall03Operations, index)
 		}
 
-		operation, err := parseSchall03Operation(featureID, index, object)
+		operation, err := parseSchall03Operation(featureID, index, object, rangier)
 		if err != nil {
 			return nil, err
 		}
@@ -391,7 +416,15 @@ func parseSchall03Operations(featureID string, raw any) ([]schall03.TrainOperati
 	return operations, nil
 }
 
-func parseSchall03Operation(featureID string, index int, object map[string]any) (schall03.TrainOperation, error) {
+// parseSchall03Operation decodes one entry of schall03_operations.
+//
+// On a yard movement track the speed is not the operation's: the Festlegungen
+// zu Tabelle 10 compute every movement at 70 km/h.  The speed a Zugart
+// supplies is its default on a Strecke, so it is dropped there; a speed_kph
+// the user wrote is refused rather than dropped, because it says the user
+// expects it to count.  Such an operation is checked with its track
+// (TrackSegment.Validate), which knows the yard's rules.
+func parseSchall03Operation(featureID string, index int, object map[string]any, rangier bool) (schall03.TrainOperation, error) {
 	where := fmt.Sprintf("feature %q property %q[%d]", featureID, propSchall03Operations, index)
 
 	trainsDay, _, err := propertyFloat(object, "trains_per_hour_day")
@@ -442,13 +475,13 @@ func parseSchall03Operation(featureID string, index int, object map[string]any) 
 		operation.TrainType = trainType
 	}
 
-	speed, hasSpeed, err := propertyFloat(object, "speed_kph")
+	err = applySchall03OperationSpeed(where, object, &operation, rangier)
 	if err != nil {
-		return schall03.TrainOperation{}, validationErrorf("%s: %v", where, err)
+		return schall03.TrainOperation{}, err
 	}
 
-	if hasSpeed {
-		operation.SpeedKPH = speed
+	if rangier {
+		return operation, nil
 	}
 
 	validateErr := operation.Validate()
@@ -457,6 +490,31 @@ func parseSchall03Operation(featureID string, index int, object map[string]any) 
 	}
 
 	return operation, nil
+}
+
+// applySchall03OperationSpeed sets the operation's speed: the speed_kph the
+// entry gives, over the Zugart's default, on a Strecke; none at all on a yard
+// movement track, where the Zugart's default is dropped and a speed_kph is
+// refused.
+func applySchall03OperationSpeed(where string, object map[string]any, operation *schall03.TrainOperation, rangier bool) error {
+	speed, hasSpeed, err := propertyFloat(object, "speed_kph")
+	if err != nil {
+		return validationErrorf("%s: %v", where, err)
+	}
+
+	switch {
+	case rangier && hasSpeed:
+		return validationErrorf(
+			"%s: speed_kph does not apply on a yard movement track (%s), which is computed at %g km/h (Festlegungen zu Tabelle 10)",
+			where, propSchall03RangierMovements, schall03.RangierMovementSpeedKPH,
+		)
+	case rangier:
+		operation.SpeedKPH = 0
+	case hasSpeed:
+		operation.SpeedKPH = speed
+	}
+
+	return nil
 }
 
 func parseSchall03FzComposition(where string, object map[string]any) ([]schall03.FzCount, error) {

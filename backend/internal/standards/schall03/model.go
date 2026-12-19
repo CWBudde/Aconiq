@@ -667,8 +667,10 @@ func Descriptor() framework.StandardDescriptor {
 				DefaultProfile: "rail-planning-preview",
 				Profiles: []framework.Profile{
 					{
-						Name:                 "rail-planning-preview",
-						SupportedSourceTypes: []string{"line"},
+						Name: "rail-planning-preview",
+						// Tracks are lines; the Beiblatt 3 sources of a
+						// Rangier- oder Umschlagbahnhof are lines or points.
+						SupportedSourceTypes: []string{"line", "point"},
 						SupportedIndicators:  []string{IndicatorLrDay, IndicatorLrNight},
 						ParameterSchema:      parameterSchema(),
 					},

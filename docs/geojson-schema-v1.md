@@ -491,11 +491,39 @@ Schall 03 has two computation chains, and the properties are namespaced so they
 cannot be confused. The `rail_*` properties feed the non-normative preview data
 pack only; the `schall03_*` properties below feed the normative Anlage-2 chain.
 A run resolves to the normative chain when at least one `source` feature carries
-`schall03_operations`, and fails otherwise unless the preview chain is opted
-into with `--param schall03_engine=preview`. See
+`schall03_operations` or `schall03_yard_kind`, and fails otherwise unless the
+preview chain is opted into with `--param schall03_engine=preview`. See
 `docs/conformance/schall03-konformitaetserklaerung.md`.
 
-On a `source` feature with `source_type: line`:
+The normative chain computes every track (a `source` carrying
+`schall03_operations`) and every source of a Rangier- oder Umschlagbahnhof (one
+carrying `schall03_yard_kind`, below). Of the other sources:
+
+- Another standard's source is left out. A source is one when it carries
+  another standard's emission data and no rail marker. The data are the keys
+  the other modules' extractions read and only their sources carry: for roads
+  `highway`, `lane_count`, `street_width_m`, `speed_pkw_kph`, `speed_lkw1_kph`,
+  `speed_lkw2_kph`, `speed_krad_kph`; for industry `operation_day_factor`,
+  `operation_evening_factor`, `operation_night_factor`; for aircraft
+  `airport_id`, `runway_id`, `reference_power_level_db`, `engine_state_factor`,
+  `bank_angle_deg`, `lateral_offset_m`, `movement_day_per_hour`,
+  `movement_evening_per_hour`, `movement_night_per_hour`,
+  `track_start_height_m`, `track_end_height_m`; and any `road_*`, `rls19_*`,
+  `iso9613_*`, `industry_*`, `aircraft_*` or `traffic_*` key other than a
+  `*_trains_per_hour` count. The rail markers are `railway`, a `rail_*` or
+  `schall03_*` key, and a `*_trains_per_hour` count. An empty value marks
+  nothing. `run.log` counts the sources left out and names the first 20:
+  `schall03_left_out_sources=N ids=…`.
+- A rail line without `schall03_operations` — a source carrying a rail marker,
+  such as an OSM `railway` or a CNOSSOS `rail_*` line — is refused by its id,
+  also when it carries another standard's data as well: give it
+  `schall03_operations`.
+- A source with no standard's data at all is refused by its id.
+
+A source with `review_status: rejected` is left out of every run before this
+point, as above.
+
+On a `source` feature with `source_type: line` (a track):
 
 - `schall03_operations` (**required** for the normative chain): a non-empty
   array, one entry per train type operating on the segment. Each entry gives
@@ -545,6 +573,96 @@ On a `source` feature with `source_type: line`:
   an imported GeoTIFF DTM (`aconiq import --terrain`), so a project with no terrain places that
   ground at Z = 0 — and there `elevation_m` is read as a height above ground, which is what a model
   written without a DTM means by it.
+- `schall03_yard_movements`: boolean, default false. When true the track is a
+  yard movement track of a Rangier- oder Umschlagbahnhof (Tabelle 10, rows 2
+  and 3): its operations are the yard's own movements, each one event, computed
+  from Beiblatt 1 at 70 km/h as the Festlegungen zu Tabelle 10 fix, with the
+  rolling noise of every vehicle and the aggregates and drive of the driven
+  ones at Höhenbereich 1 and 2. The speed a `zugart` supplies is dropped; a
+  `speed_kph` on an operation, `schall03_strecke_max_kph`,
+  `schall03_is_station`, `schall03_curve_radius_m` (yard curve noise is the
+  `kurvenfahrgeraeusch` source below), `schall03_permanently_slow` and
+  `schall03_track_features` are refused. `schall03_strecke_max_kph` is not
+  required. The other track properties apply as on a Strecke.
+
+A track carrying any other `schall03_yard_*` property is refused: those belong
+to a Rangier source.
+
+#### Rangier- und Umschlagbahnhöfe
+
+A `source` feature carrying `schall03_yard_kind` is a source of a Rangier- oder
+Umschlagbahnhof (Tabelle 10): a Beiblatt 3 data sheet, or Abdrücken. It cannot
+also carry `schall03_operations`. Its geometry is the one Beiblatt 3 gives the
+kind — a `Point` (`source_type: point`) for a Punktschallquelle, a `LineString`
+(`source_type: line`) for a Linienschallquelle — and the other is refused. Each
+point of a `MultiPoint` and each line of a `MultiLineString` becomes a source of
+its own with the feature's full counts, its id suffixed `-01`, `-02`, ….
+
+| `schall03_yard_kind`            | Geometry | Beiblatt 3 / Tabelle 10                                         | Also requires                                 |
+| ------------------------------- | -------- | --------------------------------------------------------------- | --------------------------------------------- |
+| `kurvenfahrgeraeusch`           | line     | Kurvenfahrgeräusch, r ≤ 300 m (Tabelle 11 row 4)                |                                               |
+| `gleisbremse`                   | point    | Gleisbremse, i = 2–10 (Tabelle 11 rows 5–8)                     | `schall03_yard_brake`                         |
+| `retarder_verzoegerungsstrecke` | point    | Retarder, Verzögerungsstrecke (row 9)                           |                                               |
+| `retarder_beharrungsstrecke`    | line     | Retarder, Beharrungsstrecke (row 9)                             | `schall03_yard_retarders_per_m`               |
+| `retarder_rangieren`            | line     | Retarder, Rangieren über die Beharrungsstrecke (row 9)          | `schall03_yard_retarders_per_m`               |
+| `hemmschuhauflauf`              | point    | Hemmschuhauflaufgeräusch (row 10)                               |                                               |
+| `auflaufstoss`                  | point    | Auflaufstoß (rows 11 and 12)                                    | `schall03_yard_technik`                       |
+| `anreissen_abbremsen`           | line     | Anreißen und Abbremsen lose gekuppelter Wagen (row 13)          |                                               |
+| `abdruecken`                    | line     | Abdrücken (Tabelle 10 row 5), from Beiblatt 1 at Höhenbereich 2 | `schall03_yard_fz`, `schall03_yard_speed_kph` |
+
+- `schall03_yard_events_per_hour_day`, `schall03_yard_events_per_hour_night`
+  (**required**): n of Gl. 3 and Gl. 4, events (or units) per hour averaged
+  over the period, finite and ≥ 0; 0 is a silent period. For `abdruecken` they
+  are the pushing operations per hour.
+- `schall03_yard_brake`: the Gleisbremse of a `gleisbremse` —
+  `zulaufbremse`, `talbremse_tw_ohne_segmente`, `talbremse_tw_gg_segmente`,
+  `schalloptimiert`, `talbremse_tw_segmente`,
+  `richtungsgleisbremse_twe_segmente`, `gummiwalkbremse`, `few_talbremse`,
+  `schraubenbremse`.
+- `schall03_yard_brake_elements`: whole number ≥ 1, the elements of about
+  1.2 m of a `schraubenbremse`, whose Beiblatt 3 level is for one; required
+  there and refused elsewhere.
+- `schall03_yard_retarders_per_m`: n_ret, retarders per metre of track, > 0.
+- `schall03_yard_technik`: the Rangiertechnik of an `auflaufstoss`, `modern`
+  (vollautomatische Anlage) or `aelter`.
+- `schall03_yard_friction_modifier`: boolean, default false. Reibmodifikatoren
+  permanently prevent squealing here, which earns the K_LA of Tabelle 11; only
+  rows 4 to 6 give one (`kurvenfahrgeraeusch`, and a `zulaufbremse`,
+  `talbremse_tw_ohne_segmente`, `talbremse_tw_segmente`,
+  `richtungsgleisbremse_twe_segmente` or `few_talbremse`), and it is refused on
+  any other source.
+- `schall03_yard_fz`: the Beiblatt 1 Fahrzeug-Kategorie of the pushing loco of
+  an `abdruecken`, 7 (E-Lok) or 8 (V-Lok).
+- `schall03_yard_speed_kph`: the speed the loco pushes at, finite and > 0.
+  Anlage 2 fixes none, so it is **required** on `abdruecken`, and the run log
+  names the speed and the loco each run is computed with.
+- `elevation_m` and `schall03_water_body_fraction`: as on a track — the
+  absolute Z of SO/FO under the source, and the share of the path over water.
+  Beiblatt 3's source height is added to `elevation_m`.
+
+Each of the parameters above is refused on a kind that does not take it. What
+the norm fixes cannot be set: a `height_m` on a Rangier source, and keys such as
+`schall03_yard_kl` or `schall03_yard_height_m`, are refused — Tabelle 11 fixes
+`K_L`, and Beiblatt 3 the source height (for Abdrücken, Höhenbereich 2 of
+Tabelle 10). So is any other `schall03_yard_*` key, and any track or barrier
+property (`schall03_strecke_max_kph`, `schall03_fahrbahn`, …).
+
+The counts are the user's. Aconiq does not apply the Festlegungen zu Tabelle 10,
+Zeilen 8 und 9, which distribute the Hemmschuh and Auflaufstoß events over the
+thirds of the Gleisharfe of a Richtungs- or Nachordnungsgruppe (15, 25 and 60
+percent): place one point source per position, each with the count it carries.
+
+Two readings are recorded in `run.log` (`schall03_rangier_note`) on every
+source they touch: Tabelle 11 has no row for the `gummiwalkbremse`, which is
+computed with K_L = 0 dB, and Beiblatt 3's L_W'A = 75 dB for
+`anreissen_abbremsen` refers to a Rangiergruppe of 20 Wagen (400 m) and is used
+unscaled, whatever the group or the line. A third note names the speed and the
+loco of each `abdruecken`.
+
+A model of a yard alone, with no Strecke, runs; the auto receiver grid spans
+the yard's sources, point sources included. The receiver table carries the
+total L_r; the Strecke and Rangier shares are not yet in the output. The
+preview chain refuses a Rangier source.
 
 On a `barrier` feature (`LineString`, `height_m` required): each consecutive
 vertex pair becomes one barrier panel of that height.

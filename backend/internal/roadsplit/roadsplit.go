@@ -240,7 +240,7 @@ func validate(feature modelgeojson.Feature, opts Options) error {
 		return refuse(fmt.Sprintf("feature %q is not a line source (source_type %q)", feature.ID, feature.SourceType))
 	}
 
-	if key, ok := railProperty(feature.Properties); ok {
+	if key, ok := RailProperty(feature.Properties); ok {
 		return refuse(fmt.Sprintf("feature %q is a rail line (it carries %s), not a road: it has no lanes to split", feature.ID, key))
 	}
 
@@ -267,12 +267,13 @@ func validate(feature modelgeojson.Feature, opts Options) error {
 	return nil
 }
 
-// railProperty names the property that makes a line source a rail line, if
+// RailProperty names the property that makes a line source a rail line, if
 // one does. The model gives road and rail the same kind and source_type, so
 // it is told by what the imports and the Schall 03 and CNOSSOS rail modules
 // write: OSM's railway, the rail_ and schall03_ attributes, a train count.
-// The map's isRailSource asks the same question before it offers the split.
-func railProperty(props map[string]any) (string, bool) {
+// The map's isRailSource asks the same question before it offers the split,
+// and a normative Schall 03 run asks it before it leaves a road out.
+func RailProperty(props map[string]any) (string, bool) {
 	for _, key := range sortedKeys(props) {
 		value := props[key]
 		if value == nil || value == "" {

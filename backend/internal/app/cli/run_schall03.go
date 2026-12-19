@@ -28,6 +28,11 @@ type schall03RunResult struct {
 	Outputs     []schall03.ReceiverOutput
 	SourceCount int
 	Layout      results.GridLayout
+
+	// Rangier says the normative scene computes a Rangier- oder
+	// Umschlagbahnhof, which the run's model version and compliance boundary
+	// say (schall03.NormativeScene.HasRangier).
+	Rangier bool
 }
 
 // resolveSchall03Engine turns the configured engine setting into the chain that
@@ -69,9 +74,9 @@ func schall03MissingNormativeInputsError(configured string) error {
 		domainerrors.KindUserInput,
 		"cli.resolveSchall03Engine",
 		fmt.Sprintf(
-			"schall03_engine=%s requires normative track data: no source feature carries %q. "+
+			"schall03_engine=%s requires normative track data: no source feature carries %q, nor %q. "+
 				"Add it (see docs/geojson-schema-v1.md), or opt into the non-normative preview data pack with --param schall03_engine=%s",
-			configured, propSchall03Operations, schall03.EnginePreview,
+			configured, propSchall03Operations, propSchall03RangierKind, schall03.EnginePreview,
 		),
 		nil,
 	)
@@ -168,7 +173,7 @@ func prepareSchall03Normative(input runModuleInput, options schall03RunOptions) 
 	}
 
 	receivers, layout, calcArea, err := resolveGridReceivers(input.model, input.receivers, func(calcArea *geo.BBox) ([]geo.PointReceiver, results.GridLayout, error) {
-		return buildSchall03NormativeReceivers(scene.Segments, calcArea, options)
+		return buildSchall03NormativeReceivers(scene, calcArea, options)
 	})
 	if err != nil {
 		return schall03Prepared{}, err
@@ -178,6 +183,8 @@ func prepareSchall03Normative(input runModuleInput, options schall03RunOptions) 
 	// panel per outer-ring edge, so this count is no longer the number of
 	// barrier features in the model.
 	input.log.addf("schall03_segments=%d walls=%d barrier_panels=%d", len(scene.Segments), len(scene.Walls), len(scene.Barriers))
+	logSchall03Rangier(input.log, scene)
+	logSchall03LeftOutSources(input.log, scene.LeftOutSources)
 	input.log.addReceiverCount(input.receivers, len(receivers), layout.Width, layout.Height)
 	input.log.addGridExtent(input.receivers, calcArea, layout)
 
@@ -190,24 +197,28 @@ func prepareSchall03Normative(input runModuleInput, options schall03RunOptions) 
 		input.log.addf("schall03_receiver_terrain_samples=%d/%d", sampled, len(receivers))
 	}
 
-	warnOnUngroundedSchall03Elevation(input.log, terrainModel, scene.Segments)
+	warnOnUngroundedSchall03Elevation(input.log, terrainModel, scene)
+
+	// The DTM goes into the scene, not just into the receivers' datum: the
+	// propagation chain samples it along every subsegment→receiver path for
+	// Gl. 15's h_m.
+	normativeScene := schall03.NormativeScene{
+		Segments:       scene.Segments,
+		RangierSources: scene.RangierSources,
+		Walls:          scene.Walls,
+		Barriers:       scene.Barriers,
+		Terrain:        terrainModel,
+	}
 
 	return schall03Prepared{
 		result: schall03RunResult{
 			Engine:      schall03.EngineNormative,
-			SourceCount: len(scene.Segments),
+			SourceCount: len(scene.Segments) + len(scene.RangierSources),
 			Layout:      layout,
+			Rangier:     normativeScene.HasRangier(),
 		},
 		normativeReceivers: receiverInputs,
-		// The DTM goes into the scene, not just into the receivers' datum:
-		// the propagation chain samples it along every subsegment→receiver
-		// path for Gl. 15's h_m.
-		scene: schall03.NormativeScene{
-			Segments: scene.Segments,
-			Walls:    scene.Walls,
-			Barriers: scene.Barriers,
-			Terrain:  terrainModel,
-		},
+		scene:              normativeScene,
 	}, nil
 }
 
@@ -261,12 +272,13 @@ func prepareSchall03Preview(input runModuleInput, options schall03RunOptions) (s
 // the hillside; without one, every path runs over one flat plane, which is the
 // special case S/d = (h_g + h_r)/2 and deviation 4 of the conformance
 // declaration. Both facts have the same remedy, so they are said together.
-func warnOnUngroundedSchall03Elevation(log *runLog, terrainModel terrain.Model, segments []schall03.TrackSegment) {
+func warnOnUngroundedSchall03Elevation(log *runLog, terrainModel terrain.Model, scene schall03NormativeScene) {
 	if terrainModel != nil {
 		return
 	}
 
-	if !slices.ContainsFunc(segments, func(segment schall03.TrackSegment) bool { return segment.ElevationM != 0 }) {
+	if !slices.ContainsFunc(scene.Segments, func(segment schall03.TrackSegment) bool { return segment.ElevationM != 0 }) &&
+		!slices.ContainsFunc(scene.RangierSources, func(source schall03.RangierSource) bool { return source.ElevationM != 0 }) {
 		return
 	}
 
@@ -401,12 +413,43 @@ func schall03TerrainCoversNoReceiverError(receivers []geo.PointReceiver, terrain
 }
 
 // buildSchall03NormativeReceivers derives the auto grid from the normative
-// track centerlines.
-func buildSchall03NormativeReceivers(segments []schall03.TrackSegment, calcArea *geo.BBox, options schall03RunOptions) ([]geo.PointReceiver, results.GridLayout, error) {
-	sourcePoints := make([]geo.Point2D, 0, len(segments)*2)
-	for _, segment := range segments {
+// track centerlines and the geometry of the Rangier sources, point sources
+// included.
+func buildSchall03NormativeReceivers(scene schall03NormativeScene, calcArea *geo.BBox, options schall03RunOptions) ([]geo.PointReceiver, results.GridLayout, error) {
+	sourcePoints := make([]geo.Point2D, 0, len(scene.Segments)*2+len(scene.RangierSources)*2)
+	for _, segment := range scene.Segments {
 		sourcePoints = append(sourcePoints, segment.TrackCenterline...)
 	}
 
+	for _, source := range scene.RangierSources {
+		sourcePoints = append(sourcePoints, source.Geometry...)
+	}
+
 	return buildReceiversFromPoints("cli.buildSchall03NormativeReceivers", sourcePoints, calcArea, options.GridResolutionM, options.GridPaddingM, options.ReceiverHeightM)
+}
+
+// logSchall03Rangier records the Rangier half of the scene, and each note on a
+// Rangier source whose computation rests on a reading of Anlage 2 rather than
+// on its text: the Gummiwalkbremse's K_L = 0, Anreißen und Abbremsen
+// unscaled, and the speed Abdrücken is computed at. A Strecke-only scene logs
+// nothing here, so its run log reads as it did.
+func logSchall03Rangier(log *runLog, scene schall03NormativeScene) {
+	rangierTracks := 0
+
+	for _, segment := range scene.Segments {
+		if segment.Rangier {
+			rangierTracks++
+		}
+	}
+
+	if rangierTracks == 0 && len(scene.RangierSources) == 0 {
+		return
+	}
+
+	log.addf("schall03_rangier_sources=%d rangier_tracks=%d", len(scene.RangierSources), rangierTracks)
+
+	notes := schall03.NormativeScene{RangierSources: scene.RangierSources}.RangierNotes()
+	for _, note := range notes {
+		log.addf("schall03_rangier_note source=%s code=%s: %s", note.SourceID, note.Code, note.Message)
+	}
 }

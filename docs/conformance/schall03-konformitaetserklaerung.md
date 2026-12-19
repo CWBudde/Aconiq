@@ -6,7 +6,7 @@ Status: DRAFT — Eisenbahn Strecke + Straßenbahnen + Rangier- und Umschlagbahn
 
 - Name: Aconiq
 - Module: `schall03`
-- Module version: `anlage2-2014-strecke-v1` (stamped as `model_version` on every normative run)
+- Module version: `anlage2-2014-strecke-v1` (stamped as `model_version` on every normative run over Strecken only); `anlage2-2014-strecke-rangier-v1` on a normative run whose scene includes a Rangier- oder Umschlagbahnhof
 - License: MIT
 
 ## Standard
@@ -187,11 +187,18 @@ Everything checkmarked above is library behaviour. What a user gets from
 `aconiq run --standard schall03` depends on which of two chains the run
 resolves to, and the two are not variants of one another.
 
-| `schall03_engine` | Chain                                                              | `compliance_boundary`                         |
-| ----------------- | ------------------------------------------------------------------ | --------------------------------------------- |
-| `auto` (default)  | Normative when the model carries `schall03_operations`; else fails | `anlage2-2014-strecke-eisenbahn-strassenbahn` |
-| `normative`       | Same, but fails rather than resolving anything else                | `anlage2-2014-strecke-eisenbahn-strassenbahn` |
-| `preview`         | `BuiltinDataPack()` — invented spectra, **not** Schall 03          | `baseline-preview-no-normative-tables`        |
+| `schall03_engine` | Chain                                                                                      | `compliance_boundary`                  |
+| ----------------- | ------------------------------------------------------------------------------------------ | -------------------------------------- |
+| `auto` (default)  | Normative when the model carries `schall03_operations` or `schall03_yard_kind`; else fails | see below                              |
+| `normative`       | Same, but fails rather than resolving anything else                                        | see below                              |
+| `preview`         | `BuiltinDataPack()` — invented spectra, **not** Schall 03                                  | `baseline-preview-no-normative-tables` |
+
+A normative run is stamped by what its scene computes:
+
+| Scene                                                                                       | `model_version`                   | `compliance_boundary`                                        |
+| ------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------ |
+| Strecken only                                                                               | `anlage2-2014-strecke-v1`         | `anlage2-2014-strecke-eisenbahn-strassenbahn`                |
+| Any source of a Rangier- oder Umschlagbahnhof (`schall03_yard_kind`) or yard movement track | `anlage2-2014-strecke-rangier-v1` | `anlage2-2014-strecke-rangierbahnhof-eisenbahn-strassenbahn` |
 
 The resolved engine, model version and compliance boundary are written to
 `provenance.json` and `run-summary.json` for every run; the preview chain also
@@ -215,19 +222,23 @@ code no `aconiq run` invocation could reach. See PLAN.md Priority 2.
 - The Nr. 5.3.2 substitution extent, from `schall03_track_features` on the
   `source` feature — the Weichen, Kreuzungen und Haltestellen the 50 km/h
   substitute speed is scoped to.
+- **Rangier- und Umschlagbahnhöfe (Nr. 4.8, Tabelle 10).** A `source` feature
+  carrying `schall03_yard_kind` is a Beiblatt 3 source or Abdrücken, and a track
+  carrying `schall03_yard_movements: true` is a yard movement track (Tabelle 10
+  rows 2 and 3, Beiblatt 1 at 70 km/h); see the `schall03_yard_*` vocabulary in
+  `docs/geojson-schema-v1.md`. A model of a yard alone runs. Such a run is stamped
+  `anlage2-2014-strecke-rangier-v1` /
+  `anlage2-2014-strecke-rangierbahnhof-eisenbahn-strassenbahn`, and `run.log`
+  records the notes of `RangierNotes` (Gummiwalkbremse with K_L = 0 dB,
+  Anreißen und Abbremsen unscaled, the Abdrück speed and loco). Its receiver
+  table carries the total L_r of Gl. 35–36; the Strecke and Rangierbahnhof
+  shares (Gl. 29, Gl. 30) are computed but not yet written to the output or the
+  report. The yard chain is checked by hand calculation only (see Evidence).
 
 ### Library-only, not reachable from the CLI
 
-- **Rangier- und Umschlagbahnhöfe (Nr. 4.8, Phase 20b).** The library computes
-  them: a `NormativeScene` carries Beiblatt 3 sources (`RangierSources`) through
-  the same propagation as the Strecken and returns both shares and the Gl. 35–36
-  total. But there is no GeoJSON representation for them and the run pipeline
-  builds none, so neither the yard share nor Gl. 35–36 combined assessment is
-  reachable from a run. The library also computes Tabelle 10 rows 2, 3 and 5:
-  yard movement tracks (`TrackSegment.Rangier`, Beiblatt 1 at 70 km/h) and
-  Abdrücken (a `RangierSource`, Beiblatt 1 Fz 7 or 8 at the given speed); row 4 is
-  the Beiblatt 3 Kurvenfahrgeräusch. None of them has a GeoJSON representation
-  yet. Gl. 5 areas are not modelled at all.
+- **Flächenschallquellen (Gl. 5, Gl. 7)** of a Rangier- oder Umschlagbahnhof
+  are library functions only; no scene places them.
 - **Measured vehicle data (Nr. 9).** `measured_vehicle.go` accepts it; no input
   format carries it.
 

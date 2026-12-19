@@ -227,7 +227,7 @@ func runSchall03Module(ctx context.Context, input runModuleInput) (runModuleResu
 		return runModuleResult{}, err
 	}
 
-	err = input.mergeProvenance(schall03.ResolvedProvenanceMetadata(result.Engine))
+	err = input.mergeProvenance(schall03.ResolvedProvenanceMetadata(result.Engine, result.Rangier))
 	if err != nil {
 		input.log.addf("failed to record resolved engine in provenance: %v", err)
 
@@ -236,11 +236,8 @@ func runSchall03Module(ctx context.Context, input runModuleInput) (runModuleResu
 
 	persisted, outputHash, finishedAt, err := persistSchall03RunOutputs(
 		input.runDir,
-		result.Outputs,
-		result.Layout,
-		result.SourceCount,
+		result,
 		input.receivers,
-		result.Engine,
 		input.standard.EvidenceTier,
 		input.projection,
 	)
