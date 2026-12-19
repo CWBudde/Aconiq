@@ -381,3 +381,71 @@ func TestOnOwnFacadeStandsOnTheGroundAtTheFacade(t *testing.T) {
 		}
 	}
 }
+
+// Only a wall of the own facade that runs along it and faces the way it does
+// takes a receiver: not another part's wall facing it across a gap within the
+// facade's plane, nor a step a few centimetres long between two stretches of
+// the facade. A receiver on its facade keeps its bits, and one behind it is put
+// on the facade itself.
+func TestOnOwnFacadeTakesOnlyAWallFacingTheKeysWay(t *testing.T) {
+	t.Parallel()
+
+	// ring is one part of building h, as walls and as panels.
+	ring := func(part string, corners ...geo.Point2D) ([]ReflectingWall, []BarrierSegment) {
+		walls := make([]ReflectingWall, 0, len(corners))
+		panels := make([]BarrierSegment, 0, len(corners))
+
+		for i, a := range corners {
+			b := corners[(i+1)%len(corners)]
+			walls = append(walls, ReflectingWall{
+				A: a, B: b, HeightM: 10, Surface: WallSurfaceBuilding,
+				ObstacleID: part, BuildingRef: "h", InteriorSide: geo.RingInteriorSide(corners),
+			})
+			panels = append(panels, BarrierSegment{A: a, B: b, TopHeightM: 10, ObstacleID: part, BuildingRef: "h"})
+		}
+
+		return walls, panels
+	}
+
+	scenes := func(walls []ReflectingWall, panels []BarrierSegment) []NormativeScene {
+		return []NormativeScene{{Walls: walls, Barriers: panels}, {Barriers: panels}, {Walls: walls}}
+	}
+
+	// Part A's street facade on y = 20 from x = −5 to 5, the house behind it;
+	// part B in front of it, its back wall facing A's facade 3 cm away. Part B
+	// is wound the other way round, which must not matter.
+	aWalls, aPanels := ring("h#0", geo.Point2D{X: -5, Y: 20}, geo.Point2D{X: 5, Y: 20}, geo.Point2D{X: 5, Y: 30}, geo.Point2D{X: -5, Y: 30})
+	bWalls, bPanels := ring("h#1", geo.Point2D{X: -5, Y: 19.97}, geo.Point2D{X: -5, Y: 10}, geo.Point2D{X: 5, Y: 10}, geo.Point2D{X: 5, Y: 19.97})
+	key := &geo.FacadeKey{BuildingRef: "h", From: geo.Point2D{X: -5, Y: 20}, To: geo.Point2D{X: 5, Y: 20}}
+
+	for i, scene := range scenes(slices.Concat(aWalls, bWalls), slices.Concat(aPanels, bPanels)) {
+		on := ReceiverInput{ID: "r", Point: geo.Point2D{X: 1.5, Y: 20}, HeightM: 4, OwnFacade: key}
+		if got := scene.onOwnFacade(on); got != on {
+			t.Errorf("two parts, scene %d: on A's facade %v moved to %v, want it where it stands", i, on.Point, got.Point)
+		}
+
+		behind := ReceiverInput{ID: "r", Point: geo.Point2D{X: 1.5, Y: 20.01}, HeightM: 4, OwnFacade: key}
+		if got := scene.onOwnFacade(behind).Point; got != (geo.Point2D{X: 1.5, Y: 20}) {
+			t.Errorf("two parts, scene %d: 1 cm behind A's facade %v moved to %v, want onto A's facade", i, behind.Point, got)
+		}
+	}
+
+	// A facade on y = 20 from x = −5 to 1, then a 2 cm step back, and on along
+	// y = 20.02. The receiver stands 1 cm behind the facade, 5 mm from the step.
+	stepWalls, stepPanels := ring("h#0",
+		geo.Point2D{X: -5, Y: 20}, geo.Point2D{X: 1, Y: 20}, geo.Point2D{X: 1, Y: 20.02}, geo.Point2D{X: 5, Y: 20.02},
+		geo.Point2D{X: 5, Y: 30}, geo.Point2D{X: -5, Y: 30})
+	stepKey := &geo.FacadeKey{BuildingRef: "h", From: geo.Point2D{X: -5, Y: 20}, To: geo.Point2D{X: 1, Y: 20}}
+
+	for i, scene := range scenes(stepWalls, stepPanels) {
+		behind := ReceiverInput{ID: "r", Point: geo.Point2D{X: 0.995, Y: 20.01}, HeightM: 4, OwnFacade: stepKey}
+		if got := scene.onOwnFacade(behind).Point; got.Y != 20 || !(math.Abs(got.X-0.995) < 1e-12) {
+			t.Errorf("step, scene %d: %v moved to %v, want onto the facade at (0.995, 20)", i, behind.Point, got)
+		}
+
+		on := ReceiverInput{ID: "r", Point: geo.Point2D{X: 0.995, Y: 20}, HeightM: 4, OwnFacade: stepKey}
+		if got := scene.onOwnFacade(on); got != on {
+			t.Errorf("step, scene %d: on the facade %v moved to %v, want it where it stands", i, on.Point, got.Point)
+		}
+	}
+}
