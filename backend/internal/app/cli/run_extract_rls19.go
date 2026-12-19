@@ -8,6 +8,7 @@ import (
 
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/roadrail"
 	"github.com/aconiq/backend/internal/roadsplit"
 	rls19road "github.com/aconiq/backend/internal/standards/rls19/road"
 )
@@ -125,8 +126,10 @@ func validateRLS19DirectionalSurfaceTypes(feature modelgeojson.Feature, directio
 
 // extractRLS19RoadSources extracts RLS-19 road sources from the normalized
 // model, applying per-source feature properties as overrides over the run-wide
-// defaults in options. Sources are returned in model feature order, preserving
-// deterministic extraction regardless of worker count. The second return value
+// defaults in options. A rail source is left out and a source marked as both
+// road and rail refused (roadrail.Classify). Sources are returned in model
+// feature order, preserving deterministic extraction regardless of worker
+// count. The second return value
 // is the count of source features that had at least one per-source acoustic
 // override (any key listed in rls19AcousticOverrideKeys).
 const rls19RoadScope = "cli.extractRLS19RoadSources"
@@ -146,26 +149,12 @@ func extractRLS19RoadSources(model modelgeojson.Model, options rls19RoadRunOptio
 	overrideCount := 0
 
 	for featureIndex, feature := range model.Features {
-		if feature.Kind != modelgeojson.FeatureKindSource {
-			continue
+		isRoad, err := isRLS19RoadLineSource(feature, allowedSourceType)
+		if err != nil {
+			return nil, 0, err
 		}
 
-		normalizedSourceType := strings.ToLower(strings.TrimSpace(feature.SourceType))
-		if normalizedSourceType != "" {
-			if _, ok := allowedSourceType[normalizedSourceType]; !ok {
-				return nil, 0, domainerrors.New(
-					domainerrors.KindValidation,
-					rls19RoadScope,
-					fmt.Sprintf("feature %q source_type %q is not supported by selected standard/profile", feature.ID, feature.SourceType),
-					nil,
-				)
-			}
-		}
-
-		// An area source feature is a Parkplatz (§3.4), which
-		// extractRLS19ParkingSources consumes. The guard above has already
-		// refused any source_type that is neither line nor area.
-		if normalizedSourceType == modelgeojson.SourceTypeArea {
+		if !isRoad {
 			continue
 		}
 
@@ -217,6 +206,40 @@ func extractRLS19RoadSources(model modelgeojson.Model, options rls19RoadRunOptio
 	// features. Only the runner can see both source kinds, so it owns the
 	// decision that a model carries no rls19-road source at all.
 	return sources, overrideCount, nil
+}
+
+// isRLS19RoadLineSource reports whether a feature is a line source the road
+// extraction computes. A rail source is left out whatever its source type, so
+// it is asked first: the guard after it would refuse a Schall 03 point source.
+// An area source is a Parkplatz (§3.4), which extractRLS19ParkingSources
+// consumes; any other source type the profile does not support is refused.
+func isRLS19RoadLineSource(feature modelgeojson.Feature, allowedSourceType map[string]struct{}) (bool, error) {
+	if feature.Kind != modelgeojson.FeatureKindSource {
+		return false, nil
+	}
+
+	leftOut, err := roadrail.RLS19LeavesOut(feature)
+	if err != nil {
+		return false, fmt.Errorf("sources: %w", err)
+	}
+
+	if leftOut {
+		return false, nil
+	}
+
+	normalizedSourceType := strings.ToLower(strings.TrimSpace(feature.SourceType))
+	if normalizedSourceType != "" {
+		if _, ok := allowedSourceType[normalizedSourceType]; !ok {
+			return false, domainerrors.New(
+				domainerrors.KindValidation,
+				rls19RoadScope,
+				fmt.Sprintf("feature %q source_type %q is not supported by selected standard/profile", feature.ID, feature.SourceType),
+				nil,
+			)
+		}
+	}
+
+	return normalizedSourceType != modelgeojson.SourceTypeArea, nil
 }
 
 // extractRLS19DirectionalSourceSpecs reads the explicit rls19_directional_sources

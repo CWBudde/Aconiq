@@ -398,6 +398,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Settle which of a run's sources it would compute
+         * @description Answers which of the model's sources a run of `standard_id` with `params` computes, as `aconiq run` settles it on the model it loads (P18 E2): the `rejected` sources it leaves out (`excluded_ids`), the sources it leaves out as another standard's (`left_out_ids` — under `rls19-road` the rail sources, under a `schall03` run whose `schall03_engine` resolves to the normative chain the roads, plants and flight tracks), and how many `proposed` sources it computes (`proposed_count`); a proposed source it leaves out is neither counted nor gated. A normative run over a proposed source it computes is refused unless `allow_unconfirmed` is set, and a source the run can neither compute nor leave out — one marked as both road and rail under `rls19-road` — is refused ahead of that, in the run's words. The run dialog asks it with `allow_unconfirmed` set, so it gates the run on the count. It reads the standard from the server's registry and nothing from the project, and writes nothing. The browser's WebAssembly kernel answers from the same Go code (`aconiq.reviewSources`).
+         */
+        post: operations["reviewSources"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/split-road": {
         parameters: {
             query?: never;
@@ -852,6 +872,37 @@ export interface components {
             inverse: number[];
             /** @description Row-major 3×3 homography from a pixel to (u, z) on the facade, scaled so that w is positive over the photographed facade. */
             matrix: number[];
+        };
+        ReviewSourcesRequest: {
+            /**
+             * @description `--allow-unconfirmed`: answer a normative run over proposed sources rather than refuse it.
+             * @default false
+             */
+            allow_unconfirmed?: boolean;
+            /** @description The CRS the model's coordinates are in. Only the sources' properties are read. */
+            crs: string;
+            /** @description A GeoJSON FeatureCollection in the v1 model schema; only its `kind: source` features are reviewed. */
+            model: Record<string, never>;
+            /** @description The run's parameters, read as `aconiq run` reads them: trimmed, an empty or unset one as its default, an invalid one refused. Only those that decide which sources the run leaves out change the answer — `schall03_engine` — and one the standard does not know is set aside. */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description The standard the run computes, as `GET /api/v1/standards` lists it. */
+            standard_id: string;
+        };
+        ReviewSourcesResponse: {
+            /** @description The `rejected` sources the run leaves out, in model order. */
+            excluded_ids: string[];
+            /** @description The sources the run leaves out as another standard's, apart from the rejected ones. */
+            left_out_ids: string[];
+            /** @description The `source_*_count` and `allow_unconfirmed` keys the run records. */
+            metadata: {
+                [key: string]: string;
+            };
+            /** @description The `proposed` sources the run computes; one it leaves out is not counted. */
+            proposed_count: number;
+            /** @description How many sources are `rejected`: the length of `excluded_ids`. */
+            rejected_count: number;
         };
         /** @description What a run will cost in time. The same JSON `aconiq run --estimate --json` prints under `estimate` and the WASM kernel's `estimate` answers with. */
         RunEstimate: {
@@ -3032,6 +3083,96 @@ export interface operations {
             };
             /** @description Failed to read the provenance file */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reviewSources: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Any non-empty value. A CORS simple request cannot set a custom header, so requiring one forces a preflight, which the origin allowlist then answers or does not. The value is never read. */
+                "X-Aconiq-Client": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewSourcesRequest"];
+            };
+        };
+        responses: {
+            /** @description Which sources the run leaves out, and how many proposed ones it computes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSourcesResponse"];
+                };
+            };
+            /** @description Malformed body, a missing `crs` or `model`, a model that does not normalize, a source whose `review_status` or evidence the run refuses, an unknown standard, a source the run refuses (marked as both road and rail), or a normative run over proposed sources without `allow_unconfirmed` (`bad_request`). The message is the run's. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Missing or invalid bearer token (`unauthorized`). Only reachable when the server was started with --api-token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused before routing: the Host header is not on the allowlist (`forbidden_host`), a state-changing request arrived without the X-Aconiq-Client header (`client_header_required`), or the project manifest named a path outside the project root (`forbidden_path`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Method not allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body exceeds this endpoint's limit (`request_too_large`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body was not sent as the media type this endpoint parses (`unsupported_media_type`) */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The server has no standards registry (`standards_unavailable`) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

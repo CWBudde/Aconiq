@@ -37,6 +37,7 @@ vi.mock("@/wasm/kernel", async () => {
 
 import {
   browserBackend,
+  overpassWayToFeature,
   resetBrowserBackendForTests,
   setReceiverTransportForTests,
 } from "./browser-backend";
@@ -824,6 +825,127 @@ describe.skipIf(skipReason !== null)(
       // The comparison is worth nothing over an empty or unmasked run.
       expect(described.summary["receiver_count"]).toBeGreaterThan(100);
       expect(described.summary["grid_masked_cells"]).toBeGreaterThan(0);
+    });
+  },
+);
+
+// A model imported from OSM holds the railways beside the roads, and an RLS-19
+// run must not compute a track as a road with the run's traffic defaults. The
+// kernel's `reviewSources` names the rail sources (`roadrail.RLS19LeftOut`,
+// which `aconiq run` asks too); the browser leaves them out, and its summary
+// and log count them under the CLI's keys.
+describe.skipIf(skipReason !== null)(
+  "browser RLS-19 run over an OSM railway",
+  () => {
+    const highway = overpassWayToFeature({
+      type: "way",
+      id: 1,
+      tags: { highway: "residential" },
+      geometry: [
+        { lon: 9.73, lat: 52.37 },
+        { lon: 9.732, lat: 52.37 },
+      ],
+    });
+    const railway = overpassWayToFeature({
+      type: "way",
+      id: 2,
+      tags: { railway: "rail" },
+      geometry: [
+        { lon: 9.73, lat: 52.3705 },
+        { lon: 9.732, lat: 52.3705 },
+      ],
+    });
+    const receiver: ModelReceiver = {
+      id: "R1",
+      heightM: 4,
+      geometry: { type: "Point", coordinates: [9.731, 52.3703] },
+    };
+
+    beforeEach(async () => {
+      await clearPersistedState();
+      resetBrowserBackendForTests();
+    });
+
+    async function runOver(
+      ways: GeoJSONFeatureCollection["features"],
+    ): Promise<{
+      summary: Record<string, unknown>;
+      table: ReceiverTable;
+      log: string[];
+    }> {
+      useModelStore.setState({
+        features: normalizeModelGeoJSON({
+          type: "FeatureCollection",
+          features: ways,
+        }).features,
+        receivers: [receiver],
+        calcArea: null,
+        crs: "EPSG:4326",
+      });
+
+      const run = await browserBackend.startRun({
+        standardId: "rls19-road",
+        version: "2019",
+        profile: "default",
+        params: RUN_PARAMS,
+        receiverMode: "custom",
+      });
+      const artifactOf = (kind: string) =>
+        run.artifacts.find((artifact) => artifact.kind === kind)?.id ?? "";
+
+      return {
+        summary: await browserBackend.getArtifactContent<
+          Record<string, unknown>
+        >(artifactOf("run.result.summary")),
+        table: await browserBackend.getArtifactContent<ReceiverTable>(
+          artifactOf("run.result.receiver_table_json"),
+        ),
+        log: (await browserBackend.getRunLog(run.id)).lines,
+      };
+    }
+
+    it("leaves the railway out and computes the road alone", async () => {
+      if (highway === null || railway === null) {
+        throw new Error("the OSM ways did not map to features");
+      }
+      expect(railway.properties["railway"]).toBe("rail");
+
+      const mixed = await runOver([highway, railway]);
+      const road = await runOver([highway]);
+
+      expect(mixed.table.records.map((record) => record.values)).toEqual(
+        road.table.records.map((record) => record.values),
+      );
+      expect(mixed.summary).toMatchObject({
+        source_count: 1,
+        left_out_source_count: 1,
+      });
+      expect(road.summary).not.toHaveProperty("left_out_source_count");
+      expect(
+        mixed.log.some((line) =>
+          line.endsWith(" rls19_left_out_sources=1 ids=osm-way-2"),
+        ),
+      ).toBe(true);
+      expect(
+        road.log.some((line) => line.includes("rls19_left_out_sources")),
+      ).toBe(false);
+    });
+
+    it("refuses a way tagged as both road and rail, in the CLI's words", async () => {
+      if (highway === null) {
+        throw new Error("the OSM way did not map to a feature");
+      }
+
+      await expect(
+        runOver([
+          {
+            ...highway,
+            properties: { ...highway.properties, railway: "tram" },
+          },
+        ]),
+      ).rejects.toThrow(
+        /carries road data \("highway"\) and rail data \("railway"\)/,
+      );
     });
   },
 );

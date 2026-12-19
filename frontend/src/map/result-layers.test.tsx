@@ -497,6 +497,42 @@ describe("ResultLayers", () => {
     expect(state.requests).toHaveLength(1);
   });
 
+  it("leaves a silent receiver off the map, as it does a missing one", async () => {
+    // -999 is the sentinel a Schall 03 yard share carries where it has no
+    // contribution. Drawn, it would be a green "< 40 dB(A)" dot.
+    state.table = {
+      ...TABLE,
+      records: [
+        {
+          id: "R1",
+          x: 6660000,
+          y: 564400000,
+          height_m: 4,
+          values: { LrDay: 62.4, LrNight: 55.1 },
+        },
+        {
+          id: "R2",
+          x: 6661000,
+          y: 564401000,
+          height_m: 4,
+          values: { LrDay: -999, LrNight: 48.3 },
+        },
+      ],
+    };
+    const map = new FakeMap();
+    renderLayers(map);
+
+    await waitFor(() => {
+      expect(levelsOf(drawn(map))).toEqual([62.4]);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "LrNight" }));
+
+    await waitFor(() => {
+      expect(levelsOf(drawn(map))).toEqual([55.1, 48.3]);
+    });
+  });
+
   it("empties the source rather than leaving a run's levels behind", async () => {
     const map = new FakeMap();
     const { rerender } = render(

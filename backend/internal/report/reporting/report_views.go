@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	"github.com/aconiq/backend/internal/results"
 )
 
@@ -80,16 +81,40 @@ func kindCountsFromMap(values map[string]int) []kindCountView {
 	return out
 }
 
+// isSilent reports whether a receiver table value is the silence sentinel
+// rather than a level. The rule is the one the energetic sum reads a sentinel
+// by (acoustics.SilenceThresholdDB, inclusive), so a sentinel any standard
+// writes — acoustics.SilenceDB and the module-local copies of it, all -999 dB
+// — is recognised, and a non-finite value with it.
+func isSilent(value float64) bool {
+	return math.IsNaN(value) || math.IsInf(value, 0) || value <= acoustics.SilenceThresholdDB
+}
+
+// buildIndicatorStats takes min, mean and max of each indicator over the
+// receivers with a level, and counts the silent ones apart. A sentinel is not
+// a level: counted, -999 dB would be every such table's minimum and would
+// drag its mean down by hundreds of decibels.
 func buildIndicatorStats(table results.ReceiverTable) []indicatorView {
+	if len(table.Records) == 0 {
+		return make([]indicatorView, 0)
+	}
+
 	stats := make([]indicatorView, 0, len(table.IndicatorOrder))
 	for _, indicator := range table.IndicatorOrder {
 		minValue := math.Inf(1)
 		maxValue := math.Inf(-1)
 		sum := 0.0
 		count := 0
+		silent := 0
 
 		for _, record := range table.Records {
 			value := record.Values[indicator]
+			if isSilent(value) {
+				silent++
+
+				continue
+			}
+
 			if value < minValue {
 				minValue = value
 			}
@@ -102,20 +127,53 @@ func buildIndicatorStats(table results.ReceiverTable) []indicatorView {
 			count++
 		}
 
-		if count == 0 {
-			continue
+		view := indicatorView{
+			Indicator:   indicator,
+			Unit:        table.Units[indicator],
+			SilentCount: silent,
 		}
 
-		stats = append(stats, indicatorView{
-			Indicator: indicator,
-			Unit:      table.Units[indicator],
-			Min:       minValue,
-			Mean:      sum / float64(count),
-			Max:       maxValue,
-		})
+		if count > 0 {
+			mean := sum / float64(count)
+			view.Min = &minValue
+			view.Mean = &mean
+			view.Max = &maxValue
+		}
+
+		stats = append(stats, view)
 	}
 
 	return stats
+}
+
+// indicatorSilentNote names each indicator with silent receivers and how
+// many of the table's receivers they were, or "" when there were none.
+func indicatorSilentNote(stats []indicatorView, receiverCount int) string {
+	parts := make([]string, 0, len(stats))
+	for _, stat := range stats {
+		if stat.SilentCount == 0 {
+			continue
+		}
+
+		parts = append(parts, fmt.Sprintf("%s %d of %d", stat.Indicator, stat.SilentCount, receiverCount))
+	}
+
+	if len(parts) == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("Silent receivers (no contribution, written as %s dB) are left out of Min, Mean and Max: %s.",
+		formatDB(acoustics.SilenceDB), strings.Join(parts, ", "))
+}
+
+// formatStat renders one of min, mean and max for the markdown and HTML
+// tables: three decimals, or a dash where the indicator has no level.
+func formatStat(value *float64) string {
+	if value == nil {
+		return "–"
+	}
+
+	return strconv.FormatFloat(*value, 'f', 3, 64)
 }
 
 func optionalInt(value any) *int {

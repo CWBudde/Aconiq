@@ -119,6 +119,7 @@ vi.mock("@/wasm/kernel", () => ({
       reviewSources: () =>
         Promise.resolve({
           excluded_ids: [],
+          left_out_ids: [],
           proposed_count: 0,
           rejected_count: 0,
           metadata: {},

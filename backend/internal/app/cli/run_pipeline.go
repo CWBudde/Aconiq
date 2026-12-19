@@ -172,7 +172,7 @@ func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (
 
 	// The sources a person rejected are left out, and a normative run over
 	// sources nobody confirmed is refused, before the row exists.
-	inputs, sources, err := reviewRunSources(inputs, resolvedStandard, req.facade.allowUnconfirmed)
+	inputs, sources, err := reviewRunSources(inputs, resolvedStandard, resolvedParams, req.facade.allowUnconfirmed)
 	if err != nil {
 		return preparedRun{}, err
 	}

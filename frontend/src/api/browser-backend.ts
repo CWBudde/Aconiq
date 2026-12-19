@@ -47,9 +47,11 @@ import type { Point2D } from "@/model/geometry";
 import { buildParkingSources, polygonParts } from "@/model/rls19-parking";
 import { buildRasterBinary } from "@/model/raster-bin";
 import { buildReceiverTableCSV } from "@/model/receiver-csv";
+import { isComputedLevel } from "@/results/level";
 import { gridReceiverAt, materializeGrid } from "@/model/receiver-grid";
 import { type AconiqKernel, cancelKernel, getKernel } from "@/wasm/kernel";
-import { CancelledErrorName } from "@/wasm/kernel-client";
+import { CancelledErrorName, WorkerLostErrorName } from "@/wasm/kernel-client";
+import { SourceReviewRefusal } from "./api-error";
 import type {
   AnyComputeRequest,
   Barrier,
@@ -61,6 +63,8 @@ import type {
   FootprintMaskRequest,
   PlaceWindowRequest,
   PlaceWindowResponse,
+  ReviewSourcesRequest,
+  ReviewSourcesResponse,
   SplitRoadRequest,
   SplitRoadResponse,
   PhotoTransform,
@@ -998,6 +1002,26 @@ function toLineStrings(coords: unknown): Point2D[][] {
   return lines;
 }
 
+/**
+ * The ids a run listing names: `cli.leftOutSourcesListed`.
+ */
+const LEFT_OUT_SOURCES_LISTED = 20;
+
+/**
+ * The run-log line `cli.logLeftOutSources` writes for the rail sources an
+ * RLS-19 run left out — the count and the first 20 ids, `,…` past them — and
+ * nothing when there are none. Which sources they are is the kernel's answer;
+ * this only spells the line.
+ */
+export function leftOutSourcesLog(at: string, ids: string[]): string[] {
+  if (ids.length === 0) return [];
+  const listed = ids.slice(0, LEFT_OUT_SOURCES_LISTED).join(",");
+  const suffix = ids.length > LEFT_OUT_SOURCES_LISTED ? ",…" : "";
+  return [
+    `${at} rls19_left_out_sources=${String(ids.length)} ids=${listed}${suffix}`,
+  ];
+}
+
 export function buildRoadSources(
   features: ModelFeature[],
   params: Record<string, string>,
@@ -1566,9 +1590,12 @@ function makeArtifact(
 // Receiver values are an open Record, and stored runs are replayed from
 // IndexedDB, so an indicator can legitimately be absent (e.g. a run written
 // by an older build). Render it as an empty cell instead of throwing, matching
-// how buildReceiverTableCSV already handles missing indicators.
+// how buildReceiverTableCSV already handles missing indicators. A silent
+// receiver — the -999 dB sentinel, see `@/results/level` — has no level to
+// preview either, and gets the same empty cell rather than "-999.0".
 function formatIndicator(values: Record<string, number>, key: string): string {
-  return values[key]?.toFixed(1) ?? "";
+  const value = values[key];
+  return isComputedLevel(value) ? value.toFixed(1) : "";
 }
 
 /**
@@ -1830,6 +1857,11 @@ async function computeRLS19Road(
       // and the opt-in, under `cli.receiverSet.withSources`'s keys, each only
       // when it applies.
       ...sourceReview.metadata,
+      // The rail sources the run left out, under the key `aconiq run` writes
+      // (`cli.leftOutSourceCountKey`), and like it only when there are any.
+      ...(sourceReview.left_out_ids.length > 0
+        ? { left_out_source_count: sourceReview.left_out_ids.length }
+        : undefined),
       reporting_precision_db: 0.1,
       // The CLI's own key names (`cli.provenanceProjectCRSKey` and
       // `provenanceComputeCRSKey`), because results are expressed in the
@@ -1927,6 +1959,7 @@ async function computeRLS19Road(
         `${startedAt} run started`,
         `${startedAt} model=browser`,
         `${startedAt} rls19_road_sources=${String(sources.length)}`,
+        ...leftOutSourcesLog(startedAt, sourceReview.left_out_ids),
         `${startedAt} rls19_parking_sources=${String(parking.sources.length)}`,
         `${startedAt} rls19_buildings=${String(buildings.length)}`,
         `${startedAt} receivers=${String(receiverCount)}`,
@@ -2072,7 +2105,13 @@ async function prepareRLS19Request(
     standard_id: spec.standardId,
     ...(spec.allowUnconfirmed === true ? { allow_unconfirmed: true } : {}),
   });
-  const excluded = new Set(sourceReview.excluded_ids);
+  // An RLS-19 run also leaves out the rail sources the kernel names apart
+  // from the rejected ones — `roadrail.RLS19LeftOut`, which the CLI's
+  // extraction asks too — so an OSM railway is never computed as a road.
+  const excluded = new Set([
+    ...sourceReview.excluded_ids,
+    ...sourceReview.left_out_ids,
+  ]);
   const features = computeModel.features.filter(
     (feature) => !(feature.kind === "source" && excluded.has(feature.id)),
   );
@@ -2378,6 +2417,29 @@ export const browserBackend = {
   async splitRoad(req: SplitRoadRequest): Promise<SplitRoadResponse> {
     const kernel = await getKernel();
     return kernel.splitRoad(req);
+  },
+
+  async reviewSources(
+    req: ReviewSourcesRequest,
+  ): Promise<ReviewSourcesResponse> {
+    // A kernel that will not load is a failure to ask, not the run's
+    // refusal, and is passed on as it came.
+    const kernel = await getKernel();
+    try {
+      return await kernel.reviewSources(req);
+    } catch (error) {
+      // So is a worker that died or was cancelled under the call. What is
+      // left is the kernel answering the call with an error: the run's own
+      // refusal, in its words.
+      if (
+        error instanceof Error &&
+        error.name !== WorkerLostErrorName &&
+        error.name !== CancelledErrorName
+      ) {
+        throw new SourceReviewRefusal(error.message);
+      }
+      throw error;
+    }
   },
 
   async rectifyFacade(req: PhotoTransform): Promise<Rectification> {

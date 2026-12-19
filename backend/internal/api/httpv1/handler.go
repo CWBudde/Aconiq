@@ -255,6 +255,7 @@ func (h Handler) routes() *http.ServeMux {
 	mux.HandleFunc("/api/v1/facades/windows", h.handleFacadeWindowsPropose)
 	mux.HandleFunc("/api/v1/facades/rectify", h.handleFacadeRectify)
 	mux.HandleFunc("/api/v1/sources/split-road", h.handleSplitRoad)
+	mux.HandleFunc("/api/v1/sources/review", h.handleReviewSources)
 	mux.HandleFunc("/", h.handleNotFound)
 
 	return mux

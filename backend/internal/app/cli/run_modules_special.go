@@ -11,6 +11,7 @@ import (
 	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/numeric"
 	"github.com/aconiq/backend/internal/results"
+	"github.com/aconiq/backend/internal/roadrail"
 	bebexposure "github.com/aconiq/backend/internal/standards/beb/exposure"
 	"github.com/aconiq/backend/internal/standards/iso9613"
 	rls19road "github.com/aconiq/backend/internal/standards/rls19/road"
@@ -84,6 +85,7 @@ func extractRLS19Scene(input runModuleInput, roadSources []rls19road.RoadSource)
 type rls19RoadRun struct {
 	roadSources         []rls19road.RoadSource
 	sourceOverrideCount int
+	leftOutSourceCount  int
 	barriers            []rls19road.Barrier
 	parkingSources      []rls19road.ParkingSource
 	receivers           []geo.PointReceiver
@@ -108,6 +110,13 @@ func prepareRLS19RoadRun(input runModuleInput) (rls19RoadRun, error) {
 		return rls19RoadRun{}, err
 	}
 
+	// The extraction has refused a source marked as both road and rail, so
+	// this only names the rail sources it left out.
+	leftOutSources, err := roadrail.RLS19LeftOut(input.model)
+	if err != nil {
+		return rls19RoadRun{}, fmt.Errorf("sources: %w", err)
+	}
+
 	scene, err := extractRLS19Scene(input, roadSources)
 	if err != nil {
 		return rls19RoadRun{}, err
@@ -123,6 +132,7 @@ func prepareRLS19RoadRun(input runModuleInput) (rls19RoadRun, error) {
 	}
 
 	input.log.addf("rls19_road_sources=%d", len(roadSources))
+	logRLS19LeftOutSources(input.log, leftOutSources)
 	input.log.addf("rls19_sources_with_feature_overrides=%d", sourceOverrideCount)
 	input.log.addf("rls19_barriers=%d", len(scene.barriers))
 	input.log.addf("rls19_buildings=%d", len(scene.buildings))
@@ -140,6 +150,7 @@ func prepareRLS19RoadRun(input runModuleInput) (rls19RoadRun, error) {
 	return rls19RoadRun{
 		roadSources:         roadSources,
 		sourceOverrideCount: sourceOverrideCount,
+		leftOutSourceCount:  len(leftOutSources),
 		barriers:            scene.barriers,
 		parkingSources:      scene.parkingSources,
 		receivers:           receivers,
@@ -170,9 +181,15 @@ func runRLS19RoadModule(ctx context.Context, input runModuleInput) (runModuleRes
 		return runModuleResult{}, err
 	}
 
+	counts := rls19SourceCounts{
+		road:             len(roadSources),
+		featureOverrides: sourceOverrideCount,
+		parking:          len(parkingSources),
+		leftOut:          run.leftOutSourceCount,
+	}
+
 	persisted, outputHash, finishedAt, err := persistRLS19RoadRunOutputs(
-		input.runDir, receiverOutputs, layout, len(roadSources), sourceOverrideCount,
-		len(parkingSources), input.receivers, input.standard.EvidenceTier, input.projection,
+		input.runDir, receiverOutputs, layout, counts, input.receivers, input.standard.EvidenceTier, input.projection,
 	)
 	if err != nil {
 		input.log.addf("failed to persist outputs: %v", err)

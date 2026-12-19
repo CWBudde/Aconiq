@@ -680,8 +680,15 @@ func Descriptor() framework.StandardDescriptor {
 						// Tracks are lines; the Beiblatt 3 sources of a
 						// Rangier- oder Umschlagbahnhof are lines or points.
 						SupportedSourceTypes: []string{"line", "point"},
-						SupportedIndicators:  []string{IndicatorLrDay, IndicatorLrNight},
-						ParameterSchema:      parameterSchema(),
+						// L_r day and night on every run. The four L_pAeq
+						// shares after them — Strecke and Rangier, day and
+						// night — appear only on a run whose scene computes a
+						// Rangier- oder Umschlagbahnhof (IndicatorOrder(true));
+						// a Strecke-only run writes the two totals alone. A
+						// share with no contribution at a receiver is the
+						// silenceDB sentinel, not a level.
+						SupportedIndicators: IndicatorOrder(true),
+						ParameterSchema:     parameterSchema(),
 					},
 				},
 			},

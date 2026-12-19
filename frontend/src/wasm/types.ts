@@ -594,21 +594,30 @@ export interface CustomReceiversResponse {
 
 /**
  * `wasmkernel.ReviewSourcesRequest`: a run's sources as a v1 model in `crs`,
- * the run's compute CRS, the standard it computes, and `--allow-unconfirmed`.
+ * the run's compute CRS, the standard it computes, its run parameters and
+ * `--allow-unconfirmed`. `params` matter only where they decide which sources
+ * the run leaves out — `schall03_engine` — and an unset one reads as the
+ * standard's default, as `aconiq run` resolves it.
  */
 export interface ReviewSourcesRequest {
   crs: string;
   model: unknown;
   standard_id: string;
+  params?: Record<string, string>;
   allow_unconfirmed?: boolean;
 }
 
 /**
  * Which sources a run leaves out (rejected), how many proposed ones it
  * computes, and the provenance keys `aconiq run` records for both.
+ * `left_out_ids` are the other sources it leaves out, apart from the rejected
+ * ones (`roadrail.RunLeaveOut`): under `rls19-road` the rail sources, under a
+ * `schall03` run whose engine resolves to the normative chain the roads,
+ * plants and flight tracks, and empty under any other run.
  */
 export interface ReviewSourcesResponse {
   excluded_ids: string[];
+  left_out_ids: string[];
   proposed_count: number;
   rejected_count: number;
   metadata: Record<string, string>;

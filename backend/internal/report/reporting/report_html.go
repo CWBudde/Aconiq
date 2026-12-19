@@ -9,7 +9,7 @@ import (
 )
 
 func writeHTML(path string, ctx reportContext) error {
-	tmpl, err := template.New("report-html").Parse(htmlTemplate)
+	tmpl, err := template.New("report-html").Funcs(template.FuncMap{"stat": formatStat}).Parse(htmlTemplate)
 	if err != nil {
 		return fmt.Errorf("parse html template: %w", err)
 	}
@@ -148,8 +148,9 @@ const htmlTemplate = `<!doctype html>
   {{if .Indicators}}
   <table>
     <thead><tr><th>Indicator</th><th>Unit</th><th>Min</th><th>Mean</th><th>Max</th></tr></thead>
-    <tbody>{{range .Indicators}}<tr><td>{{.Indicator}}</td><td>{{.Unit}}</td><td>{{printf "%.3f" .Min}}</td><td>{{printf "%.3f" .Mean}}</td><td>{{printf "%.3f" .Max}}</td></tr>{{end}}</tbody>
+    <tbody>{{range .Indicators}}<tr><td>{{.Indicator}}</td><td>{{.Unit}}</td><td>{{stat .Min}}</td><td>{{stat .Mean}}</td><td>{{stat .Max}}</td></tr>{{end}}</tbody>
   </table>
+  {{if .IndicatorSilentNote}}<p>{{.IndicatorSilentNote}}</p>{{end}}
   {{else}}
   <p>No receiver statistics were available.</p>
   {{end}}

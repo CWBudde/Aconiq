@@ -22,9 +22,7 @@ func persistRLS19RoadRunOutputs(
 	runDir string,
 	outputs []rls19road.ReceiverOutput,
 	layout results.GridLayout,
-	sourceCount int,
-	sourceOverrideCount int,
-	parkingSourceCount int,
+	counts rls19SourceCounts,
 	receivers receiverSet,
 	tier framework.EvidenceTier,
 	projection computeProjection,
@@ -42,10 +40,17 @@ func persistRLS19RoadRunOutputs(
 		modelVersion:   rls19road.BuiltinDataPackVersion,
 		indicatorOrder: []string{rls19road.IndicatorLrDay, rls19road.IndicatorLrNight},
 		decorateSummary: func(summary map[string]any) {
-			summary["sources_with_feature_acoustics_overrides"] = sourceOverrideCount
+			summary["sources_with_feature_acoustics_overrides"] = counts.featureOverrides
 			// Reported separately because source_count counts line sources: a
 			// Parkplatz-only run would otherwise show source_count 0 on success.
-			summary["parking_source_count"] = parkingSourceCount
+			summary["parking_source_count"] = counts.parking
+			// The rail sources the run left out (roadrail.RLS19LeftOut), the
+			// key a Schall 03 yard run counts its left-out roads under. Only
+			// when there are any, so a model without them summarises as before.
+			if counts.leftOut > 0 {
+				summary[leftOutSourceCountKey] = counts.leftOut
+			}
+
 			summary["reporting_precision_db"] = rls19road.ReportingPrecisionDB
 		},
 		receiver:   func(output rls19road.ReceiverOutput) geo.PointReceiver { return output.Receiver },
@@ -59,8 +64,22 @@ func persistRLS19RoadRunOutputs(
 		export: exportBundle(scope, "export RLS-19 road results", rls19road.ExportResultBundle, outputs, layout),
 	}
 
-	return persistReceiverRunOutputs(plan, runDir, outputs, layout, sourceCount, receivers, tier, projection)
+	return persistReceiverRunOutputs(plan, runDir, outputs, layout, counts.road, receivers, tier, projection)
 }
+
+// rls19SourceCounts are the source counts an RLS-19 run summary carries:
+// the road sources (source_count), those with feature-level acoustics, the
+// Parkplätze and the rail sources left out.
+type rls19SourceCounts struct {
+	road             int
+	featureOverrides int
+	parking          int
+	leftOut          int
+}
+
+// leftOutSourceCountKey is the run-summary key of the sources a run left out
+// as another standard's.
+const leftOutSourceCountKey = "left_out_source_count"
 
 // schall03RangierSummaryKey is the run-summary key of a yard run's
 // schall03.RangierSummary, which the report reads.

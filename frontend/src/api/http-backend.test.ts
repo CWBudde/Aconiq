@@ -4,6 +4,7 @@ import {
   ERROR_CODE_EXPORT_INSIDE_RUN,
   ERROR_CODE_NOT_FOUND,
   asAPIRequestError,
+  isSourceReviewRefusal,
 } from "./api-error";
 import type {
   ModelResponse,
@@ -343,6 +344,78 @@ describe("httpBackend.splitRoad", () => {
     expect(init.method).toBe("POST");
     expect(init.body).toBe(JSON.stringify(req));
     expect(result).toEqual(answer);
+  });
+});
+
+describe("httpBackend.reviewSources", () => {
+  it("posts the sources to the review endpoint and returns its answer", async () => {
+    const answer = {
+      excluded_ids: [],
+      left_out_ids: ["traced-road"],
+      proposed_count: 0,
+      rejected_count: 0,
+      metadata: {},
+    };
+    const mock = stubFetch(jsonResponse(answer));
+    const req = {
+      crs: "EPSG:4326",
+      model: { type: "FeatureCollection", features: [] },
+      standard_id: "schall03",
+      params: { schall03_engine: "auto" },
+      allow_unconfirmed: true,
+    };
+
+    const result = await httpBackend.reviewSources(req);
+
+    const [url, init] = requestOf(mock);
+    expect(url).toBe(apiURL("/api/v1/sources/review"));
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(JSON.stringify(req));
+    expect(result).toEqual(answer);
+  });
+
+  const reviewRequest = {
+    crs: "EPSG:4326",
+    model: { type: "FeatureCollection", features: [] },
+    standard_id: "rls19-road",
+    allow_unconfirmed: true,
+  };
+
+  it("rejects with the run's refusal on a 400 bad_request, in its words", async () => {
+    const refusal =
+      'sources: run.sources: source feature "tram-street" carries road data ("highway") and rail data ("railway")';
+    stubFetch(jsonResponse(envelope("bad_request", refusal), 400));
+
+    const error: unknown = await httpBackend
+      .reviewSources(reviewRequest)
+      .catch((cause: unknown) => cause);
+
+    expect(isSourceReviewRefusal(error)).toBe(true);
+    expect((error as Error).message).toBe(refusal);
+  });
+
+  it("does not read a server or network failure as the run's refusal", async () => {
+    stubFetch(
+      jsonResponse(
+        envelope("standards_unavailable", "standards registry not configured"),
+        503,
+      ),
+    );
+    const unavailable: unknown = await httpBackend
+      .reviewSources(reviewRequest)
+      .catch((cause: unknown) => cause);
+    expect(unavailable).toBeInstanceOf(Error);
+    expect(isSourceReviewRefusal(unavailable)).toBe(false);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockRejectedValue(new TypeError("Failed to fetch")),
+    );
+    const offline: unknown = await httpBackend
+      .reviewSources(reviewRequest)
+      .catch((cause: unknown) => cause);
+    expect(offline).toBeInstanceOf(Error);
+    expect(isSourceReviewRefusal(offline)).toBe(false);
   });
 });
 

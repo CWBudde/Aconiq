@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   AlertCircle,
@@ -72,6 +72,7 @@ import {
   type ParameterGroupKey,
 } from "@/run/parameter-meta";
 import { useGridExtent } from "@/run/use-grid-extent";
+import { useSourceReview } from "@/run/use-source-review";
 import { useRunSetupSelection } from "@/run/use-run-setup-selection";
 import { getStandardDescription, getStandardLabel } from "@/run/standards-meta";
 import { m } from "@/i18n/messages";
@@ -267,7 +268,12 @@ function RunSetupForm({
   const receiversFacadeLinked = useModelStore((s) =>
     receiversCarryFacadeReview(s.receivers),
   );
-  const proposedSources = useModelStore((s) => proposedSourceCount(s.features));
+  // Every proposed source in the model. The gate reads the run's own count
+  // once the backend has answered (`useSourceReview`); until then it reads
+  // this, so nothing becomes startable before that answer is in.
+  const modelProposedSources = useModelStore((s) =>
+    proposedSourceCount(s.features),
+  );
   const calcArea = useModelStore((s) => s.calcArea);
   // Where a run reads the saved model, starting one with unsaved edits would
   // silently compute the project's older copy. The same save the header
@@ -330,6 +336,34 @@ function RunSetupForm({
   // The opt-in is offered, and so sent, only for a normative standard: the
   // only kind whose run refuses unconfirmed points.
   const facadeNormative = selectedStandard?.evidence_tier === "normative";
+  // Which sources the run computes is the run's call, not this dialog's: an
+  // RLS-19 run leaves a proposed rail line out, a normative Schall 03 run a
+  // road, and neither is gated nor under the automatic grid. Asked of any
+  // standard, since every run leaves its rejected sources out, but only over
+  // a model the dialog can read.
+  const sourceReview = useSourceReview(
+    selectedStandard !== undefined && !hydrationFailed
+      ? effectiveStandardId
+      : null,
+    params,
+  );
+  const proposedSources =
+    sourceReview.status === "ready"
+      ? sourceReview.proposedCount
+      : modelProposedSources;
+  // The run would refuse its sources whatever the user ticks — a source
+  // marked as both road and rail — so the refusal is shown and the run held.
+  const sourcesRefused =
+    sourceReview.status === "refused" ? sourceReview.message : null;
+  // The sources the run leaves out — rejected, or another standard's — which
+  // its automatic grid is not laid over either.
+  const reviewedOutSources = useMemo(
+    () =>
+      sourceReview.status === "ready"
+        ? new Set([...sourceReview.excludedIds, ...sourceReview.leftOutIds])
+        : null,
+    [sourceReview],
+  );
   // A custom run is refused over unconfirmed facade points too, so it offers
   // the same opt-in — where a placed receiver carries anything the gate reads.
   // And so is any run over sources traced from imagery that nobody confirmed
@@ -339,11 +373,13 @@ function RunSetupForm({
     (receiverMode === "facade" ||
       (receiverMode === "custom" && receiversFacadeLinked) ||
       proposedSources > 0);
-  const sourcesBlocked = sourceOptInMissing(
-    proposedSources,
-    facadeNormative,
-    facadeDraft.allowUnconfirmed,
-  );
+  const sourcesBlocked =
+    sourcesRefused !== null ||
+    sourceOptInMissing(
+      proposedSources,
+      facadeNormative,
+      facadeDraft.allowUnconfirmed,
+    );
   // A facade run the backend can only refuse is not sent, nor estimated:
   // incomplete, or normative over generated (always proposed) points without
   // the opt-in.
@@ -355,7 +391,13 @@ function RunSetupForm({
   // mode: a custom receiver set is the points the user placed, and no
   // resolution describes it. The projection it needs runs once per model, not
   // once per keystroke — see `useGridExtent`.
-  const gridExtent = useGridExtent(receiverMode === "auto-grid");
+  //
+  // Laid over the sources the run computes once `reviewSources` has said
+  // which those are, and over every source until then.
+  const gridExtent = useGridExtent(
+    receiverMode === "auto-grid",
+    reviewedOutSources,
+  );
 
   // Asked of the capability, not of the mode: cancelling here means
   // terminating the kernel this tab owns. The API's `startRun` is pending only
@@ -808,6 +850,18 @@ function RunSetupForm({
                   {m.action_retry()}
                 </Button>
               </div>
+            </Callout>
+          ) : null}
+
+          {/* The run's own refusal of the sources, in its words. Gates the
+              run action. */}
+          {sourcesRefused !== null && !modelBlocksRun ? (
+            <Callout
+              variant="destructive"
+              icon={AlertCircle}
+              data-testid="source-review-refused"
+            >
+              {sourcesRefused}
             </Callout>
           ) : null}
 

@@ -9,7 +9,7 @@ import (
 )
 
 func writeMarkdown(path string, ctx reportContext) error {
-	tmpl, err := texttemplate.New("report-markdown").Parse(markdownTemplate)
+	tmpl, err := texttemplate.New("report-markdown").Funcs(texttemplate.FuncMap{"stat": formatStat}).Parse(markdownTemplate)
 	if err != nil {
 		return fmt.Errorf("parse markdown template: %w", err)
 	}
@@ -94,7 +94,9 @@ No map/image artifacts were available for this run export.
 {{if .Indicators}}
 | Indicator | Unit | Min | Mean | Max |
 | --- | --- | ---: | ---: | ---: |
-{{range .Indicators}}| {{.Indicator}} | {{.Unit}} | {{printf "%.3f" .Min}} | {{printf "%.3f" .Mean}} | {{printf "%.3f" .Max}} |
+{{range .Indicators}}| {{.Indicator}} | {{.Unit}} | {{stat .Min}} | {{stat .Mean}} | {{stat .Max}} |
+{{end}}{{if .IndicatorSilentNote}}
+{{.IndicatorSilentNote}}
 {{end}}
 {{else}}
 No receiver statistics were available.

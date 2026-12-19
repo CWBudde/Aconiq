@@ -134,7 +134,7 @@ func executeRunEstimate(cmd *cobra.Command, state commandState, req runCommandRe
 
 	// The run's gates, in the run's order: an estimate of a run that would be
 	// refused is refused in the same words.
-	inputs, _, err = reviewRunSources(inputs, standard, req.facade.allowUnconfirmed)
+	inputs, _, err = reviewRunSources(inputs, standard, params, req.facade.allowUnconfirmed)
 	if err != nil {
 		return err
 	}

@@ -23,6 +23,12 @@ export const ERROR_CODE_EXPERIMENTAL_OPT_IN_REQUIRED =
 export const ERROR_CODE_NOT_FOUND = "not_found";
 
 /**
+ * A request the server refused as malformed or invalid — for
+ * `POST /api/v1/sources/review`, the run's own refusal of its sources.
+ */
+export const ERROR_CODE_BAD_REQUEST = "bad_request";
+
+/**
  * The project loaded but holds no model yet. Mirrors `errorCodeModelNotFound`
  * in `backend/internal/api/httpv1/handler.go`, which answers 404 with it.
  *
@@ -78,6 +84,32 @@ export class APIRequestError extends Error {
     this.hint = error.hint;
     this.details = error.details;
   }
+}
+
+/**
+ * The run's own refusal of its sources, as `reviewSources` answers it: a
+ * source it can neither compute nor leave out, or a normative run over a
+ * proposed source without the opt-in — in the words `aconiq run` refuses
+ * with.
+ *
+ * Its own type because the caller has to tell it from a failure to ask: a
+ * refusal holds the run until the model changes, while a server restarting,
+ * a dropped connection or a kernel that would not load says nothing about the
+ * run and is asked again. The API's 400 `bad_request` and the kernel's
+ * rejection of the call are refusals; everything else is not.
+ */
+export class SourceReviewRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SourceReviewRefusal";
+  }
+}
+
+/** Whether `error` is the run's own refusal of its sources. */
+export function isSourceReviewRefusal(
+  error: unknown,
+): error is SourceReviewRefusal {
+  return error instanceof Error && error.name === "SourceReviewRefusal";
 }
 
 /**

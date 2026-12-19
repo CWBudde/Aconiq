@@ -65,8 +65,11 @@ What a run does with them is `internal/sourcereview`'s, on both targets: a
 `rejected` source is left out of every run, and a normative run over a
 `proposed` one is refused unless it passes `--allow-unconfirmed` (the API's and
 MCP's `allow_unconfirmed`), the opt-in that lifts the facade-receiver gate too.
-With the opt-in, provenance and the run summary carry `source_proposed_count`;
-`source_rejected_count` is recorded whenever a source was left out.
+A `proposed` source the run leaves out as another standard's — a rail line
+under `rls19-road`, a road under the normative Schall 03 chain — is neither
+refused nor counted as proposed, only as left out. With the opt-in, provenance
+and the run summary carry `source_proposed_count`; `source_rejected_count` is
+recorded whenever a source was left out.
 
 ### `building` Features
 
@@ -422,6 +425,20 @@ geometry conventions from feature properties.
   reflects the larger per-direction correction.
 - A `source` feature with `source_type: area` under `rls19-road` is a Parkplatz,
   not a road; see the next section.
+- A rail source is left out, the mirror of the Schall 03 rule below: a `source`
+  carrying a rail marker (`railway`, a `rail_*` or `schall03_*` key, or a
+  `*_trains_per_hour` count) and no road data — whatever its `source_type`, so a
+  model may hold the tracks and Rangier sources a Schall 03 run computes.
+  The road data are the road keys of that rule: `highway`, `lane_count`,
+  `street_width_m`, `speed_pkw_kph`, `speed_lkw1_kph`, `speed_lkw2_kph`,
+  `speed_krad_kph`, and any `road_*`, `rls19_*` or `traffic_*` key other than a
+  train count. An empty value marks nothing. `run.log` counts the sources left
+  out and names the first 20: `rls19_left_out_sources=N ids=…`, and the run
+  summary counts them as `left_out_source_count` (written only when there are
+  any). A source carrying both road data and a rail marker is refused, naming
+  both keys. A line with neither is a road and takes the run-wide traffic
+  defaults. Browser mode applies the same rule through the kernel's
+  `reviewSources` (`roadrail`).
 
 A surface/speed pairing that Tabelle 4a crosses out is refused rather than
 computed as `D_StrO = 0` — `OPA` at or below 60 km/h, for instance. The error

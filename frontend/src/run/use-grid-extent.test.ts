@@ -1,8 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
-import { resetComputeModelCacheForTests } from "@/model/compute-crs";
+import {
+  resetComputeModelCacheForTests,
+  resolveComputeModel,
+} from "@/model/compute-crs";
 import { useModelStore } from "@/model/model-store";
+import { resolveGridExtent } from "@/model/grid-estimate";
 import type { CalcArea, ModelFeature } from "@/model/types";
 import { useGridExtent } from "./use-grid-extent";
 
@@ -93,6 +97,90 @@ beforeEach(() => {
   projection.canReproject = true;
   projection.requests = [];
   projection.respond = projection.doubled;
+});
+
+/** A rail line far longer than the roads, which an RLS-19 run leaves out. */
+const LONG_RAIL: ModelFeature = {
+  id: "rail",
+  kind: "source",
+  sourceType: "line",
+  properties: { railway: "rail" },
+  geometry: {
+    type: "LineString",
+    coordinates: [
+      [-500, 0],
+      [1000, 400],
+    ],
+  },
+};
+
+const REJECTED_ROAD: ModelFeature = {
+  id: "gone",
+  kind: "source",
+  sourceType: "line",
+  properties: { review_status: "rejected" },
+  geometry: {
+    type: "LineString",
+    coordinates: [
+      [0, -300],
+      [10, -300],
+    ],
+  },
+};
+
+describe("useGridExtent over the sources the run computes", () => {
+  it("leaves out the sources the run leaves out, as the run's own extent does", async () => {
+    loadModel({ features: [ROAD, LONG_RAIL, REJECTED_ROAD] });
+    const leftOut = new Set(["rail", "gone"]);
+    const { result } = renderHook(() => useGridExtent(true, leftOut));
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
+    // The run's extent, derived as a browser run derives it
+    // (`prepareRLS19Request`): the whole workspace projected, the sources
+    // `reviewSources` named set aside, `resolveGridExtent` over the rest —
+    // the sources `aconiq run` builds its grid from, too.
+    const store = useModelStore.getState();
+    const computeModel = await resolveComputeModel(
+      { transform: projection.doubled },
+      {
+        features: store.features,
+        receivers: store.receivers,
+        calcArea: store.calcArea,
+        crs: store.crs,
+      },
+    );
+    const runExtent = resolveGridExtent({
+      features: computeModel.features.filter(
+        (feature) => !(feature.kind === "source" && leftOut.has(feature.id)),
+      ),
+      calcArea: computeModel.calcArea,
+    });
+    expect(runExtent).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+    expect(result.current).toEqual({ status: "ready", extent: runExtent });
+  });
+
+  it("spans every source while the run's answer is not in", async () => {
+    loadModel({ features: [ROAD, LONG_RAIL] });
+    const { result } = renderHook(() => useGridExtent(true, null));
+
+    await waitFor(() => {
+      expect(result.current).toEqual({
+        status: "ready",
+        extent: { minX: -1000, minY: 0, maxX: 2000, maxY: 800 },
+      });
+    });
+  });
+
+  it("has no extent when the run leaves out every source", async () => {
+    loadModel({ features: [LONG_RAIL] });
+    const { result } = renderHook(() => useGridExtent(true, new Set(["rail"])));
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("no-extent");
+    });
+  });
 });
 
 describe("useGridExtent", () => {

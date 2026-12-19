@@ -3,9 +3,10 @@
 // must not quietly assess over one nobody confirmed.
 //
 // It is the one implementation of that rule. `aconiq run` and its estimate
-// call it on the model they load, and the WASM kernel's `reviewSources`
-// answers the browser from it, so both targets refuse in the same words and
-// leave out the same sources.
+// call it on the model they load, and Answer — behind the WASM kernel's
+// `reviewSources` and `POST /api/v1/sources/review` — answers the run dialog
+// and a browser run from it, so every target refuses in the same words and
+// leaves out the same sources.
 package sourcereview
 
 import (
@@ -30,11 +31,25 @@ type Result struct {
 	// Excluded names the rejected sources, in model order.
 	Excluded []string
 
+	// LeftOut names the sources the run's standard leaves out (LeaveOut), in
+	// the order the rule named them. They stay in Model, for the standard's
+	// extraction to drop as it always has; a rejected source is only in
+	// Excluded.
+	LeftOut []string
+
 	// Proposed counts the sources the run computes although nobody has
 	// confirmed them; only a run that opted in, or a non-normative one, gets
-	// this far with any.
+	// this far with any. A proposed source the standard leaves out is not
+	// counted: the run never computes it.
 	Proposed int
 }
+
+// LeaveOut is a standard's rule for the sources its run leaves out as another
+// standard's — an RLS-19 run's rail lines, a normative Schall 03 run's roads.
+// It is handed the model without its rejected sources and names the sources
+// it leaves out, or refuses the model; Review returns that refusal unchanged.
+// nil leaves nothing out.
+type LeaveOut func(model modelgeojson.Model) ([]string, error)
 
 // Review leaves a model's rejected sources out and refuses a normative run
 // over proposed ones unless it opted in (allowUnconfirmed, the
@@ -43,11 +58,18 @@ type Result struct {
 // as it always was; so is a confirmed one. A non-normative standard assesses
 // nothing, so it runs over proposed sources and only counts them.
 //
+// The gate and the count cover the sources the run computes: the standard's
+// leaveOut rule is asked first, about the model without its rejected sources,
+// and a proposed source it leaves out is neither refused nor counted. Its
+// refusal comes before the gate's.
+//
 // A review_status Review does not know is refused rather than read as
 // absent: the kernel hands it models nothing has validated.
-func Review(model modelgeojson.Model, standard framework.ResolvedProfile, allowUnconfirmed bool) (Result, error) {
+func Review(model modelgeojson.Model, standard framework.ResolvedProfile, allowUnconfirmed bool, leaveOut LeaveOut) (Result, error) {
 	result := Result{Model: model}
 	result.Model.Features = make([]modelgeojson.Feature, 0, len(model.Features))
+
+	var proposed []string
 
 	for _, feature := range model.Features {
 		status, err := reviewStatus(feature)
@@ -61,10 +83,30 @@ func Review(model modelgeojson.Model, standard framework.ResolvedProfile, allowU
 
 			continue
 		case geo.ReviewStatusProposed:
-			result.Proposed++
+			proposed = append(proposed, feature.ID)
 		}
 
 		result.Model.Features = append(result.Model.Features, feature)
+	}
+
+	if leaveOut != nil {
+		leftOut, err := leaveOut(result.Model)
+		if err != nil {
+			return Result{}, err
+		}
+
+		result.LeftOut = leftOut
+	}
+
+	leftOut := make(map[string]struct{}, len(result.LeftOut))
+	for _, id := range result.LeftOut {
+		leftOut[id] = struct{}{}
+	}
+
+	for _, id := range proposed {
+		if _, isLeftOut := leftOut[id]; !isLeftOut {
+			result.Proposed++
+		}
 	}
 
 	if result.Proposed == 0 || allowUnconfirmed || standard.EvidenceTier != framework.EvidenceTierNormative {

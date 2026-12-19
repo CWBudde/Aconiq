@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/aconiq/backend/internal/geo"
+	"github.com/aconiq/backend/internal/roadrail"
 	"github.com/aconiq/backend/internal/standards/schall03"
 )
 
@@ -206,7 +207,7 @@ func TestSchall03EngineResolvesNormativeOnAYardOnlyModel(t *testing.T) {
 
 	model := decodeNormativeModel(t, "["+rangierPointFeature+"]")
 
-	if !modelHasSchall03NormativeTracks(model) {
+	if !roadrail.HasSchall03NormativeTracks(model) {
 		t.Fatal("a model with a Rangier source reports no normative sources")
 	}
 

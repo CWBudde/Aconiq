@@ -13,6 +13,8 @@
  * argument list and therefore no ceiling.
  */
 
+import { isComputedLevel } from "./level";
+
 /** The part of a receiver record a summary reads. */
 export interface SummarisableRecord {
   values: Record<string, number>;
@@ -34,6 +36,13 @@ export interface IndicatorSummary {
  * the same `?? 0` the table cells and the sort comparator apply — the three
  * have to agree, or a card describes a column the user cannot see.
  *
+ * A silent receiver — the -999 dB sentinel a standard writes where nothing
+ * reaches it, see `level.ts` — is left out: it is not a level, and counted it
+ * would be every such column's minimum and drag the mean hundreds of decibels
+ * down. A missing indicator is not silence and still reads as 0, above. An
+ * indicator silent at every receiver has no figures at all: its min, max and
+ * mean are NaN, which the level formatter prints as the missing-value dash.
+ *
  * An empty table gives every indicator a zeroed card rather than no card, so
  * the row of cards keeps its shape while a filter is being typed.
  *
@@ -50,21 +59,26 @@ export function summariseIndicators(
     min: Number.POSITIVE_INFINITY,
     max: Number.NEGATIVE_INFINITY,
     sum: 0,
+    count: 0,
   }));
 
   for (const record of records) {
     for (const a of acc) {
-      const value = record.values[a.ind] ?? 0;
+      const raw = record.values[a.ind];
+      if (raw !== undefined && !isComputedLevel(raw)) continue;
+      const value = raw ?? 0;
       if (value < a.min) a.min = value;
       if (value > a.max) a.max = value;
       a.sum += value;
+      a.count += 1;
     }
   }
 
-  const count = records.length;
-  return acc.map(({ ind, min, max, sum }) =>
-    count === 0
-      ? { ind, min: 0, max: 0, mean: 0 }
-      : { ind, min, max, mean: sum / count },
-  );
+  return acc.map(({ ind, min, max, sum, count }) => {
+    if (records.length === 0) return { ind, min: 0, max: 0, mean: 0 };
+    if (count === 0) {
+      return { ind, min: Number.NaN, max: Number.NaN, mean: Number.NaN };
+    }
+    return { ind, min, max, mean: sum / count };
+  });
 }

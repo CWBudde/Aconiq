@@ -67,6 +67,10 @@ type reportContext struct {
 	Parameters []kvPairView    `json:"parameters"`
 	Maps       []rasterMapView `json:"maps"`
 	Indicators []indicatorView `json:"indicators"`
+	// IndicatorSilentNote says, below the stats table, how many receivers of
+	// each indicator were silent and so left out of its figures; empty, and
+	// absent from the JSON, on a run without a silent receiver.
+	IndicatorSilentNote string `json:"indicator_silent_note,omitempty"`
 	// Rangier is the yard of a Schall 03 run over a Rangier- oder
 	// Umschlagbahnhof; nil on any other run, whose report it leaves as it was.
 	Rangier    *rangierView    `json:"schall03_rangier,omitempty"`
@@ -111,10 +115,16 @@ type indicatorView struct {
 	// Unit belongs on the row because it varies by row: beb-exposure lists
 	// two decibel indicators beside six counts. A single unit above the table
 	// was true of neither.
-	Unit string  `json:"unit"`
-	Min  float64 `json:"min"`
-	Mean float64 `json:"mean"`
-	Max  float64 `json:"max"`
+	Unit string `json:"unit"`
+	// Min, Mean and Max are taken over the receivers with a level. They are
+	// nil — null in the JSON, a dash in the renderings — for an indicator
+	// silent at every receiver, where there is no level to take them over.
+	Min  *float64 `json:"min"`
+	Mean *float64 `json:"mean"`
+	Max  *float64 `json:"max"`
+	// SilentCount is how many receivers carried the silence sentinel rather
+	// than a level for this indicator, and were left out of the figures.
+	SilentCount int `json:"silent_count,omitempty"`
 }
 
 // rangierView is the yard section of a Schall 03 run's report. The numbers
@@ -264,6 +274,8 @@ func buildContext(opts BuildOptions, generatedAt time.Time) (reportContext, erro
 
 	if hasTable {
 		ctx.Indicators = buildIndicatorStats(table)
+		ctx.IndicatorSilentNote = indicatorSilentNote(ctx.Indicators, len(table.Records))
+
 		if ctx.ReceiverCount == "" {
 			ctx.ReceiverCount = strconv.Itoa(len(table.Records))
 		}

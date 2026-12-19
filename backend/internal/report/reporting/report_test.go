@@ -1013,3 +1013,163 @@ func TestBuildRunReportWithoutAYardStatesNone(t *testing.T) {
 		}
 	}
 }
+
+// A receiver with no contribution carries the -999 dB silence sentinel, not a
+// level: the stats are taken over the levels only, the silent receivers are
+// counted per indicator in every rendering, and an indicator silent at every
+// receiver has no min, mean or max at all.
+func TestBuildRunReportLeavesSilentReceiversOutOfStats(t *testing.T) {
+	t.Parallel()
+
+	bundleDir := t.TempDir()
+	receiverPath := filepath.Join(bundleDir, "receivers.json")
+
+	indicators := []string{"LrDay", "LpAeqDayRangier", "LpAeqNightRangier"}
+	table := results.ReceiverTable{
+		IndicatorOrder: indicators,
+		Units:          results.UniformUnits(indicators, results.UnitDecibel),
+		Records: []results.ReceiverRecord{
+			{ID: "rx-1", HeightM: 4, Values: map[string]float64{"LrDay": 50, "LpAeqDayRangier": 48, "LpAeqNightRangier": -999}},
+			{ID: "rx-2", HeightM: 4, Values: map[string]float64{"LrDay": 56, "LpAeqDayRangier": -999, "LpAeqNightRangier": -999}},
+			{ID: "rx-3", HeightM: 4, Values: map[string]float64{"LrDay": 53, "LpAeqDayRangier": 44, "LpAeqNightRangier": -999}},
+		},
+	}
+
+	err := results.SaveReceiverTableJSON(receiverPath, table)
+	if err != nil {
+		t.Fatalf("write receiver table: %v", err)
+	}
+
+	report, err := BuildRunReport(BuildOptions{
+		BundleDir:         bundleDir,
+		Project:           project.Project{ProjectID: "proj-10", Name: "Yard"},
+		Run:               project.Run{ID: "run-10", ScenarioID: "default", Status: "completed"},
+		ReceiverTablePath: receiverPath,
+		GeneratedAt:       time.Unix(500, 0),
+	})
+	if err != nil {
+		t.Fatalf("build report: %v", err)
+	}
+
+	silentNote := "Silent receivers (no contribution, written as -999 dB) are left out of Min, Mean and Max: LpAeqDayRangier 1 of 3, LpAeqNightRangier 3 of 3."
+
+	for path, parts := range map[string][]string{
+		report.MarkdownPath: {
+			"| LrDay | dB | 50.000 | 53.000 | 56.000 |",
+			"| LpAeqDayRangier | dB | 44.000 | 46.000 | 48.000 |",
+			"| LpAeqNightRangier | dB | – | – | – |",
+			silentNote,
+		},
+		report.HTMLPath: {
+			"<tr><td>LpAeqDayRangier</td><td>dB</td><td>44.000</td><td>46.000</td><td>48.000</td></tr>",
+			"<tr><td>LpAeqNightRangier</td><td>dB</td><td>–</td><td>–</td><td>–</td></tr>",
+			silentNote,
+		},
+		report.TypstPath: {
+			silentNote,
+		},
+	} {
+		rendered, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+
+		if strings.Contains(string(rendered), "-999.000") {
+			t.Errorf("%s counts the silence sentinel as a level:\n%s", filepath.Base(path), rendered)
+		}
+
+		for _, part := range parts {
+			if !strings.Contains(string(rendered), part) {
+				t.Errorf("%s does not contain %q:\n%s", filepath.Base(path), part, rendered)
+			}
+		}
+	}
+
+	payload, err := os.ReadFile(report.ContextPath)
+	if err != nil {
+		t.Fatalf("read report context: %v", err)
+	}
+
+	var context struct {
+		Indicators []struct {
+			Indicator   string   `json:"indicator"`
+			Min         *float64 `json:"min"`
+			Mean        *float64 `json:"mean"`
+			Max         *float64 `json:"max"`
+			SilentCount int      `json:"silent_count"`
+		} `json:"indicators"`
+		SilentNote string `json:"indicator_silent_note"`
+	}
+
+	err = json.Unmarshal(payload, &context)
+	if err != nil {
+		t.Fatalf("decode context json: %v", err)
+	}
+
+	if len(context.Indicators) != 3 {
+		t.Fatalf("report context indicators = %+v", context.Indicators)
+	}
+
+	day := context.Indicators[1]
+	if day.Min == nil || *day.Min != 44 || day.Mean == nil || *day.Mean != 46 || day.Max == nil || *day.Max != 48 || day.SilentCount != 1 {
+		t.Errorf("LpAeqDayRangier stats = %+v", day)
+	}
+
+	night := context.Indicators[2]
+	if night.Min != nil || night.Mean != nil || night.Max != nil || night.SilentCount != 3 {
+		t.Errorf("LpAeqNightRangier stats = %+v, want null figures and 3 silent", night)
+	}
+
+	if context.Indicators[0].SilentCount != 0 {
+		t.Errorf("LrDay silent count = %d, want 0", context.Indicators[0].SilentCount)
+	}
+
+	if context.SilentNote != silentNote {
+		t.Errorf("report context silent note = %q, want %q", context.SilentNote, silentNote)
+	}
+}
+
+// A run without a silent receiver writes the report it always wrote: no
+// silent count in the context and no silence note in any rendering.
+func TestBuildRunReportWithoutSilentReceiversStatesNone(t *testing.T) {
+	t.Parallel()
+
+	bundleDir := t.TempDir()
+	receiverPath := filepath.Join(bundleDir, "receivers.json")
+
+	indicators := []string{"LrDay"}
+	table := results.ReceiverTable{
+		IndicatorOrder: indicators,
+		Units:          results.UniformUnits(indicators, results.UnitDecibel),
+		Records: []results.ReceiverRecord{
+			{ID: "rx-1", HeightM: 4, Values: map[string]float64{"LrDay": 50}},
+		},
+	}
+
+	err := results.SaveReceiverTableJSON(receiverPath, table)
+	if err != nil {
+		t.Fatalf("write receiver table: %v", err)
+	}
+
+	report, err := BuildRunReport(BuildOptions{
+		BundleDir:         bundleDir,
+		Project:           project.Project{ProjectID: "proj-11", Name: "Strecke"},
+		Run:               project.Run{ID: "run-11", ScenarioID: "default", Status: "completed"},
+		ReceiverTablePath: receiverPath,
+		GeneratedAt:       time.Unix(500, 0),
+	})
+	if err != nil {
+		t.Fatalf("build report: %v", err)
+	}
+
+	for _, path := range []string{report.MarkdownPath, report.HTMLPath, report.TypstPath, report.ContextPath} {
+		rendered, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+
+		if strings.Contains(string(rendered), "Silent receivers") || strings.Contains(string(rendered), "silent_") {
+			t.Errorf("%s states silent receivers:\n%s", filepath.Base(path), rendered)
+		}
+	}
+}

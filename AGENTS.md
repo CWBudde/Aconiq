@@ -169,12 +169,26 @@ worth knowing before writing browser-mode code:
   with their properties, already in the compute CRS, and `compute-crs.ts` moves a receiver's
   `facade.from` / `to` there with it, as `modelgeojson.Reproject` does. The frontend must not
   decide which hand-placed point a run may assess.
-- **`reviewSources`** settles which of a run's sources it computes through `sourcereview.Review`,
-  the call `aconiq run` and its estimate make on the model they load (P18 E2): it names the
-  `rejected` sources for the caller to leave out, and refuses a normative run over a `proposed`
-  one unless `allow_unconfirmed` is set, in the run's words. Every browser run asks it before it
-  builds a single source, and writes the `source_*_count` keys it answers into the run summary.
-  The frontend must not decide which traced source a run may compute.
+- **`reviewSources`** settles which of a run's sources it computes through `sourcereview.Answer`
+  — the code `POST /api/v1/sources/review` answers from, over `sourcereview.Review`, the call
+  `aconiq run` and its estimate make on the model they load (P18 E2): it names the
+  `rejected` sources for the caller to leave out (`excluded_ids`), and refuses a normative run over
+  a `proposed` one it computes unless `allow_unconfirmed` is set, in the run's words. It names the
+  sources the run leaves out as another standard's apart, in `left_out_ids` — a proposed one among
+  them is neither refused nor counted — through `roadrail.RunLeaveOut`, the rule `aconiq run`
+  passes too: for `rls19-road` the rail sources, refusing a source marked as both road and rail
+  ahead of the gate; for `schall03`, which it answers for although it does not run it, the roads,
+  plants and flight tracks when the request's `params` resolve `schall03_engine` to the normative
+  chain (`roadrail.ResolveSchall03Engine`, over params normalised through the standard's schema as
+  the run normalises them). Every browser run asks it
+  before it builds a single source, leaves out both lists, writes the `source_*_count` keys it
+  answers into the run summary, and counts `left_out_ids` as the CLI does
+  (`left_out_source_count`, `rls19_left_out_sources=N ids=…`). The run dialog asks it in both
+  modes, through `backend.reviewSources`, with `allow_unconfirmed` set and only the parameters
+  `roadrail.LeaveOutParams` names: it holds a normative run on the `proposed_count` that answers,
+  and on the run's refusal, shown in its words; while the answer is out it counts every proposed
+  source. The frontend must not decide which traced source a run may
+  compute, nor which line is a rail line.
 - **`facadeElevation`** unfolds one building for the facade elevation view through
   `facadeset.Elevation`, which `POST /api/v1/facades/elevation` answers from too: each canonical
   edge with its length and the bearing it faces, the storeys' slab heights facade mode places at,
@@ -253,6 +267,7 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 | `report/export/`            | Export formats: GeoTIFF, COG, GeoPackage, contour GeoJSON/GPKG, and the format matrix                              |
 | `report/reporting/`         | Offline report generation: `report-context.json`, `report.md`, `report.html`, `report.typ`, optional PDF           |
 | `results/`                  | Result containers: raster API + binary/JSON persistence, receiver table API + CSV/JSON                             |
+| `roadrail/`                 | Road versus rail data on a source; which sources an RLS-19 or a normative Schall 03 run leaves out, and why        |
 | `roadsplit/`                | A line road split into its two direction groups, offset by their lanes, traffic divided by the forward share       |
 | `runestimate/`              | Run-time estimate: stratified kernel probe, extrapolation, chunk-schedule replay; standards opt in via `Kernel`    |
 | `sourcereview/`             | Which sources a run computes: rejected ones left out, a normative run over proposed ones refused without opt-in    |
@@ -318,6 +333,7 @@ POST /api/v1/facades/window            a window drawn in a facade's frame, keyed
 POST /api/v1/facades/windows           add windows proposed from an image to the saved model (`expected_hash` required; only new ids)
 POST /api/v1/facades/rectify           a facade photo's four corners, solved into the homography that draws it onto the facade
 POST /api/v1/sources/split-road        one line road split into its direction groups (`roadsplit`); reads no project, writes nothing
+POST /api/v1/sources/review            which of a run's sources it computes (`sourcereview.Answer`); reads no project, writes nothing
 GET  /api/v1/openapi.json
 ```
 

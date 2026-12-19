@@ -10,6 +10,7 @@ import (
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/roadrail"
 	"github.com/aconiq/backend/internal/standards/schall03"
 )
 
@@ -84,42 +85,42 @@ func appendSchall03Source(
 	featureIndex int,
 	allowedSourceType map[string]struct{},
 ) error {
-	classified := classifySchall03Source(feature)
+	classified := roadrail.ClassifySchall03(feature.Properties)
 
-	switch classified.class {
-	case schall03SourceTrackAndRangier:
+	switch classified.Class {
+	case roadrail.Schall03TrackAndRangier:
 		return validationErrorf(
 			"feature %q carries both %q and %q: a track's movements are its %s (with %s: true on a yard track); "+
 				"a Rangier source is a separate feature",
 			feature.ID, propSchall03RangierKind, propSchall03Operations,
 			propSchall03Operations, propSchall03RangierMovements,
 		)
-	case schall03SourceRangier:
+	case roadrail.Schall03Rangier:
 		err := checkSchall03SourceType(feature, allowedSourceType)
 		if err != nil {
 			return err
 		}
 
 		return appendSchall03RangierSources(scene, feature, featureIndex)
-	case schall03SourceTrack:
+	case roadrail.Schall03Track:
 		return appendSchall03Segments(scene, feature, featureIndex, allowedSourceType)
-	case schall03SourceOther:
+	case roadrail.Schall03Other:
 		scene.LeftOutSources = append(scene.LeftOutSources, feature.ID)
 
 		return nil
-	case schall03SourceOtherAndRail:
+	case roadrail.Schall03OtherAndRail:
 		return validationErrorf(
 			"source feature %q carries another standard's data (%q) and rail data (%q), so it is neither left out "+
 				"as another standard's source nor computed as a track. If it is a track, give it %q (see "+
 				"docs/geojson-schema-v1.md); otherwise remove the property that does not belong",
-			feature.ID, classified.otherKey, classified.railKey, propSchall03Operations,
+			feature.ID, classified.OtherKey, classified.RailKey, propSchall03Operations,
 		)
-	case schall03SourceRail:
+	case roadrail.Schall03Rail:
 		return validationErrorf(
 			"source feature %q is a rail line (it carries %q) without %q, so the normative Schall 03 chain has "+
 				"nothing to compute it from. Give it %q, or %q for a source of a Rangier- oder Umschlagbahnhof "+
 				"(see docs/geojson-schema-v1.md)",
-			feature.ID, classified.railKey, propSchall03Operations, propSchall03Operations, propSchall03RangierKind,
+			feature.ID, classified.RailKey, propSchall03Operations, propSchall03Operations, propSchall03RangierKind,
 		)
 	default:
 		return validationErrorf(

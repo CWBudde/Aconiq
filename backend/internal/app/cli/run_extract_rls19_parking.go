@@ -9,6 +9,7 @@ import (
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/roadrail"
 	rls19road "github.com/aconiq/backend/internal/standards/rls19/road"
 )
 
@@ -29,7 +30,8 @@ const rls19ParkingScope = "cli.extractRLS19ParkingSources"
 // extractRLS19ParkingSources extracts RLS-19 §3.4 Parkplatz sources from the
 // normalized model. A Parkplatz is an `area` source feature with a single
 // Polygon: the polygon supplies both the Stellplatzfläche P and the centroid
-// the lot is propagated from, so neither has to be asserted by hand.
+// the lot is propagated from, so neither has to be asserted by hand. A rail
+// area is left out like any rail source (roadrail.Classify).
 //
 // Sources are returned in model feature order, so extraction is deterministic
 // regardless of worker count. The second return value is every polygon vertex,
@@ -45,6 +47,15 @@ func extractRLS19ParkingSources(model modelgeojson.Model) ([]rls19road.ParkingSo
 		}
 
 		if strings.ToLower(strings.TrimSpace(feature.SourceType)) != modelgeojson.SourceTypeArea {
+			continue
+		}
+
+		leftOut, err := roadrail.RLS19LeavesOut(feature)
+		if err != nil {
+			return nil, nil, fmt.Errorf("sources: %w", err)
+		}
+
+		if leftOut {
 			continue
 		}
 
