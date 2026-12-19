@@ -30,11 +30,12 @@ import (
 // the receiver. That end of the path then stands in a pocket that is closed on
 // this side, the court of a U-shaped house say. Nor does it where the string
 // would run through a part that meets the line behind the source or beyond the
-// receiver only, such as the other wing of that court. This side then has the
-// way round one corner of the obstacle: the outermost one of a closed obstacle,
-// a free end of an open one. The true way is longer as a rule, so the level
-// comes out higher. A wall that coils round an end like a spiral breaks that
-// rule; deviation 8 of the conformance document has the limits.
+// receiver only, such as the other wing of that court. The ways round such an
+// obstacle are the shortest of the two winding classes with the shortest ways
+// (pocket_ways.go), on both sides; see pullStrings. Where the classes cannot
+// be counted round it, a wall that crosses itself say, the closed side keeps
+// the way round one corner (singleCorner), with the limits deviation 8 of the
+// conformance document gives.
 //
 // # The facade a receiver stands at
 //
@@ -88,8 +89,8 @@ type obstaclePanel struct {
 	a, b int // indices of the vertices
 
 	// atReceiver marks a panel the receiver stands at: one of its own facade,
-	// or one through its point.
-	atReceiver bool
+	// or one through its point. facade marks one of its own facade.
+	atReceiver, facade bool
 }
 
 // vertexKey quantises a plan-view coordinate so that two panels meeting at a
@@ -168,7 +169,7 @@ func (o *obstacle) add(panel *BarrierSegment, seen map[vertexKey]int) {
 	}
 
 	o.panels = append(o.panels, obstaclePanel{
-		a: vertex(panel.A), b: vertex(panel.B), atReceiver: panel.transparent || panel.touchesReceiver,
+		a: vertex(panel.A), b: vertex(panel.B), atReceiver: panel.transparent || panel.touchesReceiver, facade: panel.transparent,
 	})
 }
 
@@ -234,6 +235,12 @@ type legObstacle struct {
 	// inYard marks a leg that starts or ends in one of the obstacle's
 	// courtyards. There is no way round anything then. See yard.go.
 	inYard bool
+
+	// pocket is the ways round the obstacle from the winding classes, once
+	// searched, a pair for each choice among tied classes; pocketOK reports
+	// whether the search had an answer.
+	pocket             [][2]pocketWay
+	searched, pocketOK bool
 }
 
 // place puts the obstacle into the unfolded frame.
@@ -468,15 +475,241 @@ type sideWay struct {
 	corners []stringCorner
 	// open reports whether there is a way on this side.
 	open bool
+	// pocket reports whether an obstacle closes a pocket on this path and has
+	// a say in the way on this side.
+	pocket bool
 }
 
-// pullString pulls the string round the counting obstacles on one side.
-func (s *pathShielding) pullString(side pathSide) {
+// pullStrings pulls the strings round the counting obstacles on both sides,
+// and goes round the pockets.
+//
+// The strings are pulled round everything first, and which obstacles close a
+// pocket is told from these, on both sides, before any way is replaced: the
+// order of the obstacles along the path must not decide it.
+//
+// An obstacle that closes a pocket on one side has both its ways from the
+// winding classes (pocket_ways.go). The string on each side is then pulled
+// round the others only, and each side has the longest of these ways, no
+// shorter than the way round any one of the obstacles. An obstacle the classes
+// cannot be counted round keeps the corner of singleCorner on the side it
+// closes, against the string round everything.
+func (s *pathShielding) pullStrings() {
+	for side := range s.sides {
+		s.pullString(pathSide(side), false)
+	}
+
+	if !s.findPocketObstacles() {
+		return
+	}
+
+	searched := s.searchPockets()
+
+	for side := range s.sides {
+		if searched {
+			s.pullString(pathSide(side), true)
+		}
+	}
+
+	if !s.choosePocketWays() {
+		for side := range s.sides {
+			s.goRoundPockets(pathSide(side))
+		}
+	}
+}
+
+// choosePocketWays goes round the pockets where an obstacle has tied winding
+// classes, and reports whether it did.
+//
+// The ways of tied classes are equally long, but which of them is the second
+// side decides which side it is the longest way on. Each choice is tried, and
+// the one kept leaves the shorter ways on the path, the shorter of the two
+// first: it lets the most sound through, which is the safe side. That does not
+// depend on which end of the path is the source, as the order of the classes
+// does. Ways as long as pocketTied says are equal, and of choices that leave
+// equal ways the first is kept, the classes that wind less often first.
+func (s *pathShielding) choosePocketWays() bool {
+	choices := 1
+	for k := range s.pockets {
+		choices *= max(len(s.pockets[k].alts), 1)
+	}
+
+	if choices == 1 {
+		return false
+	}
+
+	var (
+		base    [2][]stringCorner
+		best    [2][]stringCorner
+		bestM   [2]float64
+		bestOpn [2]bool
+	)
+
+	for side := range s.sides {
+		base[side] = slices.Clone(s.sides[side].corners)
+	}
+
+	for choice := range min(choices, maxPocketChoices) {
+		rest := choice
+
+		for k := range s.pockets {
+			p := &s.pockets[k]
+			if len(p.alts) > 0 {
+				p.ways, rest = p.alts[rest%len(p.alts)], rest/len(p.alts)
+			}
+		}
+
+		var shortM [2]float64
+
+		for side := range s.sides {
+			way := &s.sides[side]
+			way.corners, way.open = append(way.corners[:0], base[side]...), true
+			s.goRoundPockets(pathSide(side))
+
+			shortM[side] = math.Inf(1)
+			if way.open {
+				shortM[side] = stringLength(s.totalM, way.corners...)
+			}
+		}
+
+		if shortM[0] > shortM[1] {
+			shortM[0], shortM[1] = shortM[1], shortM[0]
+		}
+
+		if choice == 0 || leavesShorter(shortM, bestM) {
+			bestM = shortM
+
+			for side := range s.sides {
+				best[side], bestOpn[side] = append(best[side][:0], s.sides[side].corners...), s.sides[side].open
+			}
+		}
+	}
+
+	for side := range s.sides {
+		s.sides[side].corners, s.sides[side].open = append(s.sides[side].corners[:0], best[side]...), bestOpn[side]
+	}
+
+	return true
+}
+
+// maxPocketChoices is how many choices among tied classes are tried on a path.
+const maxPocketChoices = 16
+
+// leavesShorter reports whether the ways a choice leaves, the shorter first,
+// are shorter than those of another, ways as long as pocketTied says being
+// equal.
+func leavesShorter(m, than [2]float64) bool {
+	for i := range m {
+		if !pocketTied(m[i], than[i]) || math.IsInf(m[i], 1) != math.IsInf(than[i], 1) {
+			return m[i] < than[i]
+		}
+	}
+
+	return false
+}
+
+// findPocketObstacles lists the counting obstacles that close a pocket, and
+// reports whether there are any.
+func (s *pathShielding) findPocketObstacles() bool {
+	s.pockets = s.pockets[:0]
+
+	for _, i := range s.counting {
+		o := &s.obstacles[i]
+
+		var closes [2]bool
+		for side := range closes {
+			closes[side] = o.closed[side] || o.isCut(pathSide(side), s.totalM, s.sides[side].corners)
+		}
+
+		if closes[leftSide] || closes[rightSide] {
+			s.pockets = append(s.pockets, pocketObstacle{index: i, closes: closes})
+		}
+	}
+
+	return len(s.pockets) > 0
+}
+
+// searchPockets finds the ways round each obstacle that closes a pocket, and
+// reports whether any has them. The ways round one obstacle do not depend on
+// what else counts, so each is searched once on a path.
+func (s *pathShielding) searchPockets() bool {
+	searched := false
+
+	for k := range s.pockets {
+		p := &s.pockets[k]
+
+		o := &s.obstacles[p.index]
+		if !o.searched {
+			o.pocket, o.pocketOK = o.pocketWays(&s.search, s.totalM, s.legs[o.leg].endsPath(), o.pocket[:0])
+			o.searched = true
+		}
+
+		p.alts, p.searched = nil, o.pocketOK
+		if p.searched {
+			p.alts, p.ways = o.pocket, o.pocket[0]
+		}
+
+		searched = searched || p.searched
+	}
+
+	return searched
+}
+
+// goRoundPockets makes the way on one side no shorter than the way round any
+// one obstacle that closes a pocket.
+func (s *pathShielding) goRoundPockets(side pathSide) {
 	way := &s.sides[side]
-	way.corners, way.open = way.corners[:0], true
+	way.pocket = true
+	lengthM := stringLength(s.totalM, way.corners...)
+
+	for k := range s.pockets {
+		p := &s.pockets[k]
+
+		corners := p.ways[side].corners
+		if !p.searched {
+			if !p.closes[side] {
+				continue
+			}
+
+			corner, ok := s.obstacles[p.index].singleCorner(side, s.totalM)
+			if !ok {
+				way.open = false
+
+				return
+			}
+
+			corners = []stringCorner{corner}
+		}
+
+		if m := stringLength(s.totalM, corners...); m > lengthM {
+			way.corners, lengthM = append(way.corners[:0], corners...), m
+		}
+	}
+}
+
+// pocketObstacle is a counting obstacle that closes a pocket on a path.
+type pocketObstacle struct {
+	index int
+	// closes marks the sides it closes.
+	closes [2]bool
+	// ways are its ways from the winding classes, where searched: one of
+	// alts, the pairs to choose from where classes are tied.
+	ways     [2]pocketWay
+	alts     [][2]pocketWay
+	searched bool
+}
+
+// pullString pulls the string round the counting obstacles on one side: round
+// all of them, or round all but those whose ways come from the winding classes.
+func (s *pathShielding) pullString(side pathSide, butSearched bool) {
+	way := &s.sides[side]
+	way.corners, way.open, way.pocket = way.corners[:0], true, false
 	s.around = s.around[:0]
 
 	for _, i := range s.counting {
+		if butSearched && slices.ContainsFunc(s.pockets, func(p pocketObstacle) bool { return p.index == i && p.searched }) {
+			continue
+		}
+
 		o := &s.obstacles[i]
 		for _, v := range o.placed {
 			if v.side == side && !v.hidden && !v.leaves {
@@ -495,27 +728,6 @@ func (s *pathShielding) pullString(side pathSide) {
 			if geo.Distance(c.point(), other.point()) <= onLineToleranceM {
 				c.topM = max(c.topM, other.topM)
 			}
-		}
-	}
-
-	lengthM := stringLength(s.totalM, way.corners...)
-
-	for _, i := range s.counting {
-		o := &s.obstacles[i]
-		if !o.closed[side] && !o.isCut(side, s.totalM, way.corners) {
-			continue
-		}
-
-		corner, ok := o.singleCorner(side, s.totalM)
-		if !ok {
-			way.open = false
-
-			return
-		}
-
-		// The way is no shorter than the string round everything else.
-		if m := stringLength(s.totalM, corner); m > lengthM {
-			way.corners, lengthM = append(way.corners[:0], corner), m
 		}
 	}
 }
@@ -628,7 +840,8 @@ func (o *legObstacle) isCut(side pathSide, totalM float64, corners []stringCorne
 }
 
 // singleCorner is the corner that stands for the way round an obstacle on a
-// side where no string can be pulled: of a closed obstacle the outermost, of an
+// side where no string can be pulled, where the winding classes cannot be
+// counted round it (pocketWays): of a closed obstacle the outermost, of an
 // open one a free end, and of several the one with the least detour. An open
 // obstacle may have no end on this side. The way past it is then round its other
 // end, the one that the other side's string does not pass: it lies on that side,

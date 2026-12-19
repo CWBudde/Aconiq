@@ -92,6 +92,8 @@ type pathShielding struct {
 	// ways round those in pulledFor.
 	counting, pulledFor []int
 	sides               [2]sideWay
+	pockets             []pocketObstacle
+	search              pocketSearch
 
 	onLeg        []BarrierCrossing
 	obstructing  []BarrierCrossing
@@ -260,8 +262,7 @@ func (s *pathShielding) ways(sourceHeightM, receiverHeightM float64, agrBandValu
 	// The strings do not depend on the heights, only on what they go round.
 	if !slices.Equal(s.pulledFor, s.counting) {
 		s.pulledFor = append(s.pulledFor[:0], s.counting...)
-		s.pullString(leftSide)
-		s.pullString(rightSide)
+		s.pullStrings()
 	}
 
 	for i := range s.sides {
