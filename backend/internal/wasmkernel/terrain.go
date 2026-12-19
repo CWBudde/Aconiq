@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/terrain"
+	"github.com/aconiq/backend/internal/numeric"
 	"github.com/aconiq/backend/internal/standards/rls19/road"
 )
 
@@ -155,7 +157,12 @@ func (s *TerrainStore) Apply(
 	cfg.TerrainModel = model
 
 	if len(receivers) > 0 {
-		cfg.ReceiverTerrainZ = TerrainAtGridCenter(model, receivers)
+		groundZ, err := TerrainAtGridCenter(model, receivers)
+		if err != nil {
+			return cfg, err
+		}
+
+		cfg.ReceiverTerrainZ = groundZ
 	}
 
 	return cfg, nil
@@ -182,18 +189,24 @@ func ApplyTerrain(
 	return kernelTerrain.Apply(cfg, receivers, projection)
 }
 
-// TerrainAtGridCenter returns the terrain elevation at the centroid of the
-// receivers, which is the single ReceiverTerrainZ an RLS-19 request carries.
+// TerrainAtGridCenter returns the single ReceiverTerrainZ an RLS-19 request
+// carries: the ground every receiver's height is stacked on.
 //
-// A centroid the DTM does not cover reads 0, deliberately: `cli.terrainElevationAt`
-// does the same, and the two targets have to agree on what an uncovered receiver
-// grid means or the same model answers differently in the browser and on the
-// command line. It is a poor reading — sea level is not "unknown" — but changing
-// it is a decision that has to move both targets at once, not a divergence
-// introduced here.
-func TerrainAtGridCenter(model terrain.Model, receivers []geo.PointReceiver) float64 {
+// It is the terrain elevation at the centroid of the receivers where the DTM
+// has a height there, which keeps every run whose centre is covered on the
+// bits it always had. Where it has none — a receiver set reaching past the
+// DTM's edge, or a gap in it — the receivers stand on the mean of those the
+// DTM does have a height at, summed in receiver order. A DTM with a height
+// under neither the centre nor any receiver is refused: reading that miss as
+// 0 would stand a site 400 m up on sea level without a word.
+//
+// `cli.rls19ReceiverGround` applies the same rules and refuses in the same
+// words, so the browser and `aconiq run` stand the same model on the same
+// ground. The CLI also logs how many receivers a fallback mean rests on; the
+// kernel has no run log to write it to.
+func TerrainAtGridCenter(model terrain.Model, receivers []geo.PointReceiver) (float64, error) {
 	if model == nil || len(receivers) == 0 {
-		return 0
+		return 0, nil
 	}
 
 	var sumX, sumY float64
@@ -206,9 +219,56 @@ func TerrainAtGridCenter(model terrain.Model, receivers []geo.PointReceiver) flo
 	n := float64(len(receivers))
 
 	elevation, ok := model.ElevationAt(sumX/n, sumY/n)
-	if !ok {
-		return 0
+	// A NaN or an infinity some DTMs answer as a height is no height.
+	if ok && !math.IsNaN(elevation) && !math.IsInf(elevation, 0) {
+		return elevation, nil
 	}
 
-	return elevation
+	var hits numeric.CompensatedSum
+
+	sampled := 0
+
+	for _, r := range receivers {
+		z, ok := model.ElevationAt(r.Point.X, r.Point.Y)
+		if !ok || math.IsNaN(z) || math.IsInf(z, 0) {
+			continue
+		}
+
+		hits.Add(z)
+
+		sampled++
+	}
+
+	if sampled == 0 {
+		return 0, terrainCoversNoReceiverError(model, receivers)
+	}
+
+	return hits.Sum() / float64(sampled), nil
+}
+
+// terrainCoversNoReceiverError is `cli.rls19TerrainCoversNoReceiverError` up to
+// the remedy: browser mode loads its DTM through loadTerrain, not through
+// `aconiq import --terrain`.
+func terrainCoversNoReceiverError(model terrain.Model, receivers []geo.PointReceiver) error {
+	bounds := model.Bounds()
+
+	minX, minY := receivers[0].Point.X, receivers[0].Point.Y
+	maxX, maxY := minX, minY
+
+	for _, r := range receivers[1:] {
+		minX = math.Min(minX, r.Point.X)
+		minY = math.Min(minY, r.Point.Y)
+		maxX = math.Max(maxX, r.Point.X)
+		maxY = math.Max(maxY, r.Point.Y)
+	}
+
+	return fmt.Errorf(
+		"the terrain DTM covers none of the %d receivers, nor the centre of their set, so RLS-19 has no ground elevation to stand them on. "+
+			"Terrain bounds are [%.2f, %.2f, %.2f, %.2f]; the receivers span [%.2f, %.2f, %.2f, %.2f]. "+
+			"Check that the CRS the DTM was loaded with is the one it is in — a CRS mismatch is the usual cause of two extents this far apart — "+
+			"and that its extent reaches the site; then load it again with loadTerrain",
+		len(receivers),
+		bounds[0], bounds[1], bounds[2], bounds[3],
+		minX, minY, maxX, maxY,
+	)
 }

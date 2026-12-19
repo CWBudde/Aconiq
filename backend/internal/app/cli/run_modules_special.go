@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"fmt"
+	"math"
 
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/geo/terrain"
+	"github.com/aconiq/backend/internal/numeric"
 	"github.com/aconiq/backend/internal/results"
 	bebexposure "github.com/aconiq/backend/internal/standards/beb/exposure"
 	"github.com/aconiq/backend/internal/standards/iso9613"
@@ -128,6 +130,13 @@ func prepareRLS19RoadRun(input runModuleInput) (rls19RoadRun, error) {
 	input.log.addReceiverCount(input.receivers, len(receivers), layout.Width, layout.Height)
 	input.log.addGridExtent(input.receivers, calcArea, layout)
 
+	config, err := rls19RoadPropagationConfig(options, scene, input, receivers)
+	if err != nil {
+		input.log.addf("failed to resolve the receivers' ground: %v", err)
+
+		return rls19RoadRun{}, err
+	}
+
 	return rls19RoadRun{
 		roadSources:         roadSources,
 		sourceOverrideCount: sourceOverrideCount,
@@ -135,7 +144,7 @@ func prepareRLS19RoadRun(input runModuleInput) (rls19RoadRun, error) {
 		parkingSources:      scene.parkingSources,
 		receivers:           receivers,
 		layout:              layout,
-		config:              rls19RoadPropagationConfig(options, scene, input, receivers),
+		config:              config,
 	}, nil
 }
 
@@ -180,19 +189,34 @@ func runRLS19RoadModule(ctx context.Context, input runModuleInput) (runModuleRes
 
 // rls19RoadPropagationConfig completes the module's propagation config with
 // what the scene and the project contribute: buildings, Parkplätze and terrain.
+// It refuses a DTM with a height under neither the receivers' centre nor any
+// one of them (rls19ReceiverGround).
 func rls19RoadPropagationConfig(
 	options rls19RoadRunOptions,
 	scene rls19Scene,
 	input runModuleInput,
 	receivers []geo.PointReceiver,
-) rls19road.PropagationConfig {
+) (rls19road.PropagationConfig, error) {
 	propagationConfig := options.PropagationConfig()
 	propagationConfig.Buildings = scene.buildings
 	propagationConfig.ParkingSources = scene.parkingSources
 
 	if input.terrain != nil && len(receivers) > 0 {
-		centerX, centerY := receiverGridCenter(receivers)
-		propagationConfig.ReceiverTerrainZ = terrainElevationAt(input.terrain, centerX, centerY)
+		ground, err := rls19ReceiverGround(receivers, input.terrain)
+		if err != nil {
+			return rls19road.PropagationConfig{}, err
+		}
+
+		propagationConfig.ReceiverTerrainZ = ground.z
+
+		if !ground.atCentre {
+			input.log.addf("rls19_receiver_terrain_samples=%d/%d", ground.sampled, len(receivers))
+			input.log.addf(
+				"WARNING the terrain has no ground height at the centre of the receiver set: every receiver "+
+					"stands on %.2f m, the mean of the %d of %d receivers it has a height at",
+				ground.z, ground.sampled, len(receivers),
+			)
+		}
 	}
 
 	// The DTM is the ground h_m is measured above, so it travels with the
@@ -202,7 +226,7 @@ func rls19RoadPropagationConfig(
 	// carries — correct on flat ground, blind to a rise in between.
 	propagationConfig.TerrainModel = input.terrain
 
-	return propagationConfig
+	return propagationConfig, nil
 }
 
 // runSchall03Module drives the normative Schall 03 chain, which resolves which
@@ -560,17 +584,97 @@ func receiverGridCenter(receivers []geo.PointReceiver) (float64, float64) {
 	return sumX / n, sumY / n
 }
 
-// terrainElevationAt queries the terrain model for elevation at (x, y).
-// Returns 0 if terrain is nil or the point is outside bounds.
-func terrainElevationAt(tm terrain.Model, x, y float64) float64 {
-	if tm == nil {
-		return 0
+// rls19ReceiverGroundZ is the one ground elevation an RLS-19 run stacks every
+// receiver height on, and how it was arrived at.
+type rls19ReceiverGroundZ struct {
+	z float64
+
+	// atCentre reports that z is the DTM's height at the centre of the
+	// receiver set. When it is not, z is the mean over sampled receivers.
+	atCentre bool
+	sampled  int
+}
+
+// rls19ReceiverGround resolves the ground an RLS-19 run stands its receivers
+// on. RLS-19 takes one ground height for all of them — ReceiverTerrainZ —
+// read at the centre of the receiver set, and a run whose centre the DTM has a
+// height at keeps exactly that, bit for bit.
+//
+// A centre the DTM has no height at — a receiver set reaching past its edge,
+// or a gap in it — used to read as 0, which stood a site 400 m up on sea level
+// and said nothing. The receivers now stand on the mean of those the DTM does
+// have a height at, summed in receiver order as schall03ReceiverGroundZ sums
+// them, and the caller logs how many. A DTM with a height under neither the
+// centre nor any receiver has no mean to fall back to and is refused, as
+// Schall 03 refuses it.
+//
+// `wasmkernel.TerrainAtGridCenter` applies the same rules and refuses in the
+// same words, so browser mode and `aconiq run` stand the same model on the
+// same ground; TestRLS19ReceiverGroundMatchesTheKernel holds them to it.
+func rls19ReceiverGround(receivers []geo.PointReceiver, terrainModel terrain.Model) (rls19ReceiverGroundZ, error) {
+	if terrainModel == nil || len(receivers) == 0 {
+		return rls19ReceiverGroundZ{}, nil
 	}
 
-	elev, ok := tm.ElevationAt(x, y)
-	if !ok {
-		return 0
+	centerX, centerY := receiverGridCenter(receivers)
+
+	elevation, ok := terrainModel.ElevationAt(centerX, centerY)
+	// A NaN or an infinity some DTMs answer as a height is no height.
+	if ok && !math.IsNaN(elevation) && !math.IsInf(elevation, 0) {
+		return rls19ReceiverGroundZ{z: elevation, atCentre: true}, nil
 	}
 
-	return elev
+	var hits numeric.CompensatedSum
+
+	sampled := 0
+
+	for _, receiver := range receivers {
+		z, ok := terrainModel.ElevationAt(receiver.Point.X, receiver.Point.Y)
+		if !ok || math.IsNaN(z) || math.IsInf(z, 0) {
+			continue
+		}
+
+		hits.Add(z)
+
+		sampled++
+	}
+
+	if sampled == 0 {
+		return rls19ReceiverGroundZ{}, rls19TerrainCoversNoReceiverError(receivers, terrainModel)
+	}
+
+	return rls19ReceiverGroundZ{z: hits.Sum() / float64(sampled), sampled: sampled}, nil
+}
+
+// rls19TerrainCoversNoReceiverError is schall03TerrainCoversNoReceiverError's
+// refusal for RLS-19, which also had the centre of the receiver set to stand
+// on. Both extents are quoted for the same reason: a CRS mismatch is the usual
+// cause, and two disjoint number ranges make it visible at a glance.
+func rls19TerrainCoversNoReceiverError(receivers []geo.PointReceiver, terrainModel terrain.Model) error {
+	terrainBounds := terrainModel.Bounds()
+
+	minX, minY := receivers[0].Point.X, receivers[0].Point.Y
+	maxX, maxY := minX, minY
+
+	for _, receiver := range receivers[1:] {
+		minX = math.Min(minX, receiver.Point.X)
+		minY = math.Min(minY, receiver.Point.Y)
+		maxX = math.Max(maxX, receiver.Point.X)
+		maxY = math.Max(maxY, receiver.Point.Y)
+	}
+
+	return domainerrors.New(
+		domainerrors.KindUserInput,
+		"cli.rls19ReceiverGround",
+		fmt.Sprintf(
+			"the imported terrain DTM covers none of the %d receivers, nor the centre of their set, so RLS-19 has no ground elevation to stand them on. "+
+				"Terrain bounds are [%.2f, %.2f, %.2f, %.2f]; the receivers span [%.2f, %.2f, %.2f, %.2f]. "+
+				"Check that the DTM is in the project's CRS — a CRS mismatch is the usual cause of two extents this far apart — "+
+				"and that its extent reaches the site; then re-import it with `aconiq import --terrain`",
+			len(receivers),
+			terrainBounds[0], terrainBounds[1], terrainBounds[2], terrainBounds[3],
+			minX, minY, maxX, maxY,
+		),
+		nil,
+	)
 }

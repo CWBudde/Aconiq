@@ -39,9 +39,9 @@ func hamburgDegreeTerrain() *degreeGridTerrain {
 
 // The defect: the model is projected into metres and the terrain is not, so
 // every ElevationAt arrives in UTM against a grid in degrees, falls outside
-// its bounds, and terrainElevationAt turns the miss into an elevation of 0
-// without a word. Receiver heights and the propagation path are then wrong,
-// and nothing says so.
+// its bounds, and the RLS-19 run then read the miss as an elevation of 0
+// without a word (it refuses a DTM that covers no receiver now). Receiver
+// heights and the propagation path are then wrong.
 func TestTerrainInComputeCRSTransformsTheQuery(t *testing.T) {
 	t.Parallel()
 
