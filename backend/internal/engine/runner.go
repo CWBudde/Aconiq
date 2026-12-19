@@ -59,8 +59,9 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // near the track by 30 percent of its height above the rail (Nr. 6.5). And v11:
 // an RLS-19 run leaves a rail source out, and a NaN DTM cell is no height (and
 // the terrain gap fixes of #165, which did not bump it). And v12: Schall 03
-// moves a linked receiver just behind its facade onto the facade.
-const chunkCacheFormatVersion = "engine-chunk-v12"
+// moves a linked receiver just behind its facade onto the facade. And v13:
+// Schall 03 finds the exact way round a pocket, per winding class.
+const chunkCacheFormatVersion = "engine-chunk-v13"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}

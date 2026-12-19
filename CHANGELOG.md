@@ -236,6 +236,17 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** Schall 03: where an obstacle closes a side round the source or the
+  receiver (a pocket: a U-shaped court, a wall coiling round an end), the way round it was one
+  corner. It could be too long at a coiling wall, vanish when a free end lay exactly on the line,
+  jump when a corner crossed it, and with two pockets depend on which end was the source. Pocket
+  paths now take the exact shortest way per winding class over the obstacle's corners, the two
+  shortest classes being the two sides; their corners give d_s, d_r, e, C₃ and the corner tops.
+  On one obstacle the side ways equal a brute-force search in 5,000 seeded scenes, and 0 of
+  200,000 random scenes with 2–3 obstacles depend on the direction (49 before). Ties go to the
+  safe side. Self-crossing walls, split obstacles and single-class cases keep the one corner
+  (deviation 8). Paths without a pocket keep their bits. The engine's shared chunk cache moves
+  to `engine-chunk-v13`.
 - **numeric**, **breaking** Schall 03: a receiver linked to its facade but standing a few
   centimetres behind it, as rounded coordinates leave one, was shielded from grazing sound by the
   house's flank or the neighbour, by up to about 20 dB on such a path. A receiver up to 0.05 m

@@ -661,7 +661,7 @@ stay live:
   is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
   #154, Schall 03 #157).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v12`).
+  `chunkCacheFormatVersion` (`engine-chunk-v13`).
 
 ### 1.10 GeoTIFF terrain and export
 
@@ -830,19 +830,12 @@ byte at both refusal sites. Four things it leaves live:
       placed one can. The cure is in the path search: ignore a crossing of a panel that touches the
       receiver where the leg runs along it, and drop a last bounce within `coincidentBounceM` of the
       receiver, as between bounces.
-- [ ] **The way round a pocket is one corner, and fails at walls that coil.** Where an obstacle closes
-      a side round the source or the receiver, `singleCorner` stands in for the string — kept by
-      decision on 2026-12-13, with its limits in deviation 8. At a wall that winds round an end like a
-      spiral the way can be too long (level too low), vanish when a free end lies exactly on the line,
-      or jump when a corner crosses it. With two pockets on a path, the result depends on which end is
-      the source (`pullString` tests `isCut` while it replaces the corners). The hull of all parts that
-      join the line is **not** the cure: it over-shields more often. What held for one obstacle, in
-      42,000 random scenes against a brute-force shortest way, is the winding number: close the way
-      along the line; the number of times it winds round a part changes by one where the obstacle
-      crosses the line between source and receiver, so it is known up to a constant; the way is at
-      least the hull round every part whose number is not 0, and the two shortest choices of the
-      constant are the two sides. Two coiled obstacles on one path are still not symmetric under it.
-      Owner decision (2026-12-19): replace the one corner with the winding-number rule.
+- [ ] **A Schall 03 pocket round a large block is searched per source.** The exact way round a pocket
+      caches the obstacle's shape per `pathShielding`, which is one source–receiver pair: on a
+      1,000-corner block about 12 ms for the first path and about 1 ms for each further one on the
+      same legs (`BenchmarkPocketBlock`). No city-scale scene has been timed. If one is slow,
+      share the shape across sources at scene level, with synchronisation; the result does not
+      depend on which paths came first (`TestPocketWaysDoNotDependOnEarlierPaths`).
 - [ ] **Terrain, explicit reflectors and per-direction sources are still CLI-only.** Browser mode
       builds road sources, barriers, buildings and Parkplätze, and `wasm/types.ts` now mirrors the
       terrain and reflector types because the kernel accepts them — but no model can express them
