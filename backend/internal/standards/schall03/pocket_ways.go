@@ -55,6 +55,8 @@ import (
 //     be once what is behind the wall is left out, has a winding round each.
 //   - Only one class reaches the receiver within the count the search keeps:
 //     where the obstacle shuts it in, say.
+//   - More classes are tied than maxPocketTies, or a path has more choices
+//     among tied classes than maxPocketChoices.
 
 // pocketWay is the shortest way of one winding class, as the corners of the
 // obstacle it turns at in order, with y off the line to the left.
@@ -117,7 +119,9 @@ type pocketSearch struct {
 	// lowC is the least winding the search keeps apart, and spanC how many.
 	lowC, spanC int
 
-	// The buffers, reused from search to search.
+	// The buffers, reused from search to search. canon is the corner that
+	// stands for each corner of the obstacle.
+	canon    []int
 	kept     [][2]int
 	used     []bool
 	nodeOf   []int
@@ -229,15 +233,18 @@ func (o *legObstacle) pocketWays(p *pocketSearch, totalM float64, toReceiver boo
 		return [2]pocketWay{p.wayOf(o, a, leftSide), p.wayOf(o, b, rightSide)}
 	}
 
+	if len(tied) > maxPocketTies {
+		return alts, false
+	}
+
 	if fixed == 1 {
-		for _, t := range tied[:min(len(tied), maxPocketTies)] {
+		for _, t := range tied {
 			alts = append(alts, pair(arrivals[0], t))
 		}
 
 		return alts, true
 	}
 
-	tied = tied[:min(len(tied), maxPocketTies)]
 	for i := range tied {
 		for j := i + 1; j < len(tied); j++ {
 			alts = append(alts, pair(tied[i], tied[j]))
@@ -247,7 +254,8 @@ func (o *legObstacle) pocketWays(p *pocketSearch, totalM float64, toReceiver boo
 	return alts, true
 }
 
-// maxPocketTies is how many tied classes a side may be chosen from.
+// maxPocketTies is how many tied classes a side may be chosen from. Past it,
+// the obstacle keeps the corner of singleCorner, whichever end is the source.
 const maxPocketTies = 4
 
 // pocketTied reports whether two ways are equally long. The same way summed
@@ -302,8 +310,8 @@ func (p *pocketSearch) findCorner(o *legObstacle) {
 	receiver := geo.Point2D{X: p.totalM}
 
 	for i, v := range o.vertices {
-		if p.used[i] && v.endsFacade && v.endsFlank && geo.Distance(at(o, i), receiver) <= onLineToleranceM {
-			p.corner, p.cornerAt = i, at(o, i)
+		if c := p.canon[i]; p.used[c] && v.endsFacade && v.endsFlank && geo.Distance(at(o, i), receiver) <= onLineToleranceM {
+			p.corner, p.cornerAt = c, at(o, c)
 
 			break
 		}
@@ -372,8 +380,10 @@ func at(o *legObstacle, i int) geo.Point2D {
 // reports false where the obstacle crosses or touches itself between its
 // corners, or is in several pieces.
 func (p *pocketSearch) keep(o *legObstacle) bool {
+	p.joinNearCorners(o)
+
 	for _, panel := range o.panels {
-		a, b := min(panel.a, panel.b), max(panel.a, panel.b)
+		a, b := min(p.canon[panel.a], p.canon[panel.b]), max(p.canon[panel.a], p.canon[panel.b])
 		if a == b || o.placed[a].hidden && o.placed[b].hidden || slices.Contains(p.kept, [2]int{a, b}) {
 			continue
 		}
@@ -396,6 +406,26 @@ func (p *pocketSearch) keep(o *legObstacle) bool {
 	}
 
 	return len(p.kept) > 0 && !crossesItself(p.kept, p.panels) && p.isConnected(len(o.placed))
+}
+
+// joinNearCorners makes corners nearer each other than onLineToleranceM one:
+// the grid that joins the corners of panels (vertexKey) is finer, and two
+// corners a hair apart either side of one of its lines would leave a gap a
+// way could slip through. The first of them stands for all.
+func (p *pocketSearch) joinNearCorners(o *legObstacle) {
+	p.canon = resized(p.canon, len(o.placed))
+
+	for i := range o.placed {
+		p.canon[i] = i
+
+		for j := range i {
+			if p.canon[j] == j && geo.Distance(at(o, i), at(o, j)) <= onLineToleranceM {
+				p.canon[i] = j
+
+				break
+			}
+		}
+	}
 }
 
 // placeNodes lists the ends of the way and the corners it may turn at, with
@@ -508,7 +538,8 @@ func (p *pocketSearch) countWindings() {
 
 // markNarrow marks the gaps narrower than a straight angle. A shortest way
 // turns round a corner only where the gap it is in is wider: in a narrower one,
-// cutting the corner is shorter.
+// cutting the corner is shorter. A gap of next to nothing, between two panels
+// that lie on each other, is narrow too.
 func (p *pocketSearch) markNarrow() {
 	states := 0
 	for i := range p.nodes {
@@ -524,9 +555,15 @@ func (p *pocketSearch) markNarrow() {
 		}
 
 		for g := range n.gaps() {
+			// The corner stands off the line between the far ends of its two
+			// panels by height. Within onLineToleranceM of it, the gap is a
+			// straight angle, as on a corner in the middle of a straight wall:
+			// a way passes it along the wall on either side.
 			lower, upper := n.spokes[(g-1+len(n.spokes))%len(n.spokes)].dir, n.spokes[g].dir
-			turn := crossZ(lower, upper)
-			p.narrow[n.states+g] = turn > 0 || turn == 0 && lower.X*upper.X+lower.Y*upper.Y > 0
+			turn, chord := crossZ(lower, upper), geo.Distance(lower, upper)
+			height := turn / chord
+			p.narrow[n.states+g] = height > onLineToleranceM ||
+				math.Abs(height) <= onLineToleranceM && lower.X*upper.X+lower.Y*upper.Y > 0
 		}
 	}
 }
