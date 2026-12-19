@@ -795,9 +795,20 @@ byte at both refusal sites. Four things it leaves live:
       Beiblatt 3 source catalogue have no GeoJSON representation and no run-pipeline branch, so
       Gl. 35-36 combined assessment is unreachable from a run. The conformance declaration now says
       so under "Reachability from the CLI"; it needs a `schall03_yard_*` vocabulary to stop being
-      true. Constraint on that work: `ComputeYardPointSourceImmission` still evaluates Gl. 15's
-      flat-ground `h_m`, because no caller can hand it a DTM — whatever makes it reachable has to
-      thread one in, the way `NormativeScene.Terrain` does for the Strecken chain.
+      true. The engine half is in: Beiblatt 3 point and line sources are
+      `NormativeScene.RangierSources`, walked by the Strecken chain with C₂ = 20, no `D_I`, the
+      scene's terrain and Tabelle 11 rows 4–13, and summed per Gl. 30 and 35/36. Still open, in this
+      order: Tabelle 10 rows 2–5 (yard movements at 70 km/h, Rangierlok drive noise, curve noise
+      with `K_L` row 4, Abdrücken per Beiblatt 1 Fz 7/8 at the given speed); the `schall03_yard_*`
+      vocabulary, extraction and refusals in `aconiq run`, with no silent skip of a `source` without
+      `schall03_operations`; Strecke and Rangier `L_pAeq` in the run's output and report, with a
+      compliance boundary and `NormativeModelVersion` that no longer say Strecke only. Areas (Gl. 5,
+      subdivision to S ≤ d²/4) are not in the first release. The owner decided on 2026-12-19: the
+      Abdrück speed is a required input; Hemmschuh and Auflaufstoß points are placed by the user and
+      the 15/25/60 % rule is documented, not coded; Gummiwalkbremse `K_L` = 0 and Anreißen unscaled,
+      both reported; the tier stays normative, "checked by hand calculation only". Open decision: low
+      noise walls (Nr. 6.5) are lowered only against a `TrackSegment` axis — whether a yard line
+      source counts as the "nächstgelegene Gleisachse".
 - [ ] **Schall 03 drops an obstacle that ends just below the sight line.** Nr. 6.5 gives z a negative
       sign where source and receiver see each other, so D_z falls from 4.77 dB at the sight line to 0
       below it. `IsObstructing` drops such an obstacle, and the level jumps by up to 4.77 dB when an
