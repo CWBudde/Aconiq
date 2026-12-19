@@ -17,6 +17,15 @@ const (
 
 	IndicatorLrDay   = "LrDay"
 	IndicatorLrNight = "LrNight"
+
+	// IndicatorLpAeqDayStrecke and the three after it are the shares of
+	// Gl. 35 and Gl. 36, which a run over a Rangier- oder Umschlagbahnhof
+	// writes beside the totals: L_pAeq of the Strecken (Gl. 29) and of the
+	// yard (Gl. 30). K_S is on the Strecke share only.
+	IndicatorLpAeqDayStrecke   = "LpAeqDayStrecke"
+	IndicatorLpAeqNightStrecke = "LpAeqNightStrecke"
+	IndicatorLpAeqDayRangier   = "LpAeqDayRangier"
+	IndicatorLpAeqNightRangier = "LpAeqNightRangier"
 )
 
 const (

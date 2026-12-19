@@ -154,7 +154,26 @@ const htmlTemplate = `<!doctype html>
   <p>No receiver statistics were available.</p>
   {{end}}
 
-  {{if .Assessment}}
+  {{if .Rangier}}<h2>Schall 03 Rangier- und Umschlagbahnhof</h2>
+  <ul>
+    <li>Verification: {{.Rangier.Verification}}</li>
+    <li>{{.Rangier.Combination}}</li>
+    {{if .Rangier.Shares}}<li>Shares beside L_r: {{.Rangier.Shares}}</li>{{end}}
+    <li>Rangier sources: {{.Rangier.SourceCount}}{{if .Rangier.SourcesByKind}}<ul>{{range .Rangier.SourcesByKind}}<li>{{.Kind}}: {{.Count}}</li>{{end}}</ul>{{end}}</li>
+    <li>Yard movement tracks: {{.Rangier.MovementTrackCount}}</li>
+    <li>Sources of other standards left out: {{.Rangier.LeftOutSourceCount}}</li>
+  </ul>
+  {{if .Rangier.Corrections}}
+  <table>
+    <thead><tr><th>Source</th><th>Kind</th><th>Tabelle 11 row</th><th>K_L (dB)</th><th>K_LA (dB)</th></tr></thead>
+    <tbody>{{range .Rangier.Corrections}}<tr><td>{{.SourceID}}</td><td>{{.Kind}}</td><td>{{.Tabelle11Row}}</td><td>{{.KL}}</td><td>{{.KLA}}</td></tr>{{end}}</tbody>
+  </table>
+  {{end}}
+  {{if .Rangier.Notes}}
+  <ul>{{range .Rangier.Notes}}<li>{{.SourceID}} <code>{{.Code}}</code>: {{.Message}}</li>{{end}}</ul>
+  {{end}}
+
+  {{end}}{{if .Assessment}}
   <h2>16. BImSchV assessment</h2>
   <ul>
     <li>Law: {{.Assessment.Law}}</li>

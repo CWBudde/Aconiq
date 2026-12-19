@@ -231,9 +231,22 @@ code no `aconiq run` invocation could reach. See PLAN.md Priority 2.
   `anlage2-2014-strecke-rangierbahnhof-eisenbahn-strassenbahn`, and `run.log`
   records the notes of `RangierNotes` (Gummiwalkbremse with K_L = 0 dB,
   Anreißen und Abbremsen unscaled, the Abdrück speed and loco). Its receiver
-  table carries the total L_r of Gl. 35–36; the Strecke and Rangierbahnhof
-  shares (Gl. 29, Gl. 30) are computed but not yet written to the output or the
-  report. The yard chain is checked by hand calculation only (see Evidence).
+  table carries the total L_r of Gl. 35–36 (`LrDay`, `LrNight`) and, beside
+  it, the shares it is formed from: `LpAeqDayStrecke` and `LpAeqNightStrecke`
+  (Gl. 29) and `LpAeqDayRangier` and `LpAeqNightRangier` (Gl. 30), K_S being
+  added to the Strecke share only. A share with no contribution at a receiver
+  is written as -999 dB, the sentinel the totals use for silence. The raster
+  keeps the two totals, and `provenance.json` names the six-column
+  `indicator_order`. `run-summary.json` carries a `schall03_rangier` block: the
+  Rangier sources by kind, the yard movement tracks, the sources of other
+  standards left out, the Tabelle 11 row, K_L and K_LA each Rangier source is
+  computed with (per source, because the row depends on the brake and the
+  Rangiertechnik), the notes, and the statement that the yard chain is
+  checked by hand calculation only. The report shows the shares beside L_r and
+  all of that in a section of its own. A Strecke-only run writes neither the
+  shares nor the block, and its receiver table, raster and output hash are
+  unchanged. The yard chain is checked by hand calculation only (see
+  Evidence).
 
 ### Library-only, not reachable from the CLI
 

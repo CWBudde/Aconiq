@@ -874,3 +874,142 @@ func TestUnconfirmedSourceNoteStatesOnlyItsCounts(t *testing.T) {
 		}
 	}
 }
+
+// A Schall 03 run over a Rangier- oder Umschlagbahnhof states its yard in
+// every rendering: how L_r is formed from the shares, the counts, the K_L each
+// source is computed with, the notes, and how the chain is checked.
+func TestBuildRunReportStatesASchall03Yard(t *testing.T) {
+	t.Parallel()
+
+	bundleDir := t.TempDir()
+	runSummaryPath := filepath.Join(bundleDir, "run-summary.json")
+
+	err := writeJSONFile(runSummaryPath, map[string]any{
+		"source_count":   6,
+		"receiver_count": 2,
+		"schall03_rangier": map[string]any{
+			"verification":          "checked by hand calculation only",
+			"combination":           "L_r per Gl. 35/36, K_S = 0 dB on the Strecke share only",
+			"share_indicators":      []string{"LpAeqDayStrecke", "LpAeqNightStrecke", "LpAeqDayRangier", "LpAeqNightRangier"},
+			"no_contribution_db":    -999,
+			"source_count":          2,
+			"sources_by_kind":       map[string]int{"gleisbremse": 1, "kurvenfahrgeraeusch": 1},
+			"movement_track_count":  1,
+			"left_out_source_count": 3,
+			"corrections": []map[string]any{
+				{"source_id": "curve", "kind": "kurvenfahrgeraeusch", "tabelle11_row": 4, "k_l_db": 6, "k_la_db": -3},
+				{"source_id": "brake", "kind": "gleisbremse", "k_l_db": 0, "k_la_db": 0},
+			},
+			"notes": []map[string]any{
+				{"source_id": "brake", "code": "gummiwalkbremse_no_tabelle11_row", "message": "computed with K_L = 0 dB"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("write run summary: %v", err)
+	}
+
+	report, err := BuildRunReport(BuildOptions{
+		BundleDir:      bundleDir,
+		Project:        project.Project{ProjectID: "proj-8", Name: "Yard"},
+		Run:            project.Run{ID: "run-8", ScenarioID: "default", Status: "completed"},
+		RunSummaryPath: runSummaryPath,
+		GeneratedAt:    time.Unix(400, 0),
+	})
+	if err != nil {
+		t.Fatalf("build report: %v", err)
+	}
+
+	for path, parts := range map[string][]string{
+		report.MarkdownPath: {
+			"## Schall 03 Rangier- und Umschlagbahnhof",
+			"- Verification: checked by hand calculation only",
+			"- L_r per Gl. 35/36, K_S = 0 dB on the Strecke share only",
+			"- Shares beside L_r: LpAeqDayStrecke, LpAeqNightStrecke, LpAeqDayRangier, LpAeqNightRangier (-999 dB: no contribution at that receiver)",
+			"- Rangier sources: 2",
+			"  - gleisbremse: 1",
+			"- Yard movement tracks: 1",
+			"- Sources of other standards left out: 3",
+			"| curve | kurvenfahrgeraeusch | 4 | 6 | -3 |",
+			"| brake | gleisbremse | none | 0 | 0 |",
+			"- brake `gummiwalkbremse_no_tabelle11_row`: computed with K_L = 0 dB",
+		},
+		report.HTMLPath: {
+			"<h2>Schall 03 Rangier- und Umschlagbahnhof</h2>",
+			"<li>Verification: checked by hand calculation only</li>",
+			"<tr><td>curve</td><td>kurvenfahrgeraeusch</td><td>4</td><td>6</td><td>-3</td></tr>",
+			"<li>brake <code>gummiwalkbremse_no_tabelle11_row</code>: computed with K_L = 0 dB</li>",
+		},
+		report.TypstPath: {
+			"== Schall 03 Rangier- und Umschlagbahnhof",
+			"checked by hand calculation only",
+		},
+	} {
+		rendered, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+
+		for _, part := range parts {
+			if !strings.Contains(string(rendered), part) {
+				t.Errorf("%s does not contain %q:\n%s", filepath.Base(path), part, rendered)
+			}
+		}
+	}
+
+	payload, err := os.ReadFile(report.ContextPath)
+	if err != nil {
+		t.Fatalf("read report context: %v", err)
+	}
+
+	var context struct {
+		Rangier *struct {
+			Verification string `json:"verification"`
+			SourceCount  int    `json:"source_count"`
+		} `json:"schall03_rangier"`
+	}
+
+	err = json.Unmarshal(payload, &context)
+	if err != nil {
+		t.Fatalf("decode context json: %v", err)
+	}
+
+	if context.Rangier == nil || context.Rangier.Verification != "checked by hand calculation only" || context.Rangier.SourceCount != 2 {
+		t.Fatalf("report context yard = %+v", context.Rangier)
+	}
+}
+
+// Without a yard the report has no yard section, and its context no key.
+func TestBuildRunReportWithoutAYardStatesNone(t *testing.T) {
+	t.Parallel()
+
+	bundleDir := t.TempDir()
+	runSummaryPath := filepath.Join(bundleDir, "run-summary.json")
+
+	err := writeJSONFile(runSummaryPath, map[string]any{"source_count": 1, "receiver_count": 2})
+	if err != nil {
+		t.Fatalf("write run summary: %v", err)
+	}
+
+	report, err := BuildRunReport(BuildOptions{
+		BundleDir:      bundleDir,
+		Project:        project.Project{ProjectID: "proj-9", Name: "Strecke"},
+		Run:            project.Run{ID: "run-9", ScenarioID: "default", Status: "completed"},
+		RunSummaryPath: runSummaryPath,
+		GeneratedAt:    time.Unix(400, 0),
+	})
+	if err != nil {
+		t.Fatalf("build report: %v", err)
+	}
+
+	for _, path := range []string{report.MarkdownPath, report.HTMLPath, report.ContextPath} {
+		rendered, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+
+		if strings.Contains(string(rendered), "Umschlagbahnhof") || strings.Contains(string(rendered), "schall03_rangier") {
+			t.Errorf("%s states a yard:\n%s", filepath.Base(path), rendered)
+		}
+	}
+}

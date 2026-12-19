@@ -100,7 +100,24 @@ No map/image artifacts were available for this run export.
 No receiver statistics were available.
 {{end}}
 
-{{if .Assessment}}
+{{if .Rangier}}## Schall 03 Rangier- und Umschlagbahnhof
+
+- Verification: {{.Rangier.Verification}}
+- {{.Rangier.Combination}}
+{{if .Rangier.Shares}}- Shares beside L_r: {{.Rangier.Shares}}
+{{end}}- Rangier sources: {{.Rangier.SourceCount}}
+{{range .Rangier.SourcesByKind}}  - {{.Kind}}: {{.Count}}
+{{end}}- Yard movement tracks: {{.Rangier.MovementTrackCount}}
+- Sources of other standards left out: {{.Rangier.LeftOutSourceCount}}
+{{if .Rangier.Corrections}}
+| Source | Kind | Tabelle 11 row | K_L (dB) | K_LA (dB) |
+| --- | --- | ---: | ---: | ---: |
+{{range .Rangier.Corrections}}| {{.SourceID}} | {{.Kind}} | {{.Tabelle11Row}} | {{.KL}} | {{.KLA}} |
+{{end}}{{end}}{{if .Rangier.Notes}}
+- Notes:
+{{range .Rangier.Notes}}  - {{.SourceID}} ` + "`" + `{{.Code}}` + "`" + `: {{.Message}}
+{{end}}{{end}}
+{{end}}{{if .Assessment}}
 ## 16. BImSchV assessment
 
 - Law: {{.Assessment.Law}}

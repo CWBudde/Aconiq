@@ -791,29 +791,17 @@ byte at both refusal sites. Four things it leaves live:
       delta in Priority 3 is therefore still a preview-chain number and P2 no longer explains it.
       Mapping SoundPLAN rail geometry onto `TrackSegment`/`TrainOperation` is Priority 13, and it
       is now the blocker for the only real validation evidence this project has.
-- [ ] **Rangier- und Umschlagbahnhöfe are library-only.** `rangierbahnhof.go` and the whole
-      Beiblatt 3 source catalogue have no GeoJSON representation and no run-pipeline branch, so
-      Gl. 35-36 combined assessment is unreachable from a run. The conformance declaration now says
-      so under "Reachability from the CLI"; it needs a `schall03_yard_*` vocabulary to stop being
-      true. The engine half is in: Beiblatt 3 point and line sources are
-      `NormativeScene.RangierSources`, walked by the Strecken chain with C₂ = 20, no `D_I`, the
-      scene's terrain and Tabelle 11 rows 4–13, and summed per Gl. 30 and 35/36. Tabelle 10 rows 2–5
-      are in the library too: yard movement tracks (`TrackSegment.Rangier`, 70 km/h, rolling noise
-      plus aggregate and drive noise of the driven vehicles), the curve noise as a Beiblatt 3 source,
-      and Abdrücken per Beiblatt 1 Fz 7/8 at its required speed. `aconiq run` reaches all of it
-      through the `schall03_yard_*` vocabulary (`schall03_yard_kind` sources,
-      `schall03_yard_movements` tracks), with the notes in `run.log`. Such a run is stamped
-      `anlage2-2014-strecke-rangier-v1` with its own compliance boundary; a Strecke-only run keeps
-      the Strecke stamp. Still open: Strecke and Rangier `L_pAeq` (Gl. 35/36) in the run's output
-      and report. Areas (Gl. 5, subdivision to
-      S ≤ d²/4) are not in the first release. The owner decided on 2026-12-19: the Abdrück speed is a
-      required input; Hemmschuh and Auflaufstoß points are placed by the user and the 15/25/60 % rule
-      is documented, not coded; Gummiwalkbremse `K_L` = 0 and Anreißen unscaled, both reported; the
-      tier stays normative, "checked by hand calculation only"; low noise walls (Nr. 6.5) are lowered
-      against Strecke and yard movement tracks, not against Beiblatt 3 or Abdrücken sources; only
-      driven vehicles carry aggregate noise on a yard movement; a normative run leaves out a source
-      that carries another standard's data (road, industry, aircraft) and no rail marker, counted in
-      `run.log`, and refuses any other source without Schall 03 data by name, a rail line included.
+- [ ] **Schall 03 yard area sources (Gl. 5) are library-only.** Points, lines and yard movements
+      of Rangier- und Umschlagbahnhöfe run through `aconiq run` (`schall03_yard_*`, stamped
+      `anlage2-2014-strecke-rangier-v1`, Strecke and Rangier `L_pAeq` in the receiver table, the run
+      summary and the report). Flächenschallquellen are not: Gl. 5 aggregation exists as a library
+      function, but no area is put into the scene, subdivided to S ≤ d²/4 or held to the 0.1 dB
+      halving test. Not in the first release (owner, 2026-12-19).
+- [ ] **A silent Schall 03 level reads as −999 in the map and table views.** A share with no
+      contribution, like a silent total, is written as `silenceDB` = −999; the frontend's receiver
+      picker and table and the report's min/mean/max treat it as a value. The schall03 profile's
+      `SupportedIndicators` also still lists only `LrDay`/`LrNight`, not the yard run's shares;
+      changing it moves `/api/v1/standards` and the generated API types.
 - [ ] **An RLS-19 run computes a rail line as a road.** `extractRLS19RoadSources` takes every line
       source, so a model with roads and rails gives the tracks road traffic defaults. A normative
       Schall 03 run already leaves roads out by the opposite rule (road data and no rail marker,

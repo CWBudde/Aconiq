@@ -212,9 +212,9 @@ var RangierCorrectionTable = [10]RangierCorrectionEntry{
 // RangierNote is something a caller should tell the user about a source whose
 // computation rests on a reading of Anlage 2 rather than on its text.
 type RangierNote struct {
-	SourceID string
-	Code     string
-	Message  string
+	SourceID string `json:"source_id"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
 }
 
 // The codes of a RangierNote.
@@ -297,11 +297,11 @@ func (s RangierSource) SoundPower(eventsPerHour float64) BeiblattSpectrum {
 		return s.abdrueckenSoundPower(eventsPerHour)
 	}
 
-	correction := s.Tabelle11()
+	correction := s.AppliedCorrection()
 
-	kK := correction.KL
+	kK := correction.KLDB
 	if s.FrictionModifier {
-		kK += correction.KLA
+		kK += correction.KLADB
 	}
 
 	data := s.beiblatt3()

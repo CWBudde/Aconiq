@@ -1024,6 +1024,10 @@ func ComputeNormativeReceiverOutputsForSceneProgress(
 	// Once for all receivers; see ComputeNormativeReceiverLevelsForScene.
 	scene = scene.withLowNoiseWalls()
 
+	// The shares are written only where the scene computes a yard, so that a
+	// Strecke-only run's outputs keep their bytes.
+	rangier := scene.HasRangier()
+
 	outputs := make([]ReceiverOutput, 0, len(receivers))
 
 	for _, receiver := range receivers {
@@ -1037,13 +1041,18 @@ func ComputeNormativeReceiverOutputsForSceneProgress(
 			return nil, fmt.Errorf("receiver %q: %w", receiver.ID, err)
 		}
 
+		indicators := ReceiverIndicators{
+			LrDay:   finiteOrSilence(levels.LrDay),
+			LrNight: finiteOrSilence(levels.LrNight),
+		}
+		if rangier {
+			indicators.Shares = shareIndicators(levels)
+		}
+
 		outputs = append(outputs, ReceiverOutput{
-			Receiver: geo.PointReceiver{ID: receiver.ID, Point: receiver.Point, HeightM: receiver.HeightM},
-			Indicators: ReceiverIndicators{
-				LrDay:   finiteOrSilence(levels.LrDay),
-				LrNight: finiteOrSilence(levels.LrNight),
-			},
-			Normative: &levels,
+			Receiver:   geo.PointReceiver{ID: receiver.ID, Point: receiver.Point, HeightM: receiver.HeightM},
+			Indicators: indicators,
+			Normative:  &levels,
 		})
 
 		if progress != nil {

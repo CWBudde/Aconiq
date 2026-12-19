@@ -2,6 +2,7 @@ package schall03
 
 import (
 	"math"
+	"strings"
 
 	"github.com/aconiq/backend/internal/standards/framework"
 )
@@ -120,6 +121,13 @@ func ResolvedProvenanceMetadata(engine string, rangier bool) map[string]string {
 		metadata["data_pack_version"] = BuiltinDataPackVersion
 	}
 
+	// ProvenanceMetadata stamps the Strecke order before the scene is known;
+	// a run over a yard writes the shares too, and says so. A Strecke-only
+	// run's metadata does not move.
+	if engine == EngineNormative && rangier {
+		metadata["indicator_order"] = strings.Join(IndicatorOrder(true), ",")
+	}
+
 	return metadata
 }
 
@@ -203,14 +211,78 @@ type PeriodLevels struct {
 }
 
 // ReceiverIndicators stores exported indicators for one receiver.
+//
+// Shares is set only on a run whose scene computes a Rangier- oder
+// Umschlagbahnhof (NormativeScene.HasRangier), and omitted otherwise, so a
+// Strecke-only run's indicators — and the output hash over them — keep the
+// bytes they had before the shares were written.
 type ReceiverIndicators struct {
-	LrDay   float64 `json:"lr_day"`
-	LrNight float64 `json:"lr_night"`
+	LrDay   float64          `json:"lr_day"`
+	LrNight float64          `json:"lr_night"`
+	Shares  *ShareIndicators `json:"shares,omitempty"`
+}
+
+// ShareIndicators are the Strecke and Rangier L_pAeq of one receiver, the two
+// terms Gl. 35 and Gl. 36 combine into L_r, K_S being added to the Strecke
+// share only. A share with no contribution at the receiver is silenceDB, the
+// sentinel the totals already use, because a receiver table carries finite
+// values only.
+type ShareIndicators struct {
+	LpAeqDayStrecke   float64 `json:"lpaeq_day_strecke"`
+	LpAeqNightStrecke float64 `json:"lpaeq_night_strecke"`
+	LpAeqDayRangier   float64 `json:"lpaeq_day_rangier"`
+	LpAeqNightRangier float64 `json:"lpaeq_night_rangier"`
+}
+
+// shareIndicators are the shares of levels as a receiver table carries them.
+func shareIndicators(levels NormativeReceiverLevels) *ShareIndicators {
+	return &ShareIndicators{
+		LpAeqDayStrecke:   finiteOrSilence(levels.LpAeqDayStrecke),
+		LpAeqNightStrecke: finiteOrSilence(levels.LpAeqNightStrecke),
+		LpAeqDayRangier:   finiteOrSilence(levels.LpAeqDayRangier),
+		LpAeqNightRangier: finiteOrSilence(levels.LpAeqNightRangier),
+	}
+}
+
+// shareIndicatorOrder is the order the shares follow the totals in.
+var shareIndicatorOrder = []string{
+	IndicatorLpAeqDayStrecke, IndicatorLpAeqNightStrecke,
+	IndicatorLpAeqDayRangier, IndicatorLpAeqNightRangier,
+}
+
+// IndicatorOrder is the indicator order of a run's receiver table: the
+// totals, and on a run with a Rangier- oder Umschlagbahnhof the four shares
+// after them.
+func IndicatorOrder(rangier bool) []string {
+	order := []string{IndicatorLrDay, IndicatorLrNight}
+	if rangier {
+		order = append(order, shareIndicatorOrder...)
+	}
+
+	return order
+}
+
+// Values are the receiver table values of the indicators, keyed as
+// IndicatorOrder names them: the shares only where the indicators carry them.
+func (i ReceiverIndicators) Values() map[string]float64 {
+	values := map[string]float64{
+		IndicatorLrDay:   i.LrDay,
+		IndicatorLrNight: i.LrNight,
+	}
+
+	if i.Shares != nil {
+		values[IndicatorLpAeqDayStrecke] = i.Shares.LpAeqDayStrecke
+		values[IndicatorLpAeqNightStrecke] = i.Shares.LpAeqNightStrecke
+		values[IndicatorLpAeqDayRangier] = i.Shares.LpAeqDayRangier
+		values[IndicatorLpAeqNightRangier] = i.Shares.LpAeqNightRangier
+	}
+
+	return values
 }
 
 // ToReceiverIndicators builds the final indicator payload from period levels.
 func (levels PeriodLevels) ToReceiverIndicators() ReceiverIndicators {
-	return ReceiverIndicators(levels)
+	return ReceiverIndicators{LrDay: levels.LrDay, LrNight: levels.LrNight}
 }
 
 // ProvenanceMetadata returns the Schall 03 run metadata that is knowable
