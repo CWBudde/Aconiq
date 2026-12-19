@@ -31,8 +31,13 @@ type schall03RunResult struct {
 
 	// Rangier says the normative scene computes a Rangier- oder
 	// Umschlagbahnhof, which the run's model version and compliance boundary
-	// say (schall03.NormativeScene.HasRangier).
+	// say (schall03.NormativeScene.HasRangier). Its receiver table then
+	// carries the Strecke and Rangier shares beside the totals.
 	Rangier bool
+
+	// RangierSummary is what the run summary and the report state about the
+	// yard; nil unless Rangier.
+	RangierSummary *schall03.RangierSummary
 }
 
 // resolveSchall03Engine turns the configured engine setting into the chain that
@@ -210,13 +215,21 @@ func prepareSchall03Normative(input runModuleInput, options schall03RunOptions) 
 		Terrain:        terrainModel,
 	}
 
+	result := schall03RunResult{
+		Engine:      schall03.EngineNormative,
+		SourceCount: len(scene.Segments) + len(scene.RangierSources),
+		Layout:      layout,
+		Rangier:     normativeScene.HasRangier(),
+	}
+
+	if result.Rangier {
+		summary := normativeScene.RangierSummary()
+		summary.LeftOutSourceCount = len(scene.LeftOutSources)
+		result.RangierSummary = &summary
+	}
+
 	return schall03Prepared{
-		result: schall03RunResult{
-			Engine:      schall03.EngineNormative,
-			SourceCount: len(scene.Segments) + len(scene.RangierSources),
-			Layout:      layout,
-			Rangier:     normativeScene.HasRangier(),
-		},
+		result:             result,
 		normativeReceivers: receiverInputs,
 		scene:              normativeScene,
 	}, nil

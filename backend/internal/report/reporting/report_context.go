@@ -67,6 +67,9 @@ type reportContext struct {
 	Parameters []kvPairView    `json:"parameters"`
 	Maps       []rasterMapView `json:"maps"`
 	Indicators []indicatorView `json:"indicators"`
+	// Rangier is the yard of a Schall 03 run over a Rangier- oder
+	// Umschlagbahnhof; nil on any other run, whose report it leaves as it was.
+	Rangier    *rangierView    `json:"schall03_rangier,omitempty"`
 	Assessment *assessmentView `json:"assessment,omitempty"`
 	QASuites   []qaSuiteView   `json:"qa_suites"`
 	Notes      []string        `json:"notes,omitempty"`
@@ -112,6 +115,81 @@ type indicatorView struct {
 	Min  float64 `json:"min"`
 	Mean float64 `json:"mean"`
 	Max  float64 `json:"max"`
+}
+
+// rangierView is the yard section of a Schall 03 run's report. The numbers
+// are rendered to strings here, once, so the three renderings cannot format
+// a K_L differently.
+type rangierView struct {
+	Verification       string                  `json:"verification"`
+	Combination        string                  `json:"combination"`
+	Shares             string                  `json:"shares"`
+	SourceCount        int                     `json:"source_count"`
+	SourcesByKind      []kindCountView         `json:"sources_by_kind"`
+	MovementTrackCount int                     `json:"movement_track_count"`
+	LeftOutSourceCount int                     `json:"left_out_source_count"`
+	Corrections        []rangierCorrectionView `json:"corrections"`
+	Notes              []rangierNoteView       `json:"notes"`
+}
+
+type rangierCorrectionView struct {
+	SourceID     string `json:"source_id"`
+	Kind         string `json:"kind"`
+	Tabelle11Row string `json:"tabelle11_row"`
+	KL           string `json:"k_l_db"`
+	KLA          string `json:"k_la_db"`
+}
+
+type rangierNoteView struct {
+	SourceID string `json:"source_id"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+}
+
+// buildRangierView renders a run summary's yard for the report. A source
+// Tabelle 11 has no row for reads "none" rather than row 0.
+func buildRangierView(summary rangierSummaryEnvelope) *rangierView {
+	view := &rangierView{
+		Verification:       summary.Verification,
+		Combination:        summary.Combination,
+		SourceCount:        summary.SourceCount,
+		SourcesByKind:      kindCountsFromMap(summary.SourcesByKind),
+		MovementTrackCount: summary.MovementTrackCount,
+		LeftOutSourceCount: summary.LeftOutSourceCount,
+		Corrections:        make([]rangierCorrectionView, 0, len(summary.Corrections)),
+		Notes:              make([]rangierNoteView, 0, len(summary.Notes)),
+	}
+
+	if len(summary.ShareIndicators) > 0 {
+		view.Shares = fmt.Sprintf("%s (%s dB: no contribution at that receiver)",
+			strings.Join(summary.ShareIndicators, ", "), formatDB(summary.NoContributionDB))
+	}
+
+	for _, correction := range summary.Corrections {
+		row := "none"
+		if correction.Tabelle11Row != 0 {
+			row = strconv.Itoa(correction.Tabelle11Row)
+		}
+
+		view.Corrections = append(view.Corrections, rangierCorrectionView{
+			SourceID:     correction.SourceID,
+			Kind:         correction.Kind,
+			Tabelle11Row: row,
+			KL:           formatDB(correction.KLDB),
+			KLA:          formatDB(correction.KLADB),
+		})
+	}
+
+	for _, note := range summary.Notes {
+		view.Notes = append(view.Notes, rangierNoteView(note))
+	}
+
+	return view
+}
+
+// formatDB writes a level or a correction in dB as briefly as it is exact.
+func formatDB(value float64) string {
+	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
 type qaSuiteView struct {

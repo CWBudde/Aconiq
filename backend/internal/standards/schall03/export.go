@@ -35,12 +35,17 @@ func ExportResultBundle(baseDir string, outputs []ReceiverOutput, grid results.G
 		return ExportOutputs{}, fmt.Errorf("grid dimensions (%dx%d) do not match receiver output count (%d)", grid.Width, grid.Height, len(outputs))
 	}
 
-	err := os.MkdirAll(baseDir, 0o750)
+	rangier, err := outputsCarryShares(outputs)
+	if err != nil {
+		return ExportOutputs{}, err
+	}
+
+	err = os.MkdirAll(baseDir, 0o750)
 	if err != nil {
 		return ExportOutputs{}, fmt.Errorf("create output directory: %w", err)
 	}
 
-	indicators := []string{IndicatorLrDay, IndicatorLrNight}
+	indicators := IndicatorOrder(rangier)
 
 	table := results.ReceiverTable{
 		IndicatorOrder: indicators,
@@ -53,10 +58,7 @@ func ExportResultBundle(baseDir string, outputs []ReceiverOutput, grid results.G
 			X:       output.Receiver.Point.X,
 			Y:       output.Receiver.Point.Y,
 			HeightM: output.Receiver.HeightM,
-			Values: map[string]float64{
-				IndicatorLrDay:   output.Indicators.LrDay,
-				IndicatorLrNight: output.Indicators.LrNight,
-			},
+			Values:  output.Indicators.Values(),
 		})
 	}
 
@@ -73,6 +75,7 @@ func ExportResultBundle(baseDir string, outputs []ReceiverOutput, grid results.G
 		return ExportOutputs{}, fmt.Errorf("save receiver table csv %s: %w", receiverCSVPath, err)
 	}
 
+	// The raster keeps the totals: the shares are in the receiver table.
 	rasterBands := []string{IndicatorLrDay, IndicatorLrNight}
 
 	raster, err := results.NewRaster(results.RasterMetadata{
@@ -107,4 +110,20 @@ func ExportResultBundle(baseDir string, outputs []ReceiverOutput, grid results.G
 		RasterMetaPath:   persistence.MetadataPath,
 		RasterDataPath:   persistence.DataPath,
 	}, nil
+}
+
+// outputsCarryShares reports whether the outputs carry the Strecke and
+// Rangier shares: a run over a yard carries them on every output, a
+// Strecke-only run on none (ComputeNormativeReceiverOutputsForScene). One
+// table has one indicator order, so a mix is refused.
+func outputsCarryShares(outputs []ReceiverOutput) (bool, error) {
+	rangier := outputs[0].Indicators.Shares != nil
+
+	for _, output := range outputs {
+		if (output.Indicators.Shares != nil) != rangier {
+			return false, fmt.Errorf("receiver %q: the outputs carry the Strecke and Rangier shares on some receivers only", output.Receiver.ID)
+		}
+	}
+
+	return rangier, nil
 }

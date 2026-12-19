@@ -41,6 +41,36 @@ type runSummaryEnvelope struct {
 	// the run left out; absent when a run had none.
 	SourceProposedCount *int
 	SourceRejectedCount *int
+
+	// Schall03Rangier is what a Schall 03 run over a Rangier- oder
+	// Umschlagbahnhof states about its yard; absent on any other run.
+	Schall03Rangier *rangierSummaryEnvelope
+}
+
+// rangierSummaryEnvelope is reporting's own reading of the schall03_rangier
+// block of a run summary (schall03.RangierSummary), as rasterMetaEnvelope is
+// of a raster sidecar: reporting does not import a standards module.
+type rangierSummaryEnvelope struct {
+	Verification       string         `json:"verification"`
+	Combination        string         `json:"combination"`
+	ShareIndicators    []string       `json:"share_indicators"`
+	NoContributionDB   float64        `json:"no_contribution_db"`
+	SourceCount        int            `json:"source_count"`
+	SourcesByKind      map[string]int `json:"sources_by_kind"`
+	MovementTrackCount int            `json:"movement_track_count"`
+	LeftOutSourceCount int            `json:"left_out_source_count"`
+	Corrections        []struct {
+		SourceID     string  `json:"source_id"`
+		Kind         string  `json:"kind"`
+		Tabelle11Row int     `json:"tabelle11_row"`
+		KLDB         float64 `json:"k_l_db"`
+		KLADB        float64 `json:"k_la_db"`
+	} `json:"corrections"`
+	Notes []struct {
+		SourceID string `json:"source_id"`
+		Code     string `json:"code"`
+		Message  string `json:"message"`
+	} `json:"notes"`
 }
 
 type modelDumpEnvelope struct {
@@ -180,6 +210,17 @@ func loadRunSummary(path string) (runSummaryEnvelope, bool, error) {
 	if hashText, ok := parsed["output_hash"].(string); ok {
 		out.OutputHash = strings.TrimSpace(hashText)
 	}
+
+	var typed struct {
+		Schall03Rangier *rangierSummaryEnvelope `json:"schall03_rangier"`
+	}
+
+	err = json.Unmarshal(payload, &typed)
+	if err != nil {
+		return runSummaryEnvelope{}, false, fmt.Errorf("decode run summary %s: %w", path, err)
+	}
+
+	out.Schall03Rangier = typed.Schall03Rangier
 
 	return out, true, nil
 }

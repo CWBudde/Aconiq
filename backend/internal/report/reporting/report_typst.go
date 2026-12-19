@@ -190,6 +190,25 @@ const reportTypstTemplate = `
     No receiver statistics were available.
   ]
 
+  if report.Rangier != none {
+    [== Schall 03 Rangier- und Umschlagbahnhof]
+    labeled-list((
+      [Verification: #report.Rangier.Verification],
+      [#report.Rangier.Combination],
+      ..if report.Rangier.Shares != "" { ([Shares beside the totals: #report.Rangier.Shares],) } else { () },
+      [Rangier sources: #report.Rangier.SourceCount],
+      ..report.Rangier.SourcesByKind.map(entry => [#entry.Kind: #entry.Count]),
+      [Yard movement tracks: #report.Rangier.MovementTrackCount],
+      [Sources of other standards left out: #report.Rangier.LeftOutSourceCount],
+    ))
+    for entry in report.Rangier.Corrections [
+      - #entry.SourceID (#entry.Kind): Tabelle 11 row #entry.Tabelle11Row, #("K_L " + entry.KL + " dB, K_LA " + entry.KLA + " dB")
+    ]
+    for note in report.Rangier.Notes [
+      - #note.SourceID #raw(note.Code): #note.Message
+    ]
+  }
+
   if report.Assessment != none [
     [== 16. BImSchV assessment]
     labeled-list((

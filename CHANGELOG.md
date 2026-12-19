@@ -142,8 +142,24 @@ anyone who ran an earlier working tree holds results those changes invalidate.
     `anlage2-2014-strecke-rangierbahnhof-eisenbahn-strassenbahn` in `provenance.json` and
     `run-summary.json`; a Strecke-only run keeps `anlage2-2014-strecke-v1` /
     `anlage2-2014-strecke-eisenbahn-strassenbahn`.
-  - The receiver table carries the total L_r. The Strecke and Rangier shares are not yet in the
-    output or the report. Strecke-only models compute bit for bit as before.
+  - The receiver table carries the total L_r; the shares follow in the entry below. Strecke-only
+    models compute bit for bit as before.
+- Schall 03: a run over a Rangier- oder Umschlagbahnhof writes the shares its L_r is formed from,
+  and states its yard.
+  - Its receiver table carries `LpAeqDayStrecke`, `LpAeqNightStrecke` (Gl. 29),
+    `LpAeqDayRangier` and `LpAeqNightRangier` (Gl. 30) after `LrDay` and `LrNight`, K_S being
+    added to the Strecke share only (Gl. 35/36). A share with no contribution at a receiver is
+    -999 dB, the totals' silence sentinel. The raster keeps the two totals; `provenance.json`
+    names the six-column `indicator_order`, and the output hash covers the shares.
+  - `run-summary.json` carries `schall03_rangier`: the Rangier sources by kind, the yard movement
+    tracks, the other standards' sources left out, the Tabelle 11 row, K_L and K_LA per Rangier
+    source (the Gummiwalkbremse and Abdrücken at K_L = 0), the `RangierNotes` (Anreißen und
+    Abbremsen unscaled, the Abdrück speed), and that the yard chain is checked by hand
+    calculation only. The report renders the shares beside L_r and all of it in a section of its
+    own.
+  - A Strecke-only run writes neither: its receiver table, raster, run summary, output hash and
+    rendered report are byte for byte as before. `report.typ` carries one more (empty) value and
+    the section's template for every run.
 - A standard-data digest in `provenance.json` and in generated reports: a SHA-256 over every
   coefficient table a standards module carries, per table and overall, with the evidence tier as an
   input to the hash. Two runs whose digests agree used byte-identical coefficient data; re-tiering a

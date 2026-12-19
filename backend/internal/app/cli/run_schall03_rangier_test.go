@@ -2,8 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -309,3 +311,253 @@ const rangierMovementOnlyFeature = `
        "schall03_yard_movements": true,
        "schall03_operations": [{"zugart": "Gueterzug-E-Lok", "trains_per_hour_day": 3, "trains_per_hour_night": 2}]},
      "geometry": {"type": "LineString", "coordinates": [[0, 100], [200, 100]]}}`
+
+// rangierRoadFeature is another standard's source, which a Schall 03 run
+// leaves out and counts.
+const rangierRoadFeature = `
+    {"type": "Feature",
+     "properties": {"id": "road", "kind": "source", "source_type": "line", "highway": "secondary", "traffic_day_pkw": 600},
+     "geometry": {"type": "LineString", "coordinates": [[0, -40], [200, -40]]}}`
+
+var rangierShareIndicators = []string{
+	schall03.IndicatorLpAeqDayStrecke, schall03.IndicatorLpAeqNightStrecke,
+	schall03.IndicatorLpAeqDayRangier, schall03.IndicatorLpAeqNightRangier,
+}
+
+// A yard run writes the Strecke and Rangier L_pAeq beside the totals, a
+// silent share as the silence sentinel; its raster keeps the totals, its
+// provenance names the order, and its run summary carries the yard: counts,
+// the K_L each source is computed with, the notes, and how the chain is
+// checked.
+func TestRunSchall03WritesTheYardSharesAndSummary(t *testing.T) {
+	t.Parallel()
+
+	projectDir := initRangierProject(t, rangierYardFeatures, rangierRoadFeature)
+
+	mustRunCLI(t, "--project", projectDir, "run", "--standard", "schall03",
+		"--param", "grid_resolution_m=50", "--param", "grid_padding_m=0")
+
+	runDir := latestRunDir(t, projectDir)
+
+	wantOrder := append([]string{schall03.IndicatorLrDay, schall03.IndicatorLrNight}, rangierShareIndicators...)
+
+	table := readReceiverTableJSON(t, filepath.Join(runDir, "results", "receivers.json"))
+	if !slices.Equal(table.IndicatorOrder, wantOrder) {
+		t.Fatalf("indicator order %v, want %v", table.IndicatorOrder, wantOrder)
+	}
+
+	for _, record := range table.Records {
+		values := record.Values
+		if values[schall03.IndicatorLpAeqDayStrecke] != -999 || values[schall03.IndicatorLpAeqNightStrecke] != -999 {
+			t.Fatalf("receiver %s: a yard-only run's Strecke share is %v, want the silence sentinel", record.ID, values)
+		}
+
+		if values[schall03.IndicatorLpAeqDayRangier] != values[schall03.IndicatorLrDay] ||
+			values[schall03.IndicatorLpAeqNightRangier] != values[schall03.IndicatorLrNight] {
+			t.Fatalf("receiver %s: a yard-only run's L_r is not its yard share: %v", record.ID, values)
+		}
+	}
+
+	csvHeader := readFirstLine(t, filepath.Join(runDir, "results", "receivers.csv"))
+	if want := "id,x,y,height_m," + strings.Join(wantOrder, ","); csvHeader != want {
+		t.Errorf("csv header %q, want %q", csvHeader, want)
+	}
+
+	var raster struct {
+		BandNames []string `json:"band_names"`
+	}
+
+	readJSONInto(t, filepath.Join(runDir, "results", schall03.StandardID+".json"), &raster)
+
+	if !slices.Equal(raster.BandNames, []string{schall03.IndicatorLrDay, schall03.IndicatorLrNight}) {
+		t.Errorf("raster bands %v; the raster keeps the totals", raster.BandNames)
+	}
+
+	var provenance struct {
+		Metadata map[string]string `json:"metadata"`
+	}
+
+	readJSONInto(t, filepath.Join(runDir, "provenance.json"), &provenance)
+
+	if got := provenance.Metadata["indicator_order"]; got != strings.Join(wantOrder, ",") {
+		t.Errorf("provenance indicator_order %q", got)
+	}
+
+	summary := readRunSummary(t, filepath.Join(runDir, "results", "run-summary.json"))
+
+	yard, ok := summary["schall03_rangier"].(map[string]any)
+	if !ok {
+		t.Fatalf("run summary carries no schall03_rangier: %v", summary)
+	}
+
+	if yard["verification"] != "checked by hand calculation only" {
+		t.Errorf("verification %v", yard["verification"])
+	}
+
+	for key, want := range map[string]float64{
+		"source_count": 4, "movement_track_count": 1, "left_out_source_count": 1, "no_contribution_db": -999,
+	} {
+		if yard[key] != want {
+			t.Errorf("%s = %v, want %v", key, yard[key], want)
+		}
+	}
+
+	kinds, _ := yard["sources_by_kind"].(map[string]any)
+	for kind, want := range map[string]float64{"kurvenfahrgeraeusch": 1, "abdruecken": 1, "anreissen_abbremsen": 1, "gleisbremse": 1} {
+		if kinds[kind] != want {
+			t.Errorf("sources_by_kind %v", kinds)
+		}
+	}
+
+	corrections, _ := yard["corrections"].([]any)
+	if len(corrections) != 4 {
+		t.Fatalf("corrections %v", yard["corrections"])
+	}
+
+	wantKL := map[string]float64{"yard-curve": 6, "yard-push": 0, "yard-anreissen": 6, "yard-brake": 0}
+
+	for _, entry := range corrections {
+		correction, _ := entry.(map[string]any)
+
+		id, _ := correction["source_id"].(string)
+		if correction["k_l_db"] != wantKL[id] || correction["k_la_db"] != 0.0 {
+			t.Errorf("correction %v, want K_L %v", correction, wantKL[id])
+		}
+	}
+
+	notes, _ := yard["notes"].([]any)
+	if len(notes) != 3 {
+		t.Errorf("notes %v", yard["notes"])
+	}
+}
+
+// A Strecke beside a yard: both shares carry a level, and the totals are
+// Gl. 35/36 with K_S = 0 on the Strecke share.
+func TestRunSchall03WritesBothSharesOfAStreckeBesideAYard(t *testing.T) {
+	t.Parallel()
+
+	mixed := runRangierCustomReceivers(t, rangierStreckeFeature, rangierYardFeatures, rangierReceiverFeatures)
+
+	for id, values := range mixed {
+		for _, pair := range [][3]string{
+			{schall03.IndicatorLrDay, schall03.IndicatorLpAeqDayStrecke, schall03.IndicatorLpAeqDayRangier},
+			{schall03.IndicatorLrNight, schall03.IndicatorLpAeqNightStrecke, schall03.IndicatorLpAeqNightRangier},
+		} {
+			strecke, rangier := values[pair[1]], values[pair[2]]
+			if !(strecke > 0) || !(rangier > 0) {
+				t.Fatalf("receiver %s: shares %v / %v, want both to carry a level", id, strecke, rangier)
+			}
+
+			gl35 := 10 * math.Log10(math.Pow(10, 0.1*rangier)+math.Pow(10, 0.1*strecke))
+			if math.Abs(values[pair[0]]-gl35) > 1e-9 {
+				t.Errorf("receiver %s %s = %v, Gl. 35/36 of its shares %v", id, pair[0], values[pair[0]], gl35)
+			}
+		}
+	}
+}
+
+// A Strecke-only run writes what it always wrote: two indicators, no yard in
+// its summary, the Strecke order in its provenance, and a report that says
+// nothing of a yard.
+func TestRunSchall03StreckeOnlyWritesNoYard(t *testing.T) {
+	t.Parallel()
+
+	projectDir := initRangierProject(t, rangierStreckeFeature, rangierRoadFeature, rangierReceiverFeatures)
+	mustRunCLI(t, "--project", projectDir, "run", "--standard", "schall03", "--receiver-mode", "custom")
+
+	runDir := latestRunDir(t, projectDir)
+
+	table := readReceiverTableJSON(t, filepath.Join(runDir, "results", "receivers.json"))
+	if !slices.Equal(table.IndicatorOrder, []string{schall03.IndicatorLrDay, schall03.IndicatorLrNight}) {
+		t.Errorf("indicator order %v", table.IndicatorOrder)
+	}
+
+	summary := readRunSummary(t, filepath.Join(runDir, "results", "run-summary.json"))
+	if _, ok := summary["schall03_rangier"]; ok {
+		t.Errorf("a Strecke-only run summary carries a yard: %v", summary["schall03_rangier"])
+	}
+
+	var provenance struct {
+		Metadata map[string]string `json:"metadata"`
+	}
+
+	readJSONInto(t, filepath.Join(runDir, "provenance.json"), &provenance)
+
+	if got := provenance.Metadata["indicator_order"]; got != "LrDay,LrNight" {
+		t.Errorf("provenance indicator_order %q", got)
+	}
+
+	mustRunCLI(t, "--project", projectDir, "export")
+
+	report := readText(t, filepath.Join(latestExportBundleDir(t, projectDir), "report.md"))
+	if strings.Contains(report, "Umschlagbahnhof") || strings.Contains(report, "hand calculation") || strings.Contains(report, "LpAeq") {
+		t.Errorf("a Strecke-only report mentions a yard:\n%s", report)
+	}
+}
+
+// The report of a yard run shows the shares beside L_r, how they combine, the
+// counts, the K_L each source is computed with, the notes, and that the chain
+// is checked by hand calculation only.
+func TestExportReportsAYardRun(t *testing.T) {
+	t.Parallel()
+
+	projectDir := initRangierProject(t, rangierStreckeFeature, rangierYardFeatures, rangierReceiverFeatures)
+	mustRunCLI(t, "--project", projectDir, "run", "--standard", "schall03", "--receiver-mode", "custom")
+	mustRunCLI(t, "--project", projectDir, "export")
+
+	bundleDir := latestExportBundleDir(t, projectDir)
+
+	report := readText(t, filepath.Join(bundleDir, "report.md"))
+	for _, want := range []string{
+		"## Schall 03 Rangier- und Umschlagbahnhof",
+		"checked by hand calculation only",
+		"Gl. 35/36",
+		"K_S = 0 dB on the Strecke share only",
+		"| LpAeqDayStrecke | dB |",
+		"| LpAeqNightRangier | dB |",
+		"- Rangier sources: 4",
+		"- Yard movement tracks: 1",
+		"| yard-curve | kurvenfahrgeraeusch | 4 | 6 | 0 |",
+		"| yard-brake | gleisbremse | none | 0 | 0 |",
+		"`" + schall03.RangierNoteGummiwalkNoKL + "`",
+		"at the given 5 km/h",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report.md does not contain %q:\n%s", want, report)
+		}
+	}
+
+	for _, name := range []string{"report.html", "report.typ", "report-context.json"} {
+		if text := readText(t, filepath.Join(bundleDir, name)); !strings.Contains(text, "checked by hand calculation only") {
+			t.Errorf("%s does not state how the yard chain is checked", name)
+		}
+	}
+}
+
+func readFirstLine(t *testing.T, path string) string {
+	t.Helper()
+
+	line, _, _ := strings.Cut(readText(t, path), "\n")
+
+	return strings.TrimRight(line, "\r")
+}
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+
+	payload, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	return string(payload)
+}
+
+func readJSONInto(t *testing.T, path string, into any) {
+	t.Helper()
+
+	err := json.Unmarshal([]byte(readText(t, path)), into)
+	if err != nil {
+		t.Fatalf("decode %s: %v", path, err)
+	}
+}

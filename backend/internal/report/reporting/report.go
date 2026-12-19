@@ -151,6 +151,10 @@ func applyRunSummary(ctx *reportContext, summary runSummaryEnvelope) {
 	ctx.FacadeRejectedCount = optionalIntString(summary.FacadeRejectedCount)
 	ctx.SourceProposedCount = optionalIntString(summary.SourceProposedCount)
 	ctx.SourceRejectedCount = optionalIntString(summary.SourceRejectedCount)
+
+	if summary.Schall03Rangier != nil {
+		ctx.Rangier = buildRangierView(*summary.Schall03Rangier)
+	}
 }
 
 func formatTime(value time.Time) string {

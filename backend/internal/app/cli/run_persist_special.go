@@ -62,6 +62,10 @@ func persistRLS19RoadRunOutputs(
 	return persistReceiverRunOutputs(plan, runDir, outputs, layout, sourceCount, receivers, tier, projection)
 }
 
+// schall03RangierSummaryKey is the run-summary key of a yard run's
+// schall03.RangierSummary, which the report reads.
+const schall03RangierSummaryKey = "schall03_rangier"
+
 func persistSchall03RunOutputs(
 	runDir string,
 	result schall03RunResult,
@@ -83,7 +87,7 @@ func persistSchall03RunOutputs(
 		hashLabel:      "Schall 03 receiver outputs",
 		hashErrMessage: "hash Schall 03 outputs",
 		modelVersion:   schall03.ModelVersionForEngine(engine, result.Rangier),
-		indicatorOrder: []string{schall03.IndicatorLrDay, schall03.IndicatorLrNight},
+		indicatorOrder: schall03.IndicatorOrder(result.Rangier),
 		decorateSummary: func(summary map[string]any) {
 			summary["compliance_boundary"] = schall03.ComplianceBoundaryForEngine(engine, result.Rangier)
 			summary[schall03.ParamEngine] = engine
@@ -95,16 +99,17 @@ func persistSchall03RunOutputs(
 			if engine != schall03.EngineNormative {
 				summary["data_pack_version"] = schall03.BuiltinDataPackVersion
 			}
+
+			// Only a run over a yard writes it, so a Strecke-only summary
+			// keeps its keys.
+			if result.RangierSummary != nil {
+				summary[schall03RangierSummaryKey] = result.RangierSummary
+			}
 		},
 		receiver:   func(output schall03.ReceiverOutput) geo.PointReceiver { return output.Receiver },
 		indicators: func(output schall03.ReceiverOutput) any { return output.Indicators },
-		values: func(output schall03.ReceiverOutput) map[string]float64 {
-			return map[string]float64{
-				schall03.IndicatorLrDay:   output.Indicators.LrDay,
-				schall03.IndicatorLrNight: output.Indicators.LrNight,
-			}
-		},
-		export: exportBundle(scope, "export Schall 03 results", schall03.ExportResultBundle, result.Outputs, layout),
+		values:     func(output schall03.ReceiverOutput) map[string]float64 { return output.Indicators.Values() },
+		export:     exportBundle(scope, "export Schall 03 results", schall03.ExportResultBundle, result.Outputs, layout),
 	}
 
 	return persistReceiverRunOutputs(plan, runDir, result.Outputs, layout, result.SourceCount, receivers, tier, projection)
