@@ -17,6 +17,7 @@ import type { BackendCapabilities, DeleteRunResult } from "@/api/backend";
 import type { DeleteRunVariables } from "@/api/hooks";
 import {
   APIRequestError,
+  SourceReviewRefusal,
   ERROR_CODE_EXPERIMENTAL_OPT_IN_REQUIRED,
   ERROR_CODE_EXPORT_INSIDE_RUN,
 } from "@/api/api-error";
@@ -30,6 +31,7 @@ import {
 import type { CalcArea, ModelFeature } from "@/model/types";
 import { getStandardLabel } from "@/run/standards-meta";
 import { m } from "@/i18n/messages";
+import type { ReviewSourcesRequest, ReviewSourcesResponse } from "@/wasm/types";
 
 /**
  * The run dialog is where a user commits to a standard, so it is the last
@@ -38,6 +40,29 @@ import { m } from "@/i18n/messages";
  * run action, the older backend that sends no tier at all, and the deliberate
  * acknowledgement a scaffold-tier standard needs before it may be run.
  */
+
+/**
+ * The answer `reviewSources` gives a model whose standard leaves nothing out:
+ * every proposed source counted. Which sources a standard does leave out is
+ * the Go code's, pinned by its tests; a test here that needs it says so.
+ */
+const countProposedSources = vi.hoisted(
+  () =>
+    (req: ReviewSourcesRequest): Promise<ReviewSourcesResponse> => {
+      const model = req.model as {
+        features: { properties: Record<string, unknown> }[];
+      };
+      return Promise.resolve({
+        excluded_ids: [],
+        left_out_ids: [],
+        proposed_count: model.features.filter(
+          (feature) => feature.properties["review_status"] === "proposed",
+        ).length,
+        rejected_count: 0,
+        metadata: {},
+      });
+    },
+);
 
 const state = vi.hoisted(() => {
   const value: {
@@ -61,6 +86,10 @@ const state = vi.hoisted(() => {
     cancelRunError: Error | null;
     runEstimate: unknown;
     estimateSpecs: unknown[];
+    reviewRequests: ReviewSourcesRequest[];
+    reviewAnswer: (req: ReviewSourcesRequest) => Promise<ReviewSourcesResponse>;
+    gridExtentLeftOut: (ReadonlySet<string> | null)[];
+    transformRequests: unknown[];
   } = {
     standards: [],
     runs: [],
@@ -82,6 +111,10 @@ const state = vi.hoisted(() => {
     cancelRunError: null as Error | null,
     runEstimate: { status: "idle" } as unknown,
     estimateSpecs: [] as unknown[],
+    reviewRequests: [] as ReviewSourcesRequest[],
+    reviewAnswer: countProposedSources,
+    gridExtentLeftOut: [] as (ReadonlySet<string> | null)[],
+    transformRequests: [] as unknown[],
   };
   return value;
 });
@@ -94,6 +127,24 @@ const state = vi.hoisted(() => {
 // would silently give every test in this file the wrong branch.
 vi.mock("@/api/backend", () => ({
   backend: {
+    reviewSources: (req: ReviewSourcesRequest) => {
+      state.reviewRequests.push(req);
+      return state.reviewAnswer(req);
+    },
+    // The grid preview's projection: the coordinates as they came, said to be
+    // metric, which is all a count of round trips needs.
+    transformCoordinates: (req: {
+      source_crs: string;
+      coordinates: number[];
+    }) => {
+      state.transformRequests.push(req);
+      return Promise.resolve({
+        source_crs: req.source_crs,
+        target_crs: "EPSG:25832",
+        applied: true,
+        coordinates: req.coordinates,
+      });
+    },
     get capabilities(): BackendCapabilities {
       return {
         kind: state.runsAgainstSavedModel ? "http" : "browser",
@@ -113,6 +164,19 @@ vi.mock("@/api/backend", () => ({
     },
   },
 }));
+
+// The real hook, with the sources it is told the run leaves out recorded: the
+// dialog has to hand it what `reviewSources` answered.
+vi.mock("@/run/use-grid-extent", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/run/use-grid-extent")>();
+  return {
+    ...actual,
+    useGridExtent: (enabled: boolean, leftOut: ReadonlySet<string> | null) => {
+      state.gridExtentLeftOut.push(leftOut);
+      return actual.useGridExtent(enabled, leftOut);
+    },
+  };
+});
 
 vi.mock("@/api/hooks", () => ({
   useStandards: () => ({
@@ -334,6 +398,10 @@ beforeEach(() => {
   state.cancelRunError = null;
   state.runEstimate = { status: "idle" };
   state.estimateSpecs = [];
+  state.reviewRequests = [];
+  state.reviewAnswer = countProposedSources;
+  state.gridExtentLeftOut = [];
+  state.transformRequests = [];
   useModelStore.getState().reset();
   resetProjectSyncStore();
   resetProjectHydration();
@@ -1740,5 +1808,213 @@ describe("RunPage standard cascade", () => {
       profile: "rural",
       params: { grid_spacing: "25", wind_correction: "" },
     });
+  });
+});
+
+describe("RunPage proposed sources", () => {
+  /** A point source traced from imagery and not yet confirmed. */
+  function proposedSource(
+    id: string,
+    properties: Record<string, unknown>,
+  ): ModelFeature {
+    return {
+      id,
+      kind: "source",
+      sourceType: "point",
+      geometry: { type: "Point", coordinates: [10.001, 51.001] },
+      properties: { ...properties, review_status: "proposed" },
+    };
+  }
+
+  function placeSources(...features: ModelFeature[]) {
+    const store = useModelStore.getState();
+    store.addFeature(sampleFeature);
+    for (const feature of features) store.addFeature(feature);
+    useModelStore.getState().markClean();
+  }
+
+  function answer(
+    overrides: Partial<ReviewSourcesResponse>,
+  ): () => Promise<ReviewSourcesResponse> {
+    return () =>
+      Promise.resolve({
+        excluded_ids: [],
+        left_out_ids: [],
+        proposed_count: 0,
+        rejected_count: 0,
+        metadata: {},
+        ...overrides,
+      });
+  }
+
+  it("starts an RLS-19 run over a proposed rail line it leaves out, without the opt-in", async () => {
+    state.runsAgainstSavedModel = false;
+    state.reviewAnswer = answer({ left_out_ids: ["traced-rail"] });
+    placeSources(proposedSource("traced-rail", { railway: "rail" }));
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    await waitFor(() => {
+      expect(startRunButton()).toBeEnabled();
+    });
+    expect(screen.queryByLabelText(m.label_allow_unconfirmed())).toBeNull();
+
+    // The question is the run's: its standard, every source, and the opt-in
+    // set, so the answer is a count rather than the run's refusal.
+    const asked = state.reviewRequests.at(-1);
+    expect(asked).toMatchObject({
+      standard_id: "rls19-road",
+      allow_unconfirmed: true,
+    });
+    const sent = asked?.model as { features: { id: string }[] };
+    expect(sent.features.map((feature) => feature.id)).toEqual([
+      "s1",
+      "traced-rail",
+    ]);
+
+    fireEvent.click(startRunButton());
+    expect(state.runSpecs.at(-1)).not.toHaveProperty("allowUnconfirmed");
+  });
+
+  it("holds the run while the answer is out, counting every proposed source", () => {
+    state.reviewAnswer = () => new Promise(() => undefined);
+    placeSources(proposedSource("traced-rail", { railway: "rail" }));
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    expect(startRunButton()).toBeDisabled();
+    expect(
+      screen.getByText(m.msg_proposed_sources({ count: 1 })),
+    ).toBeInTheDocument();
+  });
+
+  it("still holds an RLS-19 run over a proposed road until the user opts in", async () => {
+    state.reviewAnswer = answer({ proposed_count: 1 });
+    placeSources(proposedSource("traced-road", { highway: "service" }));
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    await waitFor(() => {
+      expect(state.reviewRequests.length).toBeGreaterThan(0);
+    });
+    expect(startRunButton()).toBeDisabled();
+    expect(
+      screen.getByText(m.msg_proposed_sources({ count: 1 })),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText(m.label_allow_unconfirmed()));
+    expect(startRunButton()).toBeEnabled();
+  });
+
+  it("starts a normative Schall 03 run over a proposed road it leaves out", async () => {
+    state.reviewAnswer = answer({ left_out_ids: ["traced-road"] });
+    placeSources(proposedSource("traced-road", { highway: "service" }));
+    openRunDialog([standard("schall03", "normative")]);
+
+    await waitFor(() => {
+      expect(startRunButton()).toBeEnabled();
+    });
+    expect(state.reviewRequests.at(-1)?.standard_id).toBe("schall03");
+    expect(screen.queryByText(m.msg_proposed_sources({ count: 1 }))).toBeNull();
+  });
+
+  it("shows the run's refusal of a source marked as both road and rail, and holds the run", async () => {
+    const refusal =
+      'sources: run.sources: source feature "tram-street" carries road data ("highway") and rail data ("railway")';
+    state.reviewAnswer = () => Promise.reject(new SourceReviewRefusal(refusal));
+    placeSources({
+      id: "tram-street",
+      kind: "source",
+      sourceType: "point",
+      geometry: { type: "Point", coordinates: [10.002, 51.002] },
+      properties: { highway: "tertiary", railway: "tram" },
+    });
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    expect(
+      await screen.findByTestId("source-review-refused"),
+    ).toHaveTextContent(refusal);
+    expect(startRunButton()).toBeDisabled();
+  });
+
+  it("does not hold a run on a failure that is not the run's refusal", async () => {
+    state.reviewAnswer = () => Promise.reject(new TypeError("Failed to fetch"));
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    await waitFor(() => {
+      expect(state.reviewRequests.length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByTestId("source-review-refused")).toBeNull();
+    expect(startRunButton()).toBeEnabled();
+  });
+
+  it("previews the grid over the sources the run computes", async () => {
+    state.reviewAnswer = answer({
+      excluded_ids: ["gone"],
+      left_out_ids: ["traced-rail"],
+    });
+    placeSources(proposedSource("traced-rail", { railway: "rail" }));
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    // Every source while the answer is out, as before.
+    expect(state.gridExtentLeftOut[0]).toBeNull();
+    await waitFor(() => {
+      expect([...(state.gridExtentLeftOut.at(-1) ?? [])].sort()).toEqual([
+        "gone",
+        "traced-rail",
+      ]);
+    });
+  });
+
+  it("keeps the gate and the grid preview while the grid resolution is typed", async () => {
+    state.runsAgainstSavedModel = false;
+    state.reviewAnswer = answer({ left_out_ids: ["traced-rail"] });
+    placeSources(proposedSource("traced-rail", { railway: "rail" }));
+    const rls19: StandardDescriptor = {
+      ...standard("rls19-road", "normative"),
+      versions: [
+        {
+          name: "1",
+          default_profile: "default",
+          profiles: [
+            {
+              name: "default",
+              supported_source_types: ["point"],
+              supported_indicators: ["LrDay"],
+              parameters: [
+                {
+                  name: "grid_resolution_m",
+                  kind: "float",
+                  required: false,
+                  default_value: "10",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    openRunDialog([rls19]);
+
+    await waitFor(() => {
+      expect(startRunButton()).toBeEnabled();
+      expect(state.gridExtentLeftOut.at(-1)).not.toBeNull();
+    });
+    // Settled: the preview has projected, the review has answered.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const projections = state.transformRequests.length;
+    const reviews = state.reviewRequests.length;
+
+    const field = document.getElementById("param-grid_resolution_m");
+    expect(field).not.toBeNull();
+    for (const value of ["1", "15", "150"]) {
+      fireEvent.change(field as HTMLElement, { target: { value } });
+      // Not for a render: neither the gate nor the opt-in flickers.
+      expect(startRunButton()).toBeEnabled();
+      expect(screen.queryByLabelText(m.label_allow_unconfirmed())).toBeNull();
+      expect(state.gridExtentLeftOut.at(-1)).not.toBeNull();
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(state.transformRequests).toHaveLength(projections);
+    expect(state.reviewRequests).toHaveLength(reviews);
+    expect(startRunButton()).toBeEnabled();
   });
 });

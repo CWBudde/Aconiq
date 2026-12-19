@@ -23,6 +23,14 @@
  * of the batch it is given, so projecting a subset could land the preview in
  * a different zone than the run.
  *
+ * The grid is laid over the sources the run computes, not every source in
+ * the store: a run leaves out its rejected sources and those its standard
+ * leaves out as another standard's — a rail line under RLS-19, a road under a
+ * normative Schall 03 run — and both `aconiq run` and a browser run build the
+ * automatic grid from what remains. Which those are is the run's answer
+ * (`reviewSources`, through `useSourceReview`), handed in as `leftOut`; while
+ * it is not in, `null` keeps every source, as the preview always did.
+ *
  * It re-projects when the model changes and never when a parameter does:
  * resolution and padding are arithmetic on top of this, which is what lets
  * the count follow the field keystroke by keystroke without a round trip.
@@ -39,6 +47,7 @@ import { backend } from "@/api/backend";
 import { resolveComputeModel } from "@/model/compute-crs";
 import { resolveGridExtent, type GridExtent } from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
+import type { ModelFeature } from "@/model/types";
 
 /** Where the preview's extent is. */
 export type GridExtentState =
@@ -58,11 +67,19 @@ export type GridExtentState =
   /** The extent, in the CRS the run will compute in. */
   | { status: "ready"; extent: GridExtent };
 
-export function useGridExtent(enabled: boolean): GridExtentState {
+export function useGridExtent(
+  enabled: boolean,
+  leftOut: ReadonlySet<string> | null = null,
+): GridExtentState {
   const features = useModelStore((s) => s.features);
   const receivers = useModelStore((s) => s.receivers);
   const calcArea = useModelStore((s) => s.calcArea);
   const crs = useModelStore((s) => s.crs);
+
+  // Keyed on the ids, not the set: the caller may rebuild it without an id
+  // changing, and that must not project again.
+  const leftOutKey =
+    leftOut === null ? null : JSON.stringify([...leftOut].sort());
 
   const [state, setState] = useState<GridExtentState>({ status: "idle" });
 
@@ -82,9 +99,19 @@ export function useGridExtent(enabled: boolean): GridExtentState {
       setState({ status: "unavailable" });
       return;
     }
+    const omitted = new Set(
+      leftOutKey === null ? [] : (JSON.parse(leftOutKey) as string[]),
+    );
+    const computed = (model: { features: ModelFeature[] }) =>
+      model.features.filter(
+        (feature) => !(feature.kind === "source" && omitted.has(feature.id)),
+      );
+
     // Asked before the transform, not after: an empty model has no coordinate
     // to send, and "there is nothing to lay a grid over" is true in every CRS.
-    if (resolveGridExtent({ features, calcArea }) === null) {
+    if (
+      resolveGridExtent({ features: computed({ features }), calcArea }) === null
+    ) {
       setState({ status: "no-extent" });
       return;
     }
@@ -96,7 +123,13 @@ export function useGridExtent(enabled: boolean): GridExtentState {
     ).then(
       (model) => {
         if (requestRef.current !== request) return;
-        const extent = resolveGridExtent(model);
+        // The whole workspace was projected, as the run projects it — the
+        // zone is picked from the centre of the batch — and only then are
+        // the sources it leaves out set aside, as the run sets them aside.
+        const extent = resolveGridExtent({
+          features: computed(model),
+          calcArea: model.calcArea,
+        });
         setState(
           extent === null
             ? { status: "no-extent" }
@@ -112,7 +145,7 @@ export function useGridExtent(enabled: boolean): GridExtentState {
         setState({ status: "failed" });
       },
     );
-  }, [enabled, features, receivers, calcArea, crs]);
+  }, [enabled, features, receivers, calcArea, crs, leftOutKey]);
 
   return state;
 }

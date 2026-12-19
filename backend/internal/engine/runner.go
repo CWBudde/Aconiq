@@ -56,8 +56,10 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // legs. And v9: Schall 03 adds up the ways over and round the obstacles on a path,
 // pulls the latter round all of them together, and counts an obstacle only where
 // it is wider than the wavelength. And v10: Schall 03 lowers a low noise wall
-// near the track by 30 percent of its height above the rail (Nr. 6.5).
-const chunkCacheFormatVersion = "engine-chunk-v10"
+// near the track by 30 percent of its height above the rail (Nr. 6.5). And v11:
+// an RLS-19 run leaves a rail source out, and a NaN DTM cell is no height (and
+// the terrain gap fixes of #165, which did not bump it).
+const chunkCacheFormatVersion = "engine-chunk-v11"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}

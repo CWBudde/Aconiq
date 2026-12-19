@@ -52,27 +52,8 @@ type schall03NormativeScene struct {
 	Barriers       []schall03.BarrierSegment
 
 	// LeftOutSources are the ids of the other standards' sources the run
-	// leaves out (classifySchall03Source), in model order, for the run log.
+	// leaves out (roadrail.ClassifySchall03), in model order, for the run log.
 	LeftOutSources []string
-}
-
-// modelHasSchall03NormativeTracks reports whether any source feature declares
-// normative train operations or is a Rangier source.  This is the signal the
-// `auto` engine setting resolves on: without either there is no Zugart, no Fz
-// composition and no Beiblatt 3 source, and therefore nothing for Anlage 2 to
-// compute from.  A yard with no Strecke has something.
-func modelHasSchall03NormativeTracks(model modelgeojson.Model) bool {
-	for _, feature := range model.Features {
-		if feature.Kind != modelgeojson.FeatureKindSource {
-			continue
-		}
-
-		if hasSchall03Property(feature, propSchall03Operations) || isSchall03RangierSource(feature) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // extractSchall03NormativeScene converts a normalized model into the normative

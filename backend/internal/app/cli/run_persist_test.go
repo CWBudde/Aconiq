@@ -160,7 +160,7 @@ func TestPersistRunOutputsWriteUnifiedModelVersion(t *testing.T) {
 			wantTier: framework.EvidenceTierNormative,
 			want:     rls19road.BuiltinDataPackVersion,
 			persist: func(runDir string) (persistedRunOutputs, string, error) {
-				out, hash, _, err := persistRLS19RoadRunOutputs(runDir, nil, results.GridLayout{}, 0, 0, 0, receiverSet{mode: receiverModeCustom}, framework.EvidenceTierNormative, testProjection)
+				out, hash, _, err := persistRLS19RoadRunOutputs(runDir, nil, results.GridLayout{}, rls19SourceCounts{}, receiverSet{mode: receiverModeCustom}, framework.EvidenceTierNormative, testProjection)
 
 				return out, hash, err
 			},

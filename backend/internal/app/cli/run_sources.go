@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/aconiq/backend/internal/roadrail"
 	"github.com/aconiq/backend/internal/sourcereview"
 	"github.com/aconiq/backend/internal/standards/framework"
 )
@@ -21,8 +22,15 @@ const (
 // sourcereview.Review — the call the WASM kernel's reviewSources makes for a
 // browser run. The run and its estimate both call it, before the receivers,
 // so both refuse in the same words and before a run exists.
-func reviewRunSources(inputs runInputs, standard framework.ResolvedProfile, allowUnconfirmed bool) (runInputs, sourcereview.Result, error) {
-	review, err := sourcereview.Review(inputs.model, standard, allowUnconfirmed)
+//
+// The gate covers the sources the run computes: the sources the standard
+// leaves out as another standard's (roadrail.RunLeaveOut, which the kernel's
+// reviewSources asks too) stay in the model, for its extraction to drop and
+// count, but a proposed one among them is neither refused nor counted.
+func reviewRunSources(
+	inputs runInputs, standard framework.ResolvedProfile, params map[string]string, allowUnconfirmed bool,
+) (runInputs, sourcereview.Result, error) {
+	review, err := sourcereview.Review(inputs.model, standard, allowUnconfirmed, roadrail.RunLeaveOut(standard.StandardID, params))
 	if err != nil {
 		return runInputs{}, sourcereview.Result{}, fmt.Errorf("sources: %w", err)
 	}

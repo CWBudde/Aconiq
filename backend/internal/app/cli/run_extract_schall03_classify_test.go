@@ -7,60 +7,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/roadrail"
 )
 
-func TestClassifySchall03Source(t *testing.T) {
+// The extractor reads a track and a Rangier source by the keys roadrail
+// classifies them by. The constants stay spelt out here, because the map
+// editor's tests read them off this package's source.
+func TestSchall03SourceKeysAreRoadrails(t *testing.T) {
 	t.Parallel()
 
-	for name, testCase := range map[string]struct {
-		properties map[string]any
-		want       schall03SourceClass
-		otherKey   string
-		railKey    string
-	}{
-		"a track":              {map[string]any{"schall03_operations": []any{}}, schall03SourceTrack, "", ""},
-		"a Rangier source":     {map[string]any{"schall03_yard_kind": "gleisbremse"}, schall03SourceRangier, "", ""},
-		"both":                 {map[string]any{"schall03_operations": []any{}, "schall03_yard_kind": "x"}, schall03SourceTrackAndRangier, "", ""},
-		"an OSM road":          {map[string]any{"highway": "primary", "lane_count": 2.0}, schall03SourceOther, "highway", ""},
-		"an RLS-19 road":       {map[string]any{"traffic_day_pkw": 900.0, "speed_pkw_kph": 50.0}, schall03SourceOther, "speed_pkw_kph", ""},
-		"a road_ key":          {map[string]any{"road_surface_type": "SMA"}, schall03SourceOther, "road_surface_type", ""},
-		"an rls19_ key":        {map[string]any{"rls19_directional_sources": []any{}}, schall03SourceOther, "rls19_directional_sources", ""},
-		"a CNOSSOS road count": {map[string]any{"traffic_day_light_vph": 300.0}, schall03SourceOther, "traffic_day_light_vph", ""},
-		"a street width":       {map[string]any{"street_width_m": 12.0}, schall03SourceOther, "street_width_m", ""},
-		"an ISO 9613-2 point source": {
-			map[string]any{"iso9613_sound_power_level_db": 95.0, "iso9613_source_height_m": 2.0}, schall03SourceOther, "iso9613_sound_power_level_db", "",
-		},
-		"a CNOSSOS industry source": {
-			map[string]any{"industry_sound_power_level_db": 100.0, "operation_night_factor": 0.5}, schall03SourceOther, "industry_sound_power_level_db", "",
-		},
-		"an aircraft source": {
-			map[string]any{"airport_id": "XYZ", "aircraft_class": "jet", "movement_day_per_hour": 4.0}, schall03SourceOther, "aircraft_class", "",
-		},
-		"a flight track height": {map[string]any{"track_start_height_m": 0.0}, schall03SourceOther, "track_start_height_m", ""},
-		"a bare line":           {nil, schall03SourceUnknown, "", ""},
-		"an empty road key":     {map[string]any{"highway": ""}, schall03SourceUnknown, "", ""},
-		"a CNOSSOS rail line":   {map[string]any{"rail_track_type": "ballasted"}, schall03SourceRail, "", "rail_track_type"},
-		"an OSM railway":        {map[string]any{"railway": "rail"}, schall03SourceRail, "", "railway"},
-		"a train count is rail, not road traffic": {
-			map[string]any{"traffic_day_trains_per_hour": 4.0}, schall03SourceRail, "", "traffic_day_trains_per_hour",
-		},
-		"a stray schall03 key": {map[string]any{"schall03_fahrbahn": "schwellengleis"}, schall03SourceRail, "", "schall03_fahrbahn"},
-		"road and rail": {
-			map[string]any{"highway": "tertiary", "railway": "tram"}, schall03SourceOtherAndRail, "highway", "railway",
-		},
-		"industry and rail": {
-			map[string]any{"industry_source_category": "plant", "rail_on_bridge": true}, schall03SourceOtherAndRail, "industry_source_category", "rail_on_bridge",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			got := classifySchall03Source(modelgeojson.Feature{ID: "f", Kind: modelgeojson.FeatureKindSource, Properties: testCase.properties})
-			if got.class != testCase.want || got.otherKey != testCase.otherKey || got.railKey != testCase.railKey {
-				t.Fatalf("classify = %+v, want class %d other %q rail %q", got, testCase.want, testCase.otherKey, testCase.railKey)
-			}
-		})
+	if propSchall03Operations != roadrail.Schall03OperationsKey || propSchall03RangierKind != roadrail.Schall03YardKindKey {
+		t.Fatalf("extractor keys %q, %q; roadrail classifies by %q, %q",
+			propSchall03Operations, propSchall03RangierKind, roadrail.Schall03OperationsKey, roadrail.Schall03YardKindKey)
 	}
 }
 

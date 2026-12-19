@@ -1,6 +1,7 @@
 package sourcereview_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -50,7 +51,7 @@ func TestReviewLeavesAnUnreviewedModelAlone(t *testing.T) {
 
 	in := model(source("s1", nil), building("b1"), source("s2", "confirmed"))
 
-	got, err := sourcereview.Review(in, normative, false)
+	got, err := sourcereview.Review(in, normative, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestReviewLeavesRejectedSourcesOut(t *testing.T) {
 	in := model(source("s1", "rejected"), building("b1"), source("s2", nil), source("s3", "rejected"))
 
 	for _, profile := range []framework.ResolvedProfile{normative, scaffold} {
-		got, err := sourcereview.Review(in, profile, false)
+		got, err := sourcereview.Review(in, profile, false, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", profile.StandardID, err)
 		}
@@ -90,7 +91,7 @@ func TestReviewRefusesANormativeRunOverProposedSources(t *testing.T) {
 
 	in := model(source("s1", "proposed"), source("s2", "proposed"), source("s3", "rejected"))
 
-	_, err := sourcereview.Review(in, normative, false)
+	_, err := sourcereview.Review(in, normative, false, nil)
 	if err == nil {
 		t.Fatal("want a refusal of a normative run over two proposed sources")
 	}
@@ -101,7 +102,7 @@ func TestReviewRefusesANormativeRunOverProposedSources(t *testing.T) {
 		}
 	}
 
-	got, err := sourcereview.Review(in, normative, true)
+	got, err := sourcereview.Review(in, normative, true, nil)
 	if err != nil {
 		t.Fatalf("with the opt-in: %v", err)
 	}
@@ -116,7 +117,7 @@ func TestReviewRefusesANormativeRunOverProposedSources(t *testing.T) {
 func TestReviewCountsProposedSourcesOfANonNormativeRun(t *testing.T) {
 	t.Parallel()
 
-	got, err := sourcereview.Review(model(source("s1", "proposed")), scaffold, false)
+	got, err := sourcereview.Review(model(source("s1", "proposed")), scaffold, false, nil)
 	if err != nil || got.Proposed != 1 {
 		t.Errorf("Review = %+v, %v, want one proposed source counted and no refusal", got, err)
 	}
@@ -128,9 +129,80 @@ func TestReviewRefusesAnUnknownStatus(t *testing.T) {
 	t.Parallel()
 
 	for _, status := range []any{"maybe", true} {
-		_, err := sourcereview.Review(model(source("s1", status)), scaffold, true)
+		_, err := sourcereview.Review(model(source("s1", status)), scaffold, true, nil)
 		if err == nil || !strings.Contains(err.Error(), `source "s1"`) {
 			t.Errorf("status %#v: err = %v, want a refusal naming s1", status, err)
 		}
+	}
+}
+
+// leaveOut is a standard's leave-out rule for these tests: it leaves out
+// every source whose id starts with "other-", and refuses one named
+// "both-...".
+func leaveOut(seen *[]string) sourcereview.LeaveOut {
+	return func(m modelgeojson.Model) ([]string, error) {
+		*seen = ids(m)
+		out := []string{}
+
+		for _, f := range m.Features {
+			switch {
+			case strings.HasPrefix(f.ID, "both-"):
+				return nil, errors.New("refused " + f.ID)
+			case strings.HasPrefix(f.ID, "other-"):
+				out = append(out, f.ID)
+			}
+		}
+
+		return out, nil
+	}
+}
+
+// A proposed source the run's standard leaves out is never computed, so it is
+// neither gated nor counted as proposed; it is named as left out and stays in
+// the model, for the extraction to drop. The rule is asked about the model
+// without its rejected sources, so a rejected source is only rejected.
+func TestReviewDoesNotGateTheSourcesTheStandardLeavesOut(t *testing.T) {
+	t.Parallel()
+
+	var seen []string
+
+	in := model(source("s1", "confirmed"), source("other-1", "proposed"), source("other-2", "rejected"), source("other-3", nil))
+
+	got, err := sourcereview.Review(in, normative, false, leaveOut(&seen))
+	if err != nil {
+		t.Fatalf("a proposed source the standard leaves out was gated: %v", err)
+	}
+
+	if !slices.Equal(seen, []string{"s1", "other-1", "other-3"}) {
+		t.Errorf("the rule was asked about %v, want the model without its rejected source", seen)
+	}
+
+	if got.Proposed != 0 || !slices.Equal(got.LeftOut, []string{"other-1", "other-3"}) ||
+		!slices.Equal(got.Excluded, []string{"other-2"}) || !slices.Equal(ids(got.Model), seen) {
+		t.Errorf("Review = %+v, want other-1 and other-3 left out, other-2 rejected, nothing proposed", got)
+	}
+
+	// A proposed source the run computes is still refused, and counted alone.
+	_, err = sourcereview.Review(model(source("s1", "proposed"), source("other-1", "proposed")), normative, false, leaveOut(&seen))
+	if err == nil || !strings.Contains(err.Error(), "1 proposed source(s)") {
+		t.Errorf("err = %v, want the refusal of the one proposed source the run computes", err)
+	}
+}
+
+// The rule's refusal is the run's, and comes before the gate; a rejected
+// source is not handed to the rule, so it cannot be refused by it.
+func TestReviewReturnsTheLeaveOutRefusal(t *testing.T) {
+	t.Parallel()
+
+	var seen []string
+
+	_, err := sourcereview.Review(model(source("s1", "proposed"), source("both-1", nil)), normative, false, leaveOut(&seen))
+	if err == nil || err.Error() != "refused both-1" {
+		t.Errorf("err = %v, want the rule's refusal unchanged", err)
+	}
+
+	_, err = sourcereview.Review(model(source("s1", nil), source("both-1", "rejected")), normative, false, leaveOut(&seen))
+	if err != nil {
+		t.Errorf("a rejected source was refused by the rule: %v", err)
 	}
 }

@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { ModelFeature } from "./types";
 import {
+  LEAVE_OUT_PARAMS,
+  leaveOutParams,
   featureBBox,
   proposedSourceCount,
   retracedFromImagery,
@@ -114,5 +119,42 @@ describe("source review", () => {
     expect(featureBBox({ type: "Point", coordinates: [5, 6] })).toEqual([
       5, 6, 5, 6,
     ]);
+  });
+});
+
+/**
+ * The run dialog keys its `reviewSources` question on the parameters the
+ * leave-out rule reads, and sends no other. Which those are is the Go code's
+ * (`roadrail.LeaveOutParams`), so this reads the list off its source, the
+ * way `schall03.test.ts` reads the extractor's property names.
+ */
+describe("leave-out parameters", () => {
+  it("are the ones roadrail.RunLeaveOut reads", () => {
+    const source = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../backend/internal/roadrail/schall03.go",
+      ),
+      "utf8",
+    );
+    const list = /^var leaveOutParams = \[\]string\{([^}]*)\}/m.exec(source);
+    expect(list, "no leaveOutParams list in roadrail").not.toBeNull();
+    const names = [...(list?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(
+      (match) => match[1],
+    );
+
+    expect(names.length).toBeGreaterThan(0);
+    expect([...LEAVE_OUT_PARAMS]).toEqual(names);
+  });
+
+  it("picks those parameters out of a run's, and nothing else", () => {
+    expect(
+      leaveOutParams({
+        grid_resolution_m: "5",
+        schall03_engine: "preview",
+        segment_length_mode: "distance_scaled",
+      }),
+    ).toEqual({ schall03_engine: "preview" });
+    expect(leaveOutParams({ grid_resolution_m: "5" })).toEqual({});
   });
 });

@@ -6,7 +6,7 @@ import type { Geometry, ModelFeature } from "./types";
  * A source traced from imagery is a proposal until a person confirms it;
  * which of them a run computes is the kernel's call (`sourcereview.Review`
  * through `reviewSources`), never this file's. What is here is what the
- * editor writes and what the run dialog needs to know before it asks: how
+ * editor writes and what the run dialog falls back on while it asks: how
  * many sources are still proposed.
  */
 
@@ -38,11 +38,37 @@ export function sourceReviewStatus(
   return isReviewStatus(value) ? value : undefined;
 }
 
-/** How many sources a normative run would refuse without the opt-in. */
+/**
+ * How many sources in the model are proposed, whatever the standard. Not the
+ * count a run is gated on — a run leaves some sources out as another
+ * standard's, and `reviewSources` says which — but the one the run dialog
+ * holds a run on until that answer is in.
+ */
 export function proposedSourceCount(features: readonly ModelFeature[]): number {
   return features.filter(
     (feature) => sourceReviewStatus(feature) === "proposed",
   ).length;
+}
+
+/**
+ * The run parameters that change which sources a run leaves out as another
+ * standard's: the ones `roadrail.RunLeaveOut` reads, as
+ * `roadrail.LeaveOutParams` names them — a test holds this list to that one.
+ * The run dialog asks `reviewSources` again only when one of these changes,
+ * so typing a grid resolution neither re-asks nor flips the gate.
+ */
+export const LEAVE_OUT_PARAMS = ["schall03_engine"] as const;
+
+/** The leave-out parameters among a run's, and no other. */
+export function leaveOutParams(
+  params: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const picked: Record<string, string> = {};
+  for (const name of LEAVE_OUT_PARAMS) {
+    const value = params[name];
+    if (value !== undefined) picked[name] = value;
+  }
+  return picked;
 }
 
 /**

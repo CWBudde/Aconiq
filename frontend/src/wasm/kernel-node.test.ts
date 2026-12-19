@@ -647,6 +647,7 @@ describe.skipIf(skipReason !== null)("Node WASM kernel loader", () => {
     });
     expect(reviewed).toEqual({
       excluded_ids: ["gone"],
+      left_out_ids: [],
       proposed_count: 1,
       rejected_count: 1,
       metadata: {

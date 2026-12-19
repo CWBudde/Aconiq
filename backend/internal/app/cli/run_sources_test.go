@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +93,82 @@ func TestConfirmedSourcesRunWithoutTheOptIn(t *testing.T) {
 
 	if summary := runSummary(t, resultsDir); summary["source_count"] != 2.0 {
 		t.Fatalf("run summary = %v, want the two kept sources counted", summary)
+	}
+}
+
+// tracedSource is a source line along y someone traced from imagery and nobody
+// confirmed, carrying properties (a JSON object body without its braces).
+func tracedSource(id string, y string, properties string) string {
+	return `
+    {"type":"Feature","properties":{"id":"` + id + `","kind":"source","source_type":"line",` + properties +
+		`,"review_status":"proposed","evidence":[{"kind":"orthophoto","licence":"CC-BY-4.0"}]},
+     "geometry":{"type":"LineString","coordinates":[[-100,` + y + `],[200,` + y + `]]}}`
+}
+
+// A rail line traced from imagery and nobody confirmed is no reason to refuse
+// an RLS-19 run, which leaves it out: the gate and the proposed count cover
+// the sources the run computes, and the rail line is counted as left out. A
+// proposed road beside it is still refused, and counted alone.
+func TestProposedSourcesAnRLS19RunLeavesOutAreNotGated(t *testing.T) {
+	t.Parallel()
+
+	projectDir := facadeProject(t, facadeModel(
+		roadSource("checked", "-20", "confirmed"), tracedSource("traced-rail", "-60", `"railway":"rail"`), plainReceiver,
+	))
+	args := facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom)
+
+	mustRunCLI(t, append(args, "--estimate", "--estimate-budget", "50ms")...)
+	mustRunCLI(t, args...)
+
+	metadata, resultsDir := facadeRunOutputs(t, projectDir)
+	if metadata[sourceProposedCountKey] != "" || metadata[allowUnconfirmedKey] != "" {
+		t.Fatalf("provenance metadata = %v, want no proposed source recorded", metadata)
+	}
+
+	summary := runSummary(t, resultsDir)
+	if summary[leftOutSourceCountKey] != 1.0 || summary[sourceProposedCountKey] != nil {
+		t.Fatalf("run summary = %v, want the rail line left out and no proposed source", summary)
+	}
+
+	withRoad := facadeProject(t, facadeModel(
+		roadSource("checked", "-20", "confirmed"), tracedSource("traced-rail", "-60", `"railway":"rail"`),
+		tracedSource("traced-road", "-40", `"highway":"residential"`), plainReceiver,
+	))
+	requireErrorContaining(t, runCLI(facadeRunArgs(withRoad, "rls19-road", "--receiver-mode", receiverModeCustom)...),
+		`"rls19-road" is normative`, "1 proposed source(s)")
+}
+
+// The mirror under a normative Schall 03 run: a road traced from imagery is
+// left out, so it is not gated, and the run log names it as left out. A
+// preview run, which leaves nothing out, is still refused over it.
+func TestProposedSourcesANormativeSchall03RunLeavesOutAreNotGated(t *testing.T) {
+	t.Parallel()
+
+	projectDir := initRangierProject(t, rangierStreckeFeature, rangierReceiverFeatures,
+		tracedSource("traced-road", "40", `"highway":"residential","lane_count":2`))
+	args := facadeRunArgs(projectDir, "schall03", "--receiver-mode", receiverModeCustom)
+
+	requireErrorContaining(t, runCLI(append(args, "--param", "schall03_engine=preview")...),
+		`"schall03" is normative`, "1 proposed source(s)")
+
+	mustRunCLI(t, append(args, "--estimate", "--estimate-budget", "50ms")...)
+	mustRunCLI(t, args...)
+
+	metadata, resultsDir := facadeRunOutputs(t, projectDir)
+	if metadata[sourceProposedCountKey] != "" || metadata[allowUnconfirmedKey] != "" {
+		t.Fatalf("provenance metadata = %v, want no proposed source recorded", metadata)
+	}
+
+	if summary := runSummary(t, resultsDir); summary[sourceProposedCountKey] != nil {
+		t.Fatalf("run summary = %v, want no proposed source", summary)
+	}
+
+	logPayload, err := os.ReadFile(filepath.Join(filepath.Dir(resultsDir), "run.log"))
+	if err != nil {
+		t.Fatalf("read run.log: %v", err)
+	}
+
+	if !strings.Contains(string(logPayload), "schall03_left_out_sources=1 ids=traced-road") {
+		t.Fatalf("run.log does not name the road left out:\n%s", logPayload)
 	}
 }

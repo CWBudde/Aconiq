@@ -33,6 +33,8 @@ import type {
   FacadeElevationResponse,
   PlaceWindowRequest,
   PlaceWindowResponse,
+  ReviewSourcesRequest,
+  ReviewSourcesResponse,
   SplitRoadRequest,
   SplitRoadResponse,
   PhotoTransform,
@@ -449,6 +451,19 @@ export interface Backend {
    * mode. Send the feature in a projected CRS; the two roads come back in it.
    */
   splitRoad(req: SplitRoadRequest): Promise<SplitRoadResponse>;
+  /**
+   * Which of a run's sources it would compute, settled by
+   * `sourcereview.Answer` — the WASM kernel in browser mode,
+   * `POST /api/v1/sources/review` in API mode — and the review `aconiq run`
+   * makes on the model it loads: the rejected sources, the ones the standard
+   * leaves out as another standard's (`roadrail.RunLeaveOut`, which reads
+   * `schall03_engine` from `params`), and how many proposed ones it computes.
+   * Rejects with the run's own words where the run would refuse: a source it
+   * can neither compute nor leave out, or — without `allow_unconfirmed` — a
+   * normative run over a proposed source. Only the sources' properties are
+   * read, so any CRS the model is in will do.
+   */
+  reviewSources(req: ReviewSourcesRequest): Promise<ReviewSourcesResponse>;
   /**
    * The homography that draws a facade photo onto the elevation view, solved
    * from the four corners clicked in it by `facadeset.Rectify` — the WASM

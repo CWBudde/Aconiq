@@ -149,7 +149,9 @@ export interface AconiqKernel {
    * Which of a run's sources it computes, by `sourcereview.Review` — the call
    * `aconiq run` makes on the model it loads (P18 E2). A `rejected` source is
    * named in `excluded_ids` for the caller to leave out; a normative run over
-   * a `proposed` one is rejected in that run's words unless it opted in.
+   * a `proposed` one is rejected in that run's words unless it opted in. An
+   * `rls19-road` run's rail sources are named apart, in `left_out_ids`, and a
+   * source marked as both road and rail is rejected (`roadrail`).
    */
   reviewSources(req: ReviewSourcesRequest): Promise<ReviewSourcesResponse>;
   /**

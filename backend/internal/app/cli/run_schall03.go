@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/numeric"
 	"github.com/aconiq/backend/internal/results"
+	"github.com/aconiq/backend/internal/roadrail"
 	"github.com/aconiq/backend/internal/standards/schall03"
 )
 
@@ -41,36 +43,24 @@ type schall03RunResult struct {
 }
 
 // resolveSchall03Engine turns the configured engine setting into the chain that
-// will actually run.
-//
-// `auto` never falls back on its own: a model without normative track data has
-// no Zugart and no Fz composition, so there is nothing for Beiblatt 1/2 to
-// compute from, and the alternative — quietly running invented spectra under a
-// normative standard ID — is the failure mode this resolution exists to
-// prevent. Reaching the preview chain takes an explicit opt-in.
+// will actually run, through roadrail.ResolveSchall03Engine — the resolution
+// the WASM kernel's reviewSources makes too — and refuses a setting that does
+// not resolve in the run's words.
 func resolveSchall03Engine(configured string, model modelgeojson.Model) (string, error) {
-	switch configured {
-	case schall03.EngineNormative:
-		if !modelHasSchall03NormativeTracks(model) {
-			return "", schall03MissingNormativeInputsError(schall03.EngineNormative)
-		}
+	engine, err := roadrail.ResolveSchall03Engine(configured, model)
 
-		return schall03.EngineNormative, nil
-	case schall03.EnginePreview:
-		return schall03.EnginePreview, nil
-	case schall03.EngineAuto:
-		if modelHasSchall03NormativeTracks(model) {
-			return schall03.EngineNormative, nil
-		}
-
-		return "", schall03MissingNormativeInputsError(schall03.EngineAuto)
-	default:
+	switch {
+	case errors.Is(err, roadrail.ErrSchall03TracksMissing):
+		return "", schall03MissingNormativeInputsError(configured)
+	case err != nil:
 		return "", domainerrors.New(
 			domainerrors.KindUserInput,
 			"cli.resolveSchall03Engine",
 			fmt.Sprintf("invalid schall03_engine=%q, expected one of %s, %s, %s", configured, schall03.EngineAuto, schall03.EngineNormative, schall03.EnginePreview),
 			nil,
 		)
+	default:
+		return engine, nil
 	}
 }
 

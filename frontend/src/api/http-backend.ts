@@ -1,6 +1,9 @@
 import {
+  ERROR_CODE_BAD_REQUEST,
   ERROR_CODE_MODEL_NOT_FOUND,
   ERROR_CODE_NOT_FOUND,
+  SourceReviewRefusal,
+  asAPIRequestError,
   errorFromResponse,
   parseErrorEnvelope,
 } from "./api-error";
@@ -31,6 +34,7 @@ import type { GeoJSONFeatureCollection } from "@/model/types";
 import type {
   FacadeElevationResponse,
   PlaceWindowResponse,
+  ReviewSourcesResponse,
   SplitRoadResponse,
   Rectification,
   TransformResponse,
@@ -365,6 +369,24 @@ export const httpBackend: Backend = {
 
   splitRoad(req) {
     return postJSON<SplitRoadResponse>("/api/v1/sources/split-road", req);
+  },
+
+  async reviewSources(req) {
+    // A pure function of its body like the split: the server answers from the
+    // code the kernel's `reviewSources` calls, with its own registry. Only its
+    // 400 is the run's refusal; a 503, another envelope or a network failure
+    // is a failure to ask, and is passed on as it came.
+    try {
+      return await postJSON<ReviewSourcesResponse>(
+        "/api/v1/sources/review",
+        req,
+      );
+    } catch (error) {
+      if (asAPIRequestError(error)?.code === ERROR_CODE_BAD_REQUEST) {
+        throw new SourceReviewRefusal((error as Error).message);
+      }
+      throw error;
+    }
   },
 
   rectifyFacade(req) {

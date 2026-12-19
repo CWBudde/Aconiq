@@ -14,6 +14,8 @@ import {
   resetBrowserBackendForTests,
 } from "./browser-backend";
 import type { RunSpec } from "./backend";
+import { isSourceReviewRefusal } from "./api-error";
+import { WorkerLostErrorName } from "@/wasm/kernel-client";
 import * as storage from "./browser-storage";
 import { getFeatureBBox } from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
@@ -171,12 +173,16 @@ function customAnswer(
  */
 const reviewRequests: ReviewSourcesRequest[] = [];
 
+/** Set to make `reviewSources` fail the way a dying worker does. */
+let reviewFailure: Error | null = null;
+
 function reviewAnswer(
   req: ReviewSourcesRequest,
 ): Promise<ReviewSourcesResponse> {
   const model = req.model as GeoJSONFeatureCollection;
   const answer: ReviewSourcesResponse = {
     excluded_ids: [],
+    left_out_ids: [],
     proposed_count: 0,
     rejected_count: 0,
     metadata: {},
@@ -317,6 +323,7 @@ vi.mock("@/wasm/kernel", () => ({
       },
       reviewSources: (req: ReviewSourcesRequest) => {
         reviewRequests.push(req);
+        if (reviewFailure !== null) return Promise.reject(reviewFailure);
         return reviewAnswer(req);
       },
       standards: () => Promise.resolve(publishedStandards),
@@ -1532,6 +1539,74 @@ describe("browserBackend.startRun source review", () => {
  * the run's own parameter record — which is stamped into provenance — said
  * another. The two targets have to refuse the same request.
  */
+describe("browserBackend.reviewSources", () => {
+  beforeEach(() => {
+    reviewRequests.length = 0;
+    reviewFailure = null;
+  });
+
+  const proposed = {
+    crs: "EPSG:25832",
+    model: {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "traced",
+          properties: { kind: "source", review_status: "proposed" },
+          geometry: { type: "Point", coordinates: [0, 0] },
+        },
+      ],
+    },
+    standard_id: "rls19-road",
+  };
+
+  it("rejects with the kernel's refusal as the run's, in its words", async () => {
+    const error: unknown = await browserBackend
+      .reviewSources(proposed)
+      .catch((cause: unknown) => cause);
+
+    expect(isSourceReviewRefusal(error)).toBe(true);
+    expect((error as Error).message).toMatch(/1 proposed source\(s\)/);
+  });
+
+  it("does not read a lost worker as the run's refusal", async () => {
+    reviewFailure = new Error("the Aconiq kernel worker stopped");
+    reviewFailure.name = WorkerLostErrorName;
+
+    const error: unknown = await browserBackend
+      .reviewSources({ ...proposed, allow_unconfirmed: true })
+      .catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(isSourceReviewRefusal(error)).toBe(false);
+  });
+
+  it("asks the kernel, and answers with what it says", async () => {
+    const req = {
+      crs: "EPSG:25832",
+      model: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            id: "traced",
+            properties: { kind: "source", review_status: "proposed" },
+            geometry: { type: "Point", coordinates: [0, 0] },
+          },
+        ],
+      },
+      standard_id: "rls19-road",
+      allow_unconfirmed: true,
+    };
+
+    const answer = await browserBackend.reviewSources(req);
+
+    expect(reviewRequests).toEqual([req]);
+    expect(answer.proposed_count).toBe(1);
+  });
+});
+
 describe("browserBackend.startRun segment_length_mode", () => {
   beforeEach(async () => {
     await resetStores();
@@ -1883,6 +1958,33 @@ describe("persisted state", () => {
     // second inline copy of the escaping cannot creep back in.
     expect(csv).toBe(buildReceiverTableCSV(table));
     expect(csv).toBe("id,x,y,height_m,LrDay,LrNight\nR1,50,20,4,50,40\n");
+  });
+
+  it("previews a silent level in the export reports as an empty cell", async () => {
+    // -999 is the silence sentinel a standard writes where nothing reaches
+    // the receiver. The export's receiver preview prints it as it prints a
+    // missing level — an empty cell — and never as "-999.0".
+    kernelLevels = () => ({ lr_day: -999, lr_night: 40 });
+    try {
+      const run = await browserBackend.startRun(RUN_SPEC);
+      const exported = await browserBackend.createExport(run.id);
+      const content = (kind: string) =>
+        browserBackend.getArtifactContent<string>(
+          exported.artifacts.find((entry) => entry.kind === kind)?.id ?? "",
+        );
+
+      const markdown = await content("export.report_markdown");
+      const html = await content("export.report_html");
+
+      expect(markdown).toContain("| R1 | 50.00 | 20.00 |  | 40.0 |");
+      expect(html).toContain(
+        "<td>R1</td><td>50.00</td><td>20.00</td><td></td><td>40.0</td>",
+      );
+      expect(markdown).not.toContain("-999");
+      expect(html).not.toContain("-999");
+    } finally {
+      kernelLevels = FLAT_LEVELS;
+    }
   });
 
   it("refuses artifact URLs before the state is loaded", () => {
