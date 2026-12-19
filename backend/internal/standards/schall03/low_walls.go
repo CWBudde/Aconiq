@@ -31,7 +31,12 @@ const (
 //
 //   - d_s is the distance from the piece's nearest point to the nearest track
 //     axis, a TrackSegment's centerline. A piece that reaches into the 2 m zone
-//     at one end only is a low wall all along.
+//     at one end only is a low wall all along. A Gleisachse is a track with
+//     movements on it, so a yard movement track (TrackSegment.Rangier) is one
+//     as a Strecke is; a RangierSource is not — neither a Beiblatt 3 source,
+//     which stands on a track drawn as its own TrackSegment if it carries
+//     movements, nor the push path of Abdrücken, whose rolling noise Tabelle 10
+//     leaves out.
 //   - h_LSW is the height of the piece's top over the Schienenoberkante of that
 //     track: the ground under the piece where it is nearest to the track, plus
 //     TopHeightM, less the track's ElevationM. A piece parallel to the track is

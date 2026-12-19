@@ -90,7 +90,7 @@
     },
     "standard_data": {
       "algorithm": "sha256",
-      "digest": "23038458ccc69ad6affbfbcc1db0529223a3dda7e1a428061bf5e1a8d00baec3",
+      "digest": "1de57320ae1d648ffc5e6dcb18cfed4be970e31c6ea13642367e4a74898d839f",
       "evidence_tier": "normative",
       "tables": [
         {
@@ -140,6 +140,10 @@
         {
           "digest": "fca1c9c421f2464ef765fdd3ee475a02fc2f52c64c4afcd14c0056694012900e",
           "name": "anlage2/tabelle-09-bruecken"
+        },
+        {
+          "digest": "2f3d84c4708b482b2272e66706135dd9e176cc6e47b547db07ef3fa91b568c10",
+          "name": "anlage2/tabelle-10-beiblatt1"
         },
         {
           "digest": "9de913399239e657e773cc5a045ba157d7f6fbe678ae7e3bd4951a6f35097700",

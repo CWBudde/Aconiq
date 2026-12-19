@@ -350,10 +350,42 @@ func NewTrainOperationFromZugart(zugartName string, trainsPerHourDay, trainsPerH
 
 // Validate checks a TrainOperation for consistency.
 func (op TrainOperation) Validate() error {
-	if math.IsNaN(op.SpeedKPH) || math.IsInf(op.SpeedKPH, 0) || op.SpeedKPH <= 0 {
+	return op.validate(false)
+}
+
+// validate checks a TrainOperation on a Strecke, or on a yard movement track
+// (rangier), where the speed is not the operation's: the Festlegungen zu
+// Tabelle 10 compute every movement at RangierMovementSpeedKPH from Beiblatt 1,
+// so an operation there names no speed and only Eisenbahn vehicles.
+func (op TrainOperation) validate(rangier bool) error {
+	switch {
+	case rangier && op.SpeedKPH != 0:
+		return fmt.Errorf("TrainOperation: a yard movement is computed at %g km/h (Festlegungen zu Tabelle 10); speed_kph must not be set, got %v",
+			RangierMovementSpeedKPH, op.SpeedKPH)
+	case !rangier && (math.IsNaN(op.SpeedKPH) || math.IsInf(op.SpeedKPH, 0) || op.SpeedKPH <= 0):
 		return errors.New("TrainOperation: SpeedKPH must be finite and > 0")
 	}
 
+	err := op.validateComposition(rangier)
+	if err != nil {
+		return err
+	}
+
+	if math.IsNaN(op.TrainsPerHourDay) || math.IsInf(op.TrainsPerHourDay, 0) || op.TrainsPerHourDay < 0 {
+		return errors.New("TrainOperation: TrainsPerHourDay must be finite and >= 0")
+	}
+
+	if math.IsNaN(op.TrainsPerHourNight) || math.IsInf(op.TrainsPerHourNight, 0) || op.TrainsPerHourNight < 0 {
+		return errors.New("TrainOperation: TrainsPerHourNight must be finite and >= 0")
+	}
+
+	return nil
+}
+
+// validateComposition checks the vehicles of an operation: known
+// Fz-Kategorien, counts that are not negative, and on a yard movement track
+// Eisenbahn vehicles only.
+func (op TrainOperation) validateComposition(rangier bool) error {
 	if len(op.FzComposition) == 0 {
 		return errors.New("TrainOperation: at least one FzCount entry required")
 	}
@@ -365,17 +397,13 @@ func (op TrainOperation) Validate() error {
 			return fmt.Errorf("TrainOperation: FzComposition[%d].Fz=%d is not a valid Fz-Kategorie", i, fc.Fz)
 		}
 
+		if rangier && IsStrassenbahnFz(fc.Fz) {
+			return fmt.Errorf("TrainOperation: FzComposition[%d].Fz=%d is a Straßenbahn; yard movements are computed from Beiblatt 1 (Fz 1-10)", i, fc.Fz)
+		}
+
 		if fc.Count < 0 {
 			return fmt.Errorf("TrainOperation: FzComposition[%d].Count must be >= 0", i)
 		}
-	}
-
-	if math.IsNaN(op.TrainsPerHourDay) || math.IsInf(op.TrainsPerHourDay, 0) || op.TrainsPerHourDay < 0 {
-		return errors.New("TrainOperation: TrainsPerHourDay must be finite and >= 0")
-	}
-
-	if math.IsNaN(op.TrainsPerHourNight) || math.IsInf(op.TrainsPerHourNight, 0) || op.TrainsPerHourNight < 0 {
-		return errors.New("TrainOperation: TrainsPerHourNight must be finite and >= 0")
 	}
 
 	return nil
@@ -426,6 +454,18 @@ type TrackSegment struct {
 	PermanentlySlow    bool             `json:"permanently_slow,omitempty"`      // Nr. 5.3.2: Straßenbahn section permanently at ≤ 30 km/h
 	Features           []TrackFeature   `json:"features,omitempty"`              // Nr. 5.3.2: Weichen, Kreuzungen and Haltestellen the substitute speed is scoped to
 	Operations         []TrainOperation `json:"operations"`
+
+	// Rangier marks a track of a Rangier- oder Umschlagbahnhof (or an
+	// Autoreisezuganlage) whose Operations are the yard's own movements,
+	// Tabelle 10 rows 2 and 3. They are computed from Beiblatt 1 as a Strecke
+	// is, with what the Festlegungen zu Tabelle 10 change (rangier_movement.go):
+	// RangierMovementSpeedKPH whatever the vehicles or the track allow, the
+	// rolling noise and the Lok's aggregates and drive at Höhenbereich 1 and 2
+	// only, no D_I and C₂ = 20, into the Rangier share of Gl. 35 and Gl. 36.
+	// Such a track takes no speed of its own, no station, no curve radius (a
+	// yard curve is the Beiblatt 3 Kurvenfahrgeräusch, RangierSource) and none
+	// of the Straßenbahn's Nr. 5.3.2 inputs.
+	Rangier bool `json:"rangier,omitempty"`
 }
 
 // Validate checks a TrackSegment for consistency.
@@ -450,6 +490,11 @@ func (seg TrackSegment) Validate() error {
 	}
 
 	err = seg.validateTrackFeatures()
+	if err != nil {
+		return err
+	}
+
+	err = seg.validateRangier()
 	if err != nil {
 		return err
 	}
@@ -508,7 +553,7 @@ func (seg TrackSegment) validateInfrastructure() error {
 		return fmt.Errorf("TrackSegment %q: CurveRadiusM must be finite and >= 0", seg.ID)
 	}
 
-	if math.IsNaN(seg.StreckeMaxKPH) || math.IsInf(seg.StreckeMaxKPH, 0) || seg.StreckeMaxKPH <= 0 {
+	if !seg.Rangier && (math.IsNaN(seg.StreckeMaxKPH) || math.IsInf(seg.StreckeMaxKPH, 0) || seg.StreckeMaxKPH <= 0) {
 		return fmt.Errorf("TrackSegment %q: StreckeMaxKPH must be finite and > 0", seg.ID)
 	}
 
@@ -552,7 +597,7 @@ func (seg TrackSegment) validateOperations() error {
 	}
 
 	for i, op := range seg.Operations {
-		err := op.Validate()
+		err := op.validate(seg.Rangier)
 		if err != nil {
 			return fmt.Errorf("TrackSegment %q: Operations[%d]: %w", seg.ID, i, err)
 		}

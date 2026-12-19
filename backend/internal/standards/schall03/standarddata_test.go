@@ -15,7 +15,7 @@ import (
 // table moved from the per-table list, confirm the change against the published
 // Anlage 2, and record it in the same commit.
 const (
-	pinnedSchall03DataDigest = "23038458ccc69ad6affbfbcc1db0529223a3dda7e1a428061bf5e1a8d00baec3"
+	pinnedSchall03DataDigest = "1de57320ae1d648ffc5e6dcb18cfed4be970e31c6ea13642367e4a74898d839f"
 )
 
 var pinnedSchall03TableDigests = map[string]string{
@@ -31,6 +31,7 @@ var pinnedSchall03TableDigests = map[string]string{
 	"anlage2/tabelle-07-fahrbahnart":                    "7461bbc26a39a2b75fa90513f59c857dc161644c6d99a6b362d3fcb4e5f18665",
 	"anlage2/tabelle-08-fahrbahnzustand":                "c8cc7c5e3a1c10a98838d1799cd3b0710b08bd7d7b61abc3e19369b45282b420",
 	"anlage2/tabelle-09-bruecken":                       "fca1c9c421f2464ef765fdd3ee475a02fc2f52c64c4afcd14c0056694012900e",
+	"anlage2/tabelle-10-beiblatt1":                      "2f3d84c4708b482b2272e66706135dd9e176cc6e47b547db07ef3fa91b568c10",
 	"anlage2/tabelle-11-kurven":                         "9de913399239e657e773cc5a045ba157d7f6fbe678ae7e3bd4951a6f35097700",
 	"anlage2/tabelle-11-rangier":                        "aa34bbc0a31d5aedfb9ac8c9f979cfb719ac8537d219fb625a11bfe46cbbeb3e",
 	"anlage2/tabelle-15-fahrbahnart-strassenbahn":       "cdc7e5ba57d23cdd7dff2a9ee320537873679903fb6e2b28c73801e4add5003f",

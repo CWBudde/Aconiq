@@ -24,9 +24,10 @@ import (
 // add up to L_pAeq,R (Gl. 30), kept apart from the Strecke share for Gl. 35
 // and Gl. 36.
 //
-// Tabelle 10 rows 2 to 5 — rolling and traction noise of the yard's own
-// movements, and Abdrücken — are computed from Beiblatt 1, not Beiblatt 3, and
-// are not RangierSources. Gl. 5's areas are not modelled.
+// One kind is not a Beiblatt 3 data sheet: Abdrücken, Tabelle 10 row 5, whose
+// pushing loco is computed from Beiblatt 1 (rangier_movement.go). The yard's
+// own movements, rows 2 and 3, are tracks (TrackSegment.Rangier), and row 4 is
+// the Beiblatt 3 Kurvenfahrgeräusch. Gl. 5's areas are not modelled.
 //
 // The word "yard" is avoided in new names here: in this package it is a
 // building's courtyard (yard.go).
@@ -62,12 +63,19 @@ const (
 	// RangierAnreissenAbbremsen is the Geräusch beim Anreißen und Abbremsen
 	// lose gekuppelter Wagen (Linienschallquelle j = 4, 1.5 m).
 	RangierAnreissenAbbremsen RangierSourceKind = "anreissen_abbremsen"
+	// RangierAbdruecken is the Abdrückgeräusch of Tabelle 10 row 5: the
+	// aggregates and the drive of the loco pushing the wagons over the
+	// Ablaufberg, along the push path (a line), at Höhenbereich 2 (4 m),
+	// computed from Beiblatt 1 with RangierSource.Fz (7 or 8) at
+	// RangierSource.SpeedKPH, both required.
+	RangierAbdruecken RangierSourceKind = "abdruecken"
 )
 
 // rangierKinds lists the kinds in a fixed order, for error messages.
 var rangierKinds = []RangierSourceKind{
 	RangierKurvenfahrgeraeusch, RangierGleisbremse, RangierRetarderVerzoegerung, RangierRetarderBeharrung,
 	RangierRetarderRangieren, RangierHemmschuhauflauf, RangierAuflaufstoss, RangierAnreissenAbbremsen,
+	RangierAbdruecken,
 }
 
 // RangierBrake is a Gleisbremse of Beiblatt 3.
@@ -115,7 +123,8 @@ const (
 	RangierTechnikAelter RangierTechnik = "aelter"
 )
 
-// RangierSource is one Beiblatt 3 source in a Rangier- oder Umschlagbahnhof.
+// RangierSource is one Beiblatt 3 source in a Rangier- oder Umschlagbahnhof,
+// or its Abdrücken.
 //
 // The counts are the user's. In particular no share of the Hemmschuh or
 // Auflaufstoß events is moved along the Gleisharfe (Tabelle 10, Zeilen 8 und
@@ -134,7 +143,9 @@ type RangierSource struct {
 	ElevationM float64 `json:"elevation_m"`
 	// EventsPerHourDay and EventsPerHourNight are n of Gl. 3 and Gl. 4,
 	// "Anzahl der Ereignisse bzw. Einheiten pro Stunde", averaged over each
-	// planning period. Zero is a silent period.
+	// planning period. Zero is a silent period. For Abdrücken they are the
+	// pushing operations per hour, n_Fz of Gl. 2 (Festlegung zu Tabelle 10,
+	// Zeile 5).
 	EventsPerHourDay   float64 `json:"events_per_hour_day"`
 	EventsPerHourNight float64 `json:"events_per_hour_night"`
 	// Brake is the Gleisbremse, for RangierGleisbremse only.
@@ -155,6 +166,13 @@ type RangierSource struct {
 	// WaterBodyFractionW is the share of the path over water (Gl. 16), as on
 	// TrackSegment.
 	WaterBodyFractionW float64 `json:"water_body_fraction_w,omitempty"`
+	// Fz is the Beiblatt 1 Fahrzeug-Kategorie of the pushing loco, 7 (E-Lok)
+	// or 8 (V-Lok), for RangierAbdruecken only.
+	Fz int `json:"fz,omitempty"`
+	// SpeedKPH is the speed the loco pushes at, v_Fz of Gl. 1, for
+	// RangierAbdruecken only. It is the user's: nothing in Anlage 2 gives one,
+	// and the source is refused without it.
+	SpeedKPH float64 `json:"speed_kph,omitempty"`
 }
 
 // RangierCorrectionEntry is one Tabelle 11 row for Rangier- und
@@ -208,12 +226,16 @@ const (
 	// Abbremsen refers to a Rangiergruppe of 20 Wagen (400 m), and is used as
 	// it stands, whatever the group or the line.
 	RangierNoteAnreissenUnscaled = "anreissen_abbremsen_reference_group_unscaled"
+	// RangierNoteAbdrueckenSpeed: Abdrücken is computed at the speed the user
+	// gave, which Anlage 2 does not fix; the note names it and the loco.
+	RangierNoteAbdrueckenSpeed = "abdruecken_speed"
 )
 
 // isLine reports whether Beiblatt 3 makes the kind a Linienschallquelle.
 func (k RangierSourceKind) isLine() bool {
 	switch k {
-	case RangierKurvenfahrgeraeusch, RangierRetarderBeharrung, RangierRetarderRangieren, RangierAnreissenAbbremsen:
+	case RangierKurvenfahrgeraeusch, RangierRetarderBeharrung, RangierRetarderRangieren, RangierAnreissenAbbremsen,
+		RangierAbdruecken:
 		return true
 	default:
 		return false
@@ -268,8 +290,13 @@ func (s RangierSource) Validate() error {
 //	L_W,f = L_WA + ΔL_W,f + 10·lg n + K_L + K_LA
 //
 // with K_L from Tabelle 11 (K_k of Gl. 3/4) and K_LA where the source has a
-// friction modifier. It is meant for a valid source with n > 0.
+// friction modifier. For Abdrücken it is L_W'A,f,h of Gl. 2 at Höhenbereich 2
+// instead (abdrueckenSoundPower). It is meant for a valid source with n > 0.
 func (s RangierSource) SoundPower(eventsPerHour float64) BeiblattSpectrum {
+	if s.Kind == RangierAbdruecken {
+		return s.abdrueckenSoundPower(eventsPerHour)
+	}
+
 	correction := s.Tabelle11()
 
 	kK := correction.KL
@@ -287,7 +314,9 @@ func (s RangierSource) SoundPower(eventsPerHour float64) BeiblattSpectrum {
 
 // Tabelle11 is the Tabelle 11 row of the source, and the zero entry (Row 0,
 // K_L = 0) for the one Beiblatt 3 source Tabelle 11 has no row for, the
-// Gummiwalkbremse, or for an invalid source. Notes says so.
+// Gummiwalkbremse, or for an invalid source. Notes says so. Abdrücken has
+// none either: Tabelle 11 has no row for it, and Nr. 4.9 puts K_L on the
+// Teilquellen 1 and 2 of Beiblatt 1, rolling noise Abdrücken does not count.
 func (s RangierSource) Tabelle11() RangierCorrectionEntry {
 	row := 0
 
@@ -333,6 +362,12 @@ func (s RangierSource) Notes() []RangierNote {
 			SourceID: s.ID, Code: RangierNoteAnreissenUnscaled,
 			Message: "Beiblatt 3's L_W'A = 75 dB for Anreißen und Abbremsen refers to a Rangiergruppe of 20 Wagen (400 m); it is used unscaled",
 		}}
+	case s.Kind == RangierAbdruecken:
+		return []RangierNote{{
+			SourceID: s.ID, Code: RangierNoteAbdrueckenSpeed,
+			Message: fmt.Sprintf("Abdrücken is computed from Beiblatt 1, Fz %d, at the given %g km/h, aggregates and drive at Höhenbereich 2 only",
+				s.Fz, s.SpeedKPH),
+		}}
 	default:
 		return nil
 	}
@@ -375,6 +410,11 @@ func (s RangierSource) validateGeometry() error {
 
 func (s RangierSource) validateParameters() error {
 	err := s.validateBrake()
+	if err != nil {
+		return err
+	}
+
+	err = s.validateAbdruecken()
 	if err != nil {
 		return err
 	}
@@ -530,7 +570,7 @@ func rangierPeriodSoundPower(s *RangierSource, period normativePeriod) (Beiblatt
 }
 
 // rangierWalked is the source as the propagation walk takes it: one height,
-// h_s of Beiblatt 3, no directivity and C₂ = 20.
+// h_s of Tabelle 10 and Beiblatt 3, no directivity and C₂ = 20.
 func rangierWalked(s *RangierSource, spectrum BeiblattSpectrum) walkedSource {
 	src := walkedSource{
 		class:          rangierClass,
@@ -539,12 +579,27 @@ func rangierWalked(s *RangierSource, spectrum BeiblattSpectrum) walkedSource {
 		waterFractionW: s.WaterBodyFractionW,
 		point:          s.isPoint(),
 	}
-	src.terms.add(s.beiblatt3().HeightM, spectrum)
+	src.terms.add(s.heightM(), spectrum)
 
 	return src
 }
 
+// heightM is h_s of the source above SO/FO: Beiblatt 3's, or for Abdrücken
+// the 4 m of Höhenbereich 2 (Tabelle 10, Zeile 5).
+func (s RangierSource) heightM() float64 {
+	if s.Kind == RangierAbdruecken {
+		return heightAboveSO[abdrueckenHeightH]
+	}
+
+	return s.beiblatt3().HeightM
+}
+
 // isPoint reports whether the source is a Beiblatt 3 Einzelschallquelle.
+// Abdrücken is a line, the push path.
 func (s RangierSource) isPoint() bool {
+	if s.Kind == RangierAbdruecken {
+		return false
+	}
+
 	return s.beiblatt3().SourceShape == YardSourcePoint
 }

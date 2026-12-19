@@ -103,6 +103,23 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   - No run reaches any of it yet: there is no GeoJSON vocabulary for yard sources. Strecke levels
     compute bit for bit as before. The standard-data digest moves, because it now carries
     `anlage2/tabelle-11-rangier`.
+- Schall 03, library only: Tabelle 10 rows 2, 3 and 5, the yard sources computed from Beiblatt 1.
+  - A `TrackSegment` with `rangier` is a track of a Rangier- oder Umschlagbahnhof whose operations
+    are the yard's own movements, each one event. It computes from Beiblatt 1 at 70 km/h whatever
+    the vehicles allow, with the rolling noise of every vehicle and the aggregates and drive of the
+    driven ones at Höhenbereich 1 and 2 — no aerodynamic Teilquellen, which add at most 0.006 dB at
+    70 km/h — and the track's Fahrbahnart, surface and bridge corrections, without D_I and with
+    C₂ = 20, into the Rangier share of Gl. 35 and Gl. 36. Such a track refuses a speed of its own,
+    `strecke_max_kph`, `is_station`, a curve radius (yard curve noise is the Beiblatt 3
+    Kurvenfahrgeräusch, Tabelle 11 row 4) and the Straßenbahn's Nr. 5.3.2 inputs.
+  - A `RangierSource` of kind `abdruecken` is the loco pushing over the Ablaufberg: a line along the
+    push path at 4 m, Beiblatt 1 Fz 7 or 8 at the speed it pushes at, aggregates and drive at
+    Höhenbereich 2 only, one loco per pushing operation. The speed is required and refused when
+    missing; `RangierNotes` names it and the loco.
+  - Low noise walls (Nr. 6.5) are measured from a yard movement track as from a Strecke; a Beiblatt
+    3 source or an Abdrücken path is no Gleisachse.
+  - Strecke and Beiblatt 3 levels compute bit for bit as before. The standard-data digest moves,
+    because it now carries `anlage2/tabelle-10-beiblatt1`.
 - A standard-data digest in `provenance.json` and in generated reports: a SHA-256 over every
   coefficient table a standards module carries, per table and overall, with the evidence tier as an
   input to the hash. Two runs whose digests agree used byte-identical coefficient data; re-tiering a

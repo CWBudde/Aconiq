@@ -355,7 +355,7 @@ func (w *normativeWalker) addUnit(unit int) {
 	part := w.parts[walk.part]
 
 	// EstimateNormative has already refused an emission this could fail on.
-	_ = addNormativeWalk(part, part.segment.Operations[walk.op], period, w.receiver, w.scene, nil, &w.sums.strecke[period])
+	_ = addNormativeWalk(part, part.segment.Operations[walk.op], period, w.receiver, w.scene, nil, &w.sums.share(&part.segment)[period])
 }
 
 // previewKernel is runestimate.Kernel over the preview data-pack chain. A
