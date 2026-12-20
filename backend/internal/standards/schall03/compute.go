@@ -167,6 +167,9 @@ type walkedSource struct {
 	// point marks a point source (Beiblatt 3 Einzelschallquelle), walked as
 	// one step; everything else is a line cut into Teilstücke.
 	point bool
+	// pocketFallbacks, where set, counts the searches round a pocket on the
+	// walk's paths that passed pocketBudget.
+	pocketFallbacks *int
 }
 
 // streckeWalked is a Strecke emission along a centerline.
@@ -441,6 +444,7 @@ func normativeLineSourceLpAeqWithBarriers(
 	}
 
 	shielding := newClassPathShielding(barriers, src.class)
+	shielding.pocketFallbacks = src.pocketFallbacks
 
 	var total numeric.CompensatedSum
 
@@ -515,6 +519,10 @@ type NormativeScene struct {
 	Walls          []ReflectingWall
 	Barriers       []BarrierSegment
 	Terrain        terrain.Model
+
+	// pocketFallbacks, where set, counts the searches round a pocket that
+	// passed pocketBudget on the receiver walked (walkNormativeReceiver).
+	pocketFallbacks *int
 }
 
 // ComputeNormativeReceiverLevelsForScene computes L_pAeq and L_r for one
@@ -574,6 +582,10 @@ func computeNormativeReceiverLevels(
 type receiverSums struct {
 	strecke periodSums
 	rangier periodSums
+
+	// pocketFallbacks counts the searches round a pocket on the receiver's
+	// paths that passed pocketBudget.
+	pocketFallbacks int
 }
 
 // share is the sums a track's walks add to: the Rangier share for a yard
@@ -600,6 +612,8 @@ func (s *receiverSums) levels() NormativeReceiverLevels {
 		LpAeqNightStrecke: lineSourceLevel(s.strecke[periodNight].Sum()),
 		LpAeqDayRangier:   lineSourceLevel(s.rangier[periodDay].Sum()),
 		LpAeqNightRangier: lineSourceLevel(s.rangier[periodNight].Sum()),
+
+		PocketBudgetFallbacks: s.pocketFallbacks,
 	}
 
 	lrDay, lrNight := ComputeCombinedBeurteilungspegel(
@@ -657,6 +671,7 @@ func walkNormativeReceiver(ctx context.Context, receiver ReceiverInput, scene No
 
 	receiver = scene.onOwnFacade(receiver)
 	scene = scene.forReceiver(receiver)
+	scene.pocketFallbacks = &sums.pocketFallbacks
 
 	for _, part := range parts {
 		share := sums.share(&part.segment)
@@ -745,6 +760,7 @@ func addNormativeWalk(
 		src.class = rangierClass
 	}
 
+	src.pocketFallbacks = scene.pocketFallbacks
 	addDirectWithBarriersAndReflected(&src, receiver, scene.Walls, scene.Barriers, scene.Terrain, done, sum)
 
 	return nil
@@ -768,6 +784,7 @@ func addRangierWalk(
 	}
 
 	src := rangierWalked(source, spectrum)
+	src.pocketFallbacks = scene.pocketFallbacks
 	addDirectWithBarriersAndReflected(&src, receiver, scene.Walls, scene.Barriers, scene.Terrain, done, sum)
 }
 

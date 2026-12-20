@@ -95,6 +95,10 @@ type pathShielding struct {
 	pockets             []pocketObstacle
 	search              pocketSearch
 
+	// pocketFallbacks, where set, counts the searches round a pocket that
+	// passed pocketBudget (searchPockets).
+	pocketFallbacks *int
+
 	onLeg        []BarrierCrossing
 	obstructing  []BarrierCrossing
 	around, hull []stringCorner

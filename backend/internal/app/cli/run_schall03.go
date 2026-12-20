@@ -40,6 +40,11 @@ type schall03RunResult struct {
 	// RangierSummary is what the run summary and the report state about the
 	// yard; nil unless Rangier.
 	RangierSummary *schall03.RangierSummary
+
+	// PocketBudgetFallbacks is how many searches round a pocket, one per
+	// obstacle and path, passed their work budget and kept one corner of the
+	// obstacle, summed over the receivers in their order (deviation 8).
+	PocketBudgetFallbacks int
 }
 
 // resolveSchall03Engine turns the configured engine setting into the chain that
@@ -142,6 +147,11 @@ func computeSchall03Run(
 		)
 		if err != nil {
 			return schall03RunResult{}, fmt.Errorf("compute Schall 03 normative receiver levels: %w", err)
+		}
+
+		result.PocketBudgetFallbacks = schall03PocketBudgetFallbacks(result.Outputs)
+		if result.PocketBudgetFallbacks > 0 {
+			input.log.addf("%s=%d", schall03PocketBudgetFallbacksKey, result.PocketBudgetFallbacks)
 		}
 
 		return result, nil
@@ -455,4 +465,22 @@ func logSchall03Rangier(log *runLog, scene schall03NormativeScene) {
 	for _, note := range notes {
 		log.addf("schall03_rangier_note source=%s code=%s: %s", note.SourceID, note.Code, note.Message)
 	}
+}
+
+// schall03PocketBudgetFallbacksKey names the count of searches round a pocket
+// that passed their work budget, in run.log and the run summary.
+const schall03PocketBudgetFallbacksKey = "schall03_pocket_budget_fallbacks"
+
+// schall03PocketBudgetFallbacks sums the receivers' counts of searches round a
+// pocket that passed their work budget, in receiver order.
+func schall03PocketBudgetFallbacks(outputs []schall03.ReceiverOutput) int {
+	total := 0
+
+	for _, output := range outputs {
+		if output.Normative != nil {
+			total += output.Normative.PocketBudgetFallbacks
+		}
+	}
+
+	return total
 }

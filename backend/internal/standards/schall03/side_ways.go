@@ -250,6 +250,11 @@ type legObstacle struct {
 	// whether the search had an answer.
 	pocket             [][2]pocketWay
 	searched, pocketOK bool
+
+	// pocketWork is what the search spent on this path, and pocketOver
+	// reports that it passed pocketBudget and the obstacle keeps one corner.
+	pocketWork int
+	pocketOver bool
 }
 
 // place puts the obstacle into the unfolded frame.
@@ -891,7 +896,19 @@ func (s *pathShielding) searchPockets() {
 
 		o := &s.obstacles[p.index]
 		if !o.searched {
-			o.pocket, o.pocketOK = o.pocketWays(&s.search, &s.legs[o.leg], s.totalM, o.pocket[:0])
+			// The frame turns as place has it, for a search from the receiver.
+			turned := 1.0
+			if (len(s.legs)-1-o.leg)%2 > 0 {
+				turned = -1
+			}
+
+			o.pocket, o.pocketOK = o.pocketWays(&s.search, &s.legs[o.leg], turned, s.totalM, o.pocket[:0])
+			o.pocketWork, o.pocketOver = s.search.work, s.search.over
+
+			if o.pocketOver && s.pocketFallbacks != nil {
+				*s.pocketFallbacks++
+			}
+
 			o.searched = true
 		}
 

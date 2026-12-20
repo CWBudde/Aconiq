@@ -58,6 +58,11 @@ import (
 //     where the obstacle shuts it in, say.
 //   - More classes are tied than maxPocketTies, or a path has more choices
 //     among tied classes than maxPocketChoices.
+//   - The search would spend more than pocketBudget on the path. It runs from
+//     the end that comes first in the scene's own coordinates, so a path and
+//     the same path the other way round spend the same, and what the shape
+//     keeps from earlier paths is charged as if made anew. The run counts
+//     these (schall03_pocket_budget_fallbacks).
 
 // pocketWay is the shortest way of one winding class, as the corners of the
 // obstacle it turns at in order, with y off the line to the left.
@@ -113,6 +118,23 @@ type pocketSearch struct {
 	sourceAt, receiverAt geo.Point2D
 	vertices             []obstacleVertex
 
+	// flip runs the search from the receiver to the source: it always runs
+	// from the end that comes first in the scene's own coordinates
+	// (pocketFlips), so that a path and the same path the other way round
+	// search alike, to the bit, and spend the same work. recNode is the node
+	// the receiver is then, and ux, uy and turned unfold the corners from it
+	// as place does from the source.
+	flip           bool
+	recNode        int
+	ux, uy, turned float64
+
+	// work is what the search has spent on this path, in pocketBudget's unit;
+	// over reports that it passed the budget. rowCharged marks the corners
+	// whose sight has been charged on this path.
+	work       int
+	over       bool
+	rowCharged []bool
+
 	// corner is the corner of the obstacle the receiver stands at, at the end
 	// of its own facade, -1 where it stands at none; flanks are the panels
 	// that leave it other than the facade, as their directions from it.
@@ -156,6 +178,7 @@ type pocketSearch struct {
 // reset empties the search for another obstacle, keeping its buffers.
 func (p *pocketSearch) reset(totalM float64, toReceiver bool) {
 	p.totalM, p.toReceiver = totalM, toReceiver
+	p.flip, p.recNode, p.work, p.over = false, receiverNode, 0, false
 	p.nodes, p.panels, p.ends = p.nodes[:0], p.panels[:0], p.ends[:0]
 	p.corner, p.flanks = -1, p.flanks[:0]
 	p.heap, p.arrivals = p.heap[:0], p.arrivals[:0]
@@ -206,16 +229,16 @@ const (
 // ends at the receiver, as it is open to the line (appendCrossings).
 //
 // p holds the buffers of the search, from path to path.
-func (o *legObstacle) pocketWays(p *pocketSearch, leg *pathLeg, totalM float64, alts [][2]pocketWay) ([][2]pocketWay, bool) {
+func (o *legObstacle) pocketWays(p *pocketSearch, leg *pathLeg, turned, totalM float64, alts [][2]pocketWay) ([][2]pocketWay, bool) {
 	p.reset(totalM, leg.endsPath())
-	p.sourceAt, p.receiverAt, p.vertices = leg.source, leg.receiver, o.vertices
+	p.orient(leg, turned, o.vertices)
 
 	if !p.build(o) {
 		return alts, false
 	}
 
 	arrivals := p.search()
-	if len(arrivals) < 2 {
+	if p.over || len(arrivals) < 2 {
 		return alts, false
 	}
 
@@ -243,6 +266,8 @@ func (o *legObstacle) pocketWays(p *pocketSearch, leg *pathLeg, totalM float64, 
 
 		return slices.Compare(a.vertices, b.vertices)
 	})
+
+	p.turnBack(arrivals)
 
 	pair := func(a, b pocketArrival) [2]pocketWay {
 		if a.winding > b.winding {
@@ -298,9 +323,14 @@ func (p *pocketSearch) wayOf(o *legObstacle, a pocketArrival, side pathSide) poc
 	w := pocketWay{winding: a.winding, corners: make([]stringCorner, 0, len(a.vertices)+1)}
 	vertices := a.vertices
 
+	// The source, in the frame of the search.
 	last := geo.Point2D{}
+	if p.flip {
+		last.X = p.totalM
+	}
+
 	if len(vertices) > 0 {
-		last = at(o, vertices[len(vertices)-1])
+		last = p.at(o, vertices[len(vertices)-1])
 	}
 
 	for _, v := range vertices {
@@ -327,7 +357,7 @@ func (p *pocketSearch) wayOf(o *legObstacle, a pocketArrival, side pathSide) poc
 func (p *pocketSearch) findCorner(o *legObstacle) {
 	for i, v := range o.placed {
 		if c := p.shape.canon[i]; v.atReceiver && p.used[c] {
-			p.corner, p.cornerAt = c, at(o, c)
+			p.corner, p.cornerAt = c, p.at(o, c)
 
 			break
 		}
@@ -386,19 +416,26 @@ func (p *pocketSearch) build(o *legObstacle) bool {
 		p.shape = o.pocketShape
 	}
 
-	if !p.shape.ok {
+	// The shape's setup is charged on every path, whether it was made for
+	// this one or kept from an earlier: the budget must not hang on which
+	// paths came first.
+	p.charge(p.shape.setupWork)
+
+	if !p.shape.ok || p.over {
 		return false
 	}
 
+	p.rowCharged = resized(p.rowCharged, len(o.placed))
 	p.used = resized(p.used, len(o.placed))
+
 	for _, k := range p.shape.kept {
 		p.used[k[0]], p.used[k[1]] = true, true
-		p.panels = append(p.panels, [2]geo.Point2D{at(o, k[0]), at(o, k[1])})
+		p.panels = append(p.panels, [2]geo.Point2D{p.at(o, k[0]), p.at(o, k[1])})
 	}
 
 	for i := range o.placed {
 		if p.used[i] {
-			p.ends = append(p.ends, at(o, i))
+			p.ends = append(p.ends, p.at(o, i))
 		}
 	}
 
@@ -416,9 +453,50 @@ func (p *pocketSearch) build(o *legObstacle) bool {
 	return true
 }
 
-// at is a corner of the obstacle in the frame of the search.
-func at(o *legObstacle, i int) geo.Point2D {
-	return geo.Point2D{X: o.placed[i].xM, Y: o.placed[i].yM}
+// at is a corner of the obstacle in the frame of the search: as place puts
+// it, or, where the search runs from the receiver, unfolded from there the
+// same way, which turns the frame through two right angles.
+func (p *pocketSearch) at(o *legObstacle, i int) geo.Point2D {
+	if !p.flip {
+		return geo.Point2D{X: o.placed[i].xM, Y: o.placed[i].yM}
+	}
+
+	v := o.vertices[i].at
+	dx, dy := v.X-p.sourceAt.X, v.Y-p.sourceAt.Y
+
+	return geo.Point2D{X: dx*p.ux + dy*p.uy, Y: p.turned * (dy*p.ux - dx*p.uy)}
+}
+
+// orient sets the search up to run from the end of the leg that comes first
+// in the scene's own coordinates (pocketFlips).
+func (p *pocketSearch) orient(leg *pathLeg, turned float64, vertices []obstacleVertex) {
+	p.sourceAt, p.receiverAt, p.vertices = leg.source, leg.receiver, vertices
+
+	if pocketFlips(leg.source, leg.receiver) {
+		p.flip, p.recNode, p.turned = true, sourceNode, turned
+		p.sourceAt, p.receiverAt = leg.receiver, leg.source
+		p.ux, p.uy = (leg.source.X-leg.receiver.X)/p.totalM, (leg.source.Y-leg.receiver.Y)/p.totalM
+	}
+}
+
+// turnBack turns the arrivals of a search run from the receiver round: a
+// class's way comes out the other way round, and the loop closed along the
+// line winds round the other way.
+func (p *pocketSearch) turnBack(arrivals []pocketArrival) {
+	if !p.flip {
+		return
+	}
+
+	for i := range arrivals {
+		slices.Reverse(arrivals[i].vertices)
+		arrivals[i].winding = -arrivals[i].winding
+	}
+}
+
+// pocketFlips reports whether the search runs from the receiver: where the
+// receiver comes before the source in the scene's own coordinates, x first.
+func pocketFlips(source, receiver geo.Point2D) bool {
+	return receiver.X < source.X || receiver.X == source.X && receiver.Y < source.Y
 }
 
 // pocketShape is an obstacle as the search goes round it, in the scene's own
@@ -448,10 +526,16 @@ type pocketShape struct {
 	// ok reports whether the classes can be counted round it: it neither
 	// crosses nor touches itself between its corners, and is in one piece.
 	ok bool
+
+	// setupWork is what making the shape took, and rowWork what listing each
+	// corner's neighbours took, in pocketBudget's unit.
+	setupWork int
+	rowWork   []int
 }
 
 // build makes the shape of an obstacle on a leg.
 func (sh *pocketShape) build(o *legObstacle) {
+	sh.setupWork = len(o.panels) + len(o.vertices)
 	sh.joinNearCorners(o)
 	sh.kept, sh.facade, sh.flank = sh.kept[:0], sh.facade[:0], sh.flank[:0]
 	sh.panels, sh.ends, sh.endVertex = sh.panels[:0], sh.ends[:0], sh.endVertex[:0]
@@ -494,6 +578,7 @@ func (sh *pocketShape) build(o *legObstacle) {
 	sh.grid.build(sh.panels, sh.ends)
 	sh.ok = !sh.crossesItself() && sh.isConnected(len(o.vertices))
 	sh.listed, sh.nbrs = resized(sh.listed, len(o.vertices)), resized(sh.nbrs, len(o.vertices))
+	sh.rowWork = resized(sh.rowWork, len(o.vertices))
 
 	sh.shutAt = resized(sh.shutAt, len(o.vertices))
 	for i, spokes := range sh.spokes {
@@ -574,6 +659,8 @@ func (sh *pocketShape) joinNearCorners(o *legObstacle) {
 				break
 			}
 
+			sh.setupWork++
+
 			if j < sh.canon[i] && sh.canon[j] == j && geo.Distance(o.vertices[i].at, o.vertices[j].at) <= onLineToleranceM {
 				sh.canon[i] = j
 			}
@@ -593,7 +680,7 @@ func (p *pocketSearch) placeNodes(o *legObstacle) {
 	for i := range o.placed {
 		p.nodeOf[i] = -1
 
-		v := at(o, i)
+		v := p.at(o, i)
 		if !p.used[i] || o.placed[i].hidden || i == p.corner ||
 			geo.Distance(v, source) <= onLineToleranceM || geo.Distance(v, receiver) <= onLineToleranceM {
 			continue
@@ -725,6 +812,8 @@ func (sh *pocketShape) crossesItself() bool {
 		ends := sh.kept[i]
 
 		sh.grid.near(panel[0], panel[1], func(k int) bool {
+			sh.setupWork++
+
 			if k < len(sh.panels) {
 				other := sh.kept[k]
 				shared := ends[0] == other[0] || ends[0] == other[1] || ends[1] == other[0] || ends[1] == other[1]
@@ -842,7 +931,7 @@ func passesThrough(v, p, q geo.Point2D) bool {
 // and past no corner. It looks in the scene's own coordinates, where the
 // shape is, and what two corners see is kept with the shape.
 func (p *pocketSearch) sees(u, v int) bool {
-	return p.seesBetween(p.world(u), p.world(v), u == receiverNode || v == receiverNode)
+	return p.seesBetween(p.world(u), p.world(v), u == p.recNode || v == p.recNode)
 }
 
 // seesBetween reports whether the straight way between two points runs through
@@ -853,6 +942,8 @@ func (p *pocketSearch) seesBetween(a, b geo.Point2D, toReceiver bool) bool {
 	sh := p.shape
 
 	try := func(i int) bool {
+		p.work++
+
 		if i < len(sh.panels) {
 			free = open && sh.facade[i] || !crossesProperly(a, b, sh.panels[i][0], sh.panels[i][1])
 		} else {
@@ -893,11 +984,13 @@ func (p *pocketSearch) edge(u, v int, dir geo.Point2D) bool {
 	if *seen == 0 {
 		*seen = 2
 
-		if p.noPrune || tangent(p.nodes[u].spokes, dir, p.toReceiver && v == receiverNode) &&
-			tangent(p.nodes[v].spokes, geo.Point2D{X: -dir.X, Y: -dir.Y}, false) {
+		if p.noPrune || tangent(p.nodes[u].spokes, dir, p.toReceiver && v == p.recNode) &&
+			tangent(p.nodes[v].spokes, geo.Point2D{X: -dir.X, Y: -dir.Y}, p.toReceiver && u == p.recNode) {
 			if p.sees(u, v) {
 				*seen = 1
 			}
+
+			p.charge(0)
 		}
 	}
 
@@ -1038,6 +1131,10 @@ func (p *pocketSearch) search() []pocketArrival {
 			break
 		}
 
+		if p.charge(1); p.over {
+			break
+		}
+
 		if it.distM > p.dist[p.slot(it.state)] {
 			continue // a shorter way to this state came out before
 		}
@@ -1083,6 +1180,30 @@ func (p *pocketSearch) push(s int, distM float64, prev int) {
 
 	p.dist[k], p.from[k] = distM, prev
 	p.heap = pushItem(p.heap, pocketItem{distM, s})
+}
+
+// pocketBudget is the most work one search round one obstacle may spend on
+// one path, in tests of a panel or a corner against a straight way, corners
+// tried as neighbours, states expanded and ways relaxed. Past it the obstacle
+// keeps one corner (singleCorner), as one the classes cannot be counted round.
+//
+// Measured on an Apple M5 Pro (2026-12-20), the search spends about 1.5e8 to
+// 1.8e8 of these a second. The 5,000 random pockets of
+// TestPocketWaysAreTheShortestOfTheirClass need at most 1,685; the court and
+// the coil of BenchmarkPocketPath 612 and 777; the sawtooth blocks of
+// BenchmarkPocketBlock 94,197 at 300 corners, 1.06e6 at 1,000 and 1.14e7 at
+// 3,000 (83 ms); the wall zigzagging along the line of BenchmarkPocketZigzag
+// 4.4e5 at 200 corners, 3.1e7 at 1,000 and 2.24e8 at 2,000 (1.2 s). 2^29,
+// 5.4e8, leaves every one of these inside by more than twice, and holds a
+// search to about 3 s; the same wall with 20,000 corners passes it.
+const pocketBudget = 1 << 29
+
+// charge adds work to what the search has spent on this path, and marks it
+// over pocketBudget once it is past. A search that tries every way, as a
+// check, has no budget.
+func (p *pocketSearch) charge(work int) {
+	p.work += work
+	p.over = p.over || !p.noPrune && p.work > pocketBudget
 }
 
 // denseStates is how many states the search keeps in plain arrays; past it,
@@ -1139,6 +1260,8 @@ func (p *pocketSearch) relax(u, gap, c int, it pocketItem) {
 // relaxTo offers the way from one state at node u to node v, which it has an
 // edge to.
 func (p *pocketSearch) relaxTo(u, v, gap, c int, it pocketItem) {
+	p.charge(1)
+
 	n := &p.nodes[u]
 	dir := minus(p.nodes[v].at, n.at)
 	along := n.spokeAlong(dir)
@@ -1150,12 +1273,28 @@ func (p *pocketSearch) relaxTo(u, v, gap, c int, it pocketItem) {
 		}
 
 		to := p.nodes[v].arrivalGap(dir, along >= 0, left)
-		if !p.noPrune && p.narrow[p.nodes[v].states+to] {
-			continue
-		}
+		p.arrive(v, to, next, it.distM+geo.Distance(n.at, p.nodes[v].at), it.state)
 
-		p.push(p.state(v, to, next), it.distM+geo.Distance(n.at, p.nodes[v].at), it.state)
+		// From an end of the way that stands on a panel, the receiver on its
+		// facade, say, a way along that panel may come in on either side of
+		// it, as one that leaves along it to that end may leave from either.
+		if k := p.nodes[v].spokeAlong(geo.Point2D{X: -dir.X, Y: -dir.Y}); len(n.spokes) == 0 && k >= 0 && len(p.nodes[v].spokes) >= 2 {
+			for _, gap := range [2]int{k, (k + 1) % len(p.nodes[v].spokes)} {
+				if gap != to {
+					p.arrive(v, gap, next, it.distM+geo.Distance(n.at, p.nodes[v].at), it.state)
+				}
+			}
+		}
 	}
+}
+
+// arrive offers a state of node v, unless its gap is narrow.
+func (p *pocketSearch) arrive(v, gap, c int, distM float64, prev int) {
+	if !p.noPrune && p.narrow[p.nodes[v].states+gap] {
+		return
+	}
+
+	p.push(p.state(v, gap, c), distM, prev)
 }
 
 // neighbours is the corners a corner has an edge to, in the order of the
@@ -1167,11 +1306,24 @@ func (sh *pocketShape) neighbours(p *pocketSearch, cu int) []int {
 		sh.listed[cu] = true
 		sh.nbrs[cu] = sh.nbrs[cu][:0]
 
+		// What the row takes is kept with it and charged below, alike on the
+		// path that lists it and on every later one.
+		before := p.work
+
 		for _, cv := range sh.endVertex {
+			p.work++
+
 			if cv != cu && sh.cornerEdge(p, cu, cv) {
 				sh.nbrs[cu] = append(sh.nbrs[cu], cv)
 			}
 		}
+
+		sh.rowWork[cu], p.work = p.work-before, before
+	}
+
+	if !p.rowCharged[cu] {
+		p.rowCharged[cu] = true
+		p.charge(sh.rowWork[cu])
 	}
 
 	return sh.nbrs[cu]
