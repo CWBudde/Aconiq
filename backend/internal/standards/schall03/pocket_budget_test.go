@@ -25,7 +25,7 @@ func budgetedPath(barriers []BarrierSegment, source, receiver geo.Point2D, budge
 	s.direct(source, receiver)
 
 	if s.findStanding(2, 2) {
-		s.countWiderThan(0)
+		s.countIn(0)
 		s.ways(2, 2, BeiblattSpectrum{})
 	}
 
@@ -64,7 +64,7 @@ func TestPocketSearchStopsAtItsBudget(t *testing.T) {
 		full := newPathShielding(wall)
 		full.direct(source, receiver)
 		full.findStanding(2, 2)
-		full.countWiderThan(0)
+		full.countIn(0)
 		full.pullString(pathSide(side), false)
 
 		want := stringLength(100, full.sides[side].corners...)
@@ -231,7 +231,7 @@ func TestPocketSearchStopsAtOnceOnAHugeBlock(t *testing.T) {
 
 	s.direct(geo.Point2D{}, geo.Point2D{X: 100})
 	s.findStanding(2, 2)
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(2, 2, BeiblattSpectrum{})
 
 	if o := &s.obstacles[0]; !o.pocketOver || o.pocketWork != testBudget+1 {

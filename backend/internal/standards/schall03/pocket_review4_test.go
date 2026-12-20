@@ -67,7 +67,7 @@ func TestPocketObstacleClosesOnlyItsOwnSide(t *testing.T) {
 			continue
 		}
 
-		s.countWiderThan(0)
+		s.countIn(0)
 		s.ways(1, 1, BeiblattSpectrum{})
 
 		for _, p := range s.pockets {
@@ -130,7 +130,7 @@ func TestPocketWayIsNotClosedByTheOtherSide(t *testing.T) {
 		t.Fatal("nothing stands on the path")
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(1, 1, BeiblattSpectrum{})
 
 	k := slices.IndexFunc(s.pockets, func(p pocketObstacle) bool { return s.obstacles[p.index].name == "q" })

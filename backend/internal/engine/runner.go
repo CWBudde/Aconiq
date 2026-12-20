@@ -61,7 +61,7 @@ const defaultRunStateWriteInterval = 250 * time.Millisecond
 // the terrain gap fixes of #165, which did not bump it). And v12: Schall 03
 // moves a linked receiver just behind its facade onto the facade. And v13:
 // Schall 03 finds the exact way round a pocket, per winding class.
-const chunkCacheFormatVersion = "engine-chunk-v13"
+const chunkCacheFormatVersion = "engine-chunk-v14"
 
 func NewRunner(progress ProgressSink) *Runner {
 	return &Runner{progress: progress}

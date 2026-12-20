@@ -76,7 +76,7 @@ func stringsPast(source, receiver geo.Point2D, sourceH, receiverH float64, barri
 		return corners
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(sourceH, receiverH, BeiblattSpectrum{})
 
 	for i, side := range s.sides {
@@ -497,7 +497,7 @@ func TestStringsAreTheShortestWays(t *testing.T) {
 		s := newPathShielding(barriers)
 		s.direct(source, receiver)
 		s.findStanding(1, 1)
-		s.countWiderThan(0)
+		s.countIn(0)
 		s.ways(1, 1, BeiblattSpectrum{})
 
 		for side := range s.sides {

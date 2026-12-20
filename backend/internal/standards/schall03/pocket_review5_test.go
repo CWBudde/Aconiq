@@ -276,7 +276,7 @@ func TestRaisedTopsAreThoseOfEveryCornerNear(t *testing.T) {
 		t.Fatal("nothing stands on the path")
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 
 	if len(s.counting) < 2 {
 		t.Fatalf("%d obstacles count, want both", len(s.counting))
@@ -346,7 +346,7 @@ func TestPocketSearchStopsWhenItsWalkIsCancelled(t *testing.T) {
 		t.Fatal("nothing stands on the path")
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(2, 2, BeiblattSpectrum{})
 
 	if o := &s.obstacles[0]; !s.search.cancelled || !o.pocketOver || o.pocketWork > pocketBudget/100 || fallbacks != 0 {
