@@ -915,7 +915,9 @@ func (s *pathShielding) searchPockets() {
 		p.alts, p.searched = nil, o.pocketOK
 		if p.searched {
 			p.alts, p.ways = o.pocket, o.pocket[0]
-			choices *= len(p.alts)
+			// Past maxPocketChoices the count stays there, so that it
+			// cannot wrap round to a count inside it.
+			choices = min(choices*len(p.alts), maxPocketChoices+1)
 		}
 	}
 
