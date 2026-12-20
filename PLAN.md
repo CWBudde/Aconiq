@@ -830,12 +830,23 @@ byte at both refusal sites. Four things it leaves live:
       placed one can. The cure is in the path search: ignore a crossing of a panel that touches the
       receiver where the leg runs along it, and drop a last bounce within `coincidentBounceM` of the
       receiver, as between bounces.
-- [ ] **A Schall 03 pocket round a large block is searched per source.** The exact way round a pocket
-      caches the obstacle's shape per `pathShielding`, which is one source–receiver pair: on a
-      1,000-corner block about 12 ms for the first path and about 1 ms for each further one on the
-      same legs (`BenchmarkPocketBlock`). No city-scale scene has been timed. If one is slow,
-      share the shape across sources at scene level, with synchronisation; the result does not
-      depend on which paths came first (`TestPocketWaysDoNotDependOnEarlierPaths`).
+- [ ] **A Schall 03 pocket round a large block is slow.** The exact way round a pocket caches the
+      obstacle's shape per `pathShielding`, one source–receiver pair. Memory is linear, but one
+      obstacle of 20,000 corners (a merged CityGML/OSM block, a long wall with one ObstacleID) costs
+      about 15 s for the first path and 5 s for each further one; 1,000 corners about 12.7 ms and
+      1.2 ms (`BenchmarkPocketBlock`). No city-scale scene has been timed. Cures: share the shape
+      across sources at scene level, with synchronisation (the result does not depend on which paths
+      came first, `TestPocketWaysDoNotDependOnEarlierPaths`), or visibility-polygon edges instead
+      of corner pairs. A vertex cap with the one-corner fallback is the owner's decision.
+      Owner decision (2026-12-20): ship without a cap; this item follows.
+- [ ] **Round several Schall 03 pocket obstacles together.** Each side's way goes round one
+      obstacle, or is the string round the others, and the side keeps the longest: a lower bound.
+      With two obstacles on a path, 59 % of pocket sides still run through the other one (main
+      before the pocket rule: 89 %; one obstacle: 0 %, main 83 %), so D_z is under-stated
+      (deviation 8, erhöhend). The faithful cure is a joint search with one winding counter per
+      obstacle, the sides being the two shortest joint classes; what "two sides" means for vector
+      classes, a direction-free reference and the cost are open.
+      Owner decision (2026-12-20): ship the single-obstacle rule, declare the shares, file this.
 - [ ] **Terrain, explicit reflectors and per-direction sources are still CLI-only.** Browser mode
       builds road sources, barriers, buildings and Parkplätze, and `wasm/types.ts` now mirrors the
       terrain and reflector types because the kernel accepts them — but no model can express them
