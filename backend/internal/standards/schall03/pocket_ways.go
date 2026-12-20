@@ -352,7 +352,7 @@ func (p *pocketSearch) wayOf(o *legObstacle, a pocketArrival, side pathSide) poc
 	}
 
 	for _, v := range vertices {
-		c := stringCorner{xM: o.placed[v].xM, yM: o.placed[v].yM, topM: o.topM}
+		c := o.cornerAt(v, o.placed[v].yM)
 		if side == rightSide {
 			c.yM = -c.yM
 		}
@@ -361,7 +361,7 @@ func (p *pocketSearch) wayOf(o *legObstacle, a pocketArrival, side pathSide) poc
 	}
 
 	if p.corner >= 0 && p.alongFlank(last) {
-		w.corners = append(w.corners, stringCorner{xM: p.totalM, topM: o.topM})
+		w.corners = append(w.corners, stringCorner{xM: p.totalM, topM: o.topM, leg: o.leg})
 	}
 
 	return w

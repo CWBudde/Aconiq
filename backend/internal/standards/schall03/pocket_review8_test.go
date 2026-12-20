@@ -23,9 +23,10 @@ func pathOfLegs(legs int, source, receiver geo.Point2D) *pathShielding {
 
 // turnedRound is a choice as it stands on the same path the other way round:
 // each corner xM along it is 100 - xM, the corners come in the other order,
-// and the sides are the other way round where the path has an even number of
-// bounces (place). Its corners keep their yM, as wayOf counts it towards the
-// way's own side, and that side is the same one in the scene.
+// on the leg counted from the other end, and the sides are the other way round
+// where the path has an even number of bounces (place). Its corners keep
+// their yM, as wayOf counts it towards the way's own side, and that side is
+// the same one in the scene, and the vertices they stand at.
 func turnedRound(c pocketChoice, legs int) pocketChoice {
 	var out pocketChoice
 
@@ -37,7 +38,8 @@ func turnedRound(c pocketChoice, legs int) pocketChoice {
 
 		corners := make([]stringCorner, 0, len(c.corners[side]))
 		for _, corner := range slices.Backward(c.corners[side]) {
-			corners = append(corners, stringCorner{xM: 100 - corner.xM, yM: corner.yM, topM: corner.topM})
+			corner.xM, corner.leg = 100-corner.xM, legs-1-corner.leg
+			corners = append(corners, corner)
 		}
 
 		out.corners[to], out.open[to] = corners, c.open[side]
@@ -46,9 +48,20 @@ func turnedRound(c pocketChoice, legs int) pocketChoice {
 	return out
 }
 
-// choiceOver is a choice with ways on both sides over the given corners.
+// choiceOver is a choice with ways on both sides over the given corners, on
+// the first leg of a path along the x axis: each stands at a vertex where it
+// is in the scene, yM off the line towards its own side.
 func choiceOver(left, right []stringCorner) pocketChoice {
-	return pocketChoice{corners: [2][]stringCorner{left, right}, open: [2]bool{true, true}}
+	c := pocketChoice{corners: [2][]stringCorner{slices.Clone(left), slices.Clone(right)}, open: [2]bool{true, true}}
+
+	for side, toward := range [2]float64{1, -1} {
+		for i := range c.corners[side] {
+			corner := &c.corners[side][i]
+			corner.vertex = &obstacleVertex{at: geo.Point2D{X: corner.xM, Y: toward * corner.yM}}
+		}
+	}
+
+	return c
 }
 
 // Choices among tied classes that leave ways equal in all wayKey reads are
@@ -60,7 +73,8 @@ func choiceOver(left, right []stringCorner) pocketChoice {
 // choice the other way round. And corners were compared by how far they stand
 // from the line, which a corner on either side of it does: two choices whose
 // ways differ only in that were not told apart either way, and the one first
-// in the enumeration, which turns round with the path, was kept.
+// in the enumeration, which turns round with the path, was kept. Corners are
+// told apart by the vertices they stand at, in the scene.
 func TestChoicesAmongTiedClassesRankTheSameBothWays(t *testing.T) {
 	t.Parallel()
 

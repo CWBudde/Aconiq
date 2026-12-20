@@ -218,6 +218,19 @@ type placedVertex struct {
 // off the line to the string's own side, so it is positive.
 type stringCorner struct {
 	xM, yM, topM float64
+
+	// vertex is the corner of the obstacle it stands at, and leg the leg the
+	// obstacle stands on there: where it is in the scene, as the unfolded
+	// frame does not say to the bit (choiceRanksBefore). A corner at the
+	// receiver that no vertex stands for has none.
+	vertex *obstacleVertex
+	leg    int
+}
+
+// cornerAt is the corner of a string at the obstacle's vertex i, yM off the
+// line towards the string's side.
+func (o *legObstacle) cornerAt(i int, yM float64) stringCorner {
+	return stringCorner{xM: o.placed[i].xM, yM: yM, topM: o.topM, vertex: &o.vertices[i], leg: o.leg}
 }
 
 func (c stringCorner) point() geo.Point2D {
@@ -1080,165 +1093,6 @@ type pocketCandidate struct {
 	key     wayKey
 }
 
-// leastShielding is which of n candidates shields least: beats(i, j)
-// reports that i shields less than j, and ranksBefore orders candidates that
-// beats does not tell apart, in a way that does not turn round with the path.
-//
-// beats compares lengths and runs as pocketTied says, which is not
-// transitive: a beats b and b beats c, but c beats a, as c is too much longer
-// than a to be tied with it. No candidate is then unbeaten, and the first of
-// them all might be one that each of the cycle beats outright. What is kept
-// is a candidate that only those it beats in turn beat, through any number of
-// others: one of a cycle that nothing outside it beats, or one nothing beats
-// at all, which is a cycle of one. There is always such a cycle, as following
-// what beats a candidate back must end in one. Of these, the first by
-// ranksBefore is kept. All of it is asked of the whole set of candidates, so
-// the order they come in does not matter.
-func (s *pathShielding) leastShielding(n int, beats, ranksBefore func(i, j int) bool) int {
-	// reach[i*n+j] reports that i beats j, or one that beats j, and so on.
-	s.reach = slices.Grow(s.reach[:0], n*n)[:n*n]
-	for i := range n {
-		for j := range n {
-			s.reach[i*n+j] = i != j && beats(i, j)
-		}
-	}
-
-	for k := range n {
-		for i := range n {
-			if !s.reach[i*n+k] {
-				continue
-			}
-
-			for j := range n {
-				s.reach[i*n+j] = s.reach[i*n+j] || s.reach[k*n+j]
-			}
-		}
-	}
-
-	kept := -1
-
-	for i := range n {
-		if !s.beatenFromOutside(n, i) && (kept < 0 || ranksBefore(i, kept)) {
-			kept = i
-		}
-	}
-
-	return kept
-}
-
-// beatenFromOutside reports whether a candidate that i does not beat in turn
-// beats it, as reach of leastShielding has it.
-func (s *pathShielding) beatenFromOutside(n, i int) bool {
-	for j := range n {
-		if s.reach[j*n+i] && !s.reach[i*n+j] {
-			return true
-		}
-	}
-
-	return false
-}
-
-// choiceRanksBefore reports whether one choice among tied classes comes before
-// another in an order that does not turn round with the path: by their ways,
-// side by side and corner by corner, along the path, then out from it, then
-// by the top, as they stand seen from the end that comes first in the
-// scene's own coordinates (pocketFlips).
-//
-// From the other end, a corner xM along the path is totalM - xM along it, and
-// the corners come in the other order. place turns the frame at each bounce
-// from the receiver's leg back, so the sides are the other way round where
-// the path has an even number of bounces, none included, and the same where
-// it has an odd one. A corner's yM counts towards its way's own side (wayOf),
-// which is the same side in the scene either way, so it is the same from
-// either end: a corner of a way that winds across the line keeps its sign,
-// and is not taken for its mirror image.
-//
-// Choices that are told apart by none of this leave the same corners, with
-// the same tops, on the same sides, and the ways round them shield alike,
-// whichever is kept. Rounding tells corners apart from the other end only
-// where they stand in the same place.
-func (s *pathShielding) choiceRanksBefore(a, b *pocketChoice) bool {
-	flip := pocketFlips(s.legs[0].start, s.legs[len(s.legs)-1].end)
-	swap := flip && (len(s.legs)-1)%2 == 0
-
-	at := func(corners []stringCorner, i int) stringCorner {
-		if !flip {
-			return corners[i]
-		}
-
-		c := corners[len(corners)-1-i]
-		c.xM = s.totalM - c.xM
-
-		return c
-	}
-
-	for k := range a.corners {
-		side := k
-		if swap {
-			side = len(a.corners) - 1 - k
-		}
-
-		if a.open[side] != b.open[side] {
-			return a.open[side]
-		}
-
-		if !a.open[side] {
-			continue
-		}
-
-		ca, cb := a.corners[side], b.corners[side]
-		for i := range min(len(ca), len(cb)) {
-			if c, d := at(ca, i), at(cb, i); c != d {
-				return c.xM < d.xM || c.xM == d.xM && (c.yM < d.yM || c.yM == d.yM && c.topM < d.topM)
-			}
-		}
-
-		if len(ca) != len(cb) {
-			return len(ca) < len(cb)
-		}
-	}
-
-	return false
-}
-
-// pocketRanksBefore reports whether pocket k comes before pocket other, -1
-// the string, in an order that does not turn round with the path: by the
-// first corner of its obstacle in the scene's own coordinates, as pocketFlips
-// orders the ends, then by its leg, counted from the end that comes first
-// there, and then by the next corner where the two obstacles part, and the
-// one with fewer corners. The string comes first.
-//
-// Two obstacles alike in all of that stand in the same place on the same leg:
-// the ways round them are the same, their corners raised alike, and whichever
-// is kept gives the same level.
-func (s *pathShielding) pocketRanksBefore(k, other int) bool {
-	if k < 0 || other < 0 {
-		return k < 0 && other >= 0
-	}
-
-	a, b := &s.obstacles[s.pockets[k].index], &s.obstacles[s.pockets[other].index]
-	if at, bt := a.vertices[0].at, b.vertices[0].at; at != bt {
-		return pocketFlips(bt, at)
-	}
-
-	legA, legB := a.leg, b.leg
-	if pocketFlips(s.legs[0].start, s.legs[len(s.legs)-1].end) {
-		legA, legB = -legA, -legB
-	}
-
-	if legA != legB {
-		return legA < legB
-	}
-
-	for i := 1; i < min(len(a.vertices), len(b.vertices)); i++ {
-		if at, bt := a.vertices[i].at, b.vertices[i].at; at != bt {
-			return pocketFlips(bt, at)
-		}
-	}
-
-	return len(a.vertices) < len(b.vertices)
-}
-
 // pocketObstacle is a counting obstacle that closes a pocket on a path.
 type pocketObstacle struct {
 	index int
@@ -1265,9 +1119,9 @@ func (s *pathShielding) pullString(side pathSide, butSearched bool) {
 		}
 
 		o := &s.obstacles[i]
-		for _, v := range o.placed {
+		for j, v := range o.placed {
 			if v.side == side && !v.hidden && !v.leaves {
-				s.around = append(s.around, stringCorner{xM: v.xM, yM: math.Abs(v.yM), topM: o.topM})
+				s.around = append(s.around, o.cornerAt(j, math.Abs(v.yM)))
 			}
 		}
 	}
@@ -1414,12 +1268,12 @@ func (o *legObstacle) singleCorner(side pathSide, totalM float64) (stringCorner,
 	best, bestM := stringCorner{}, math.Inf(1)
 
 	least := func(stands func(v placedVertex) bool) bool {
-		for _, v := range o.placed {
+		for j, v := range o.placed {
 			if v.hidden || !stands(v) {
 				continue
 			}
 
-			c := stringCorner{xM: v.xM, yM: math.Abs(v.yM), topM: o.topM}
+			c := o.cornerAt(j, math.Abs(v.yM))
 			if m := stringLength(totalM, c); m < bestM {
 				best, bestM = c, m
 			}
