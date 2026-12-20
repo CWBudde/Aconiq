@@ -447,7 +447,7 @@ func reflectedLineSourceLpAeqWithBarriers(
 	var shielding *pathShielding
 	if len(barriers) > 0 {
 		shielding = newClassPathShielding(barriers, src.class)
-		shielding.pocketFallbacks = src.pocketFallbacks
+		shielding.pocketFallbacks, shielding.pocketBudget, shielding.done = src.pocketFallbacks, src.pocketBudget, done
 	}
 
 	var total numeric.CompensatedSum

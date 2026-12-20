@@ -9,18 +9,19 @@ import (
 	"github.com/aconiq/backend/internal/geo"
 )
 
-// searchToTheBudget: the tests that run a search to its budget run one at a
-// time. Their hot loop is the one a coverage run counts in, and under
-// -covermode=atomic tests running it side by side contend for those counters:
-// three of them took 192 s together where one took 28 s, and 7 min on CI.
+// testBudget is the budget the tests that run a search past it set in place
+// of pocketBudget: the search passes it in milliseconds, where it takes
+// seconds to pass pocketBudget, and minutes under a coverage run.
+const testBudget = 1 << 20
 
 // budgetedPath is the ways past a scene's obstacles on one path, with the
-// searches that passed the budget counted.
-func budgetedPath(barriers []BarrierSegment, source, receiver geo.Point2D) (*pathShielding, int) {
+// searches that passed the budget counted: pocketBudget, or budget where it
+// is set.
+func budgetedPath(barriers []BarrierSegment, source, receiver geo.Point2D, budget int) (*pathShielding, int) {
 	fallbacks := 0
 
 	s := newPathShielding(barriers)
-	s.pocketFallbacks = &fallbacks
+	s.pocketFallbacks, s.pocketBudget = &fallbacks, budget
 	s.direct(source, receiver)
 
 	if s.findStanding(2, 2) {
@@ -31,20 +32,17 @@ func budgetedPath(barriers []BarrierSegment, source, receiver geo.Point2D) (*pat
 	return s, fallbacks
 }
 
-// A wall of 20,000 corners that zigzags along the path is past the search's
+// A wall of 2,000 corners that zigzags along the path is past the search's
 // budget: the search stops there, counted, and the wall keeps one corner on the
 // sides it closes, as one the classes cannot be counted round. Seen from the
 // other end, the path spends the same work and comes out the same.
 func TestPocketSearchStopsAtItsBudget(t *testing.T) {
-	// Not parallel: see searchToTheBudget.
-	if testing.Short() {
-		t.Skip("a search to its budget takes seconds")
-	}
+	t.Parallel()
 
-	wall := zigzagWall(20000)
+	wall := zigzagWall(2000)
 	source, receiver := geo.Point2D{}, geo.Point2D{X: 100}
 
-	s, fallbacks := budgetedPath(wall, source, receiver)
+	s, fallbacks := budgetedPath(wall, source, receiver, testBudget)
 	o := &s.obstacles[0]
 
 	if !o.pocketOver || fallbacks != 1 || len(s.pockets) != 1 || s.pockets[0].searched {
@@ -52,8 +50,8 @@ func TestPocketSearchStopsAtItsBudget(t *testing.T) {
 	}
 
 	// It stops at the first unit past the budget.
-	if o.pocketWork != pocketBudget+1 {
-		t.Errorf("work %d, want the budget and one, %d", o.pocketWork, pocketBudget+1)
+	if o.pocketWork != testBudget+1 {
+		t.Errorf("work %d, want the budget and one, %d", o.pocketWork, testBudget+1)
 	}
 
 	// Each side it closes has the longer of the string round everything and
@@ -79,7 +77,7 @@ func TestPocketSearchStopsAtItsBudget(t *testing.T) {
 		}
 	}
 
-	back, backFallbacks := budgetedPath(wall, receiver, source)
+	back, backFallbacks := budgetedPath(wall, receiver, source, testBudget)
 	if b := &back.obstacles[0]; !b.pocketOver || b.pocketWork != o.pocketWork || backFallbacks != 1 {
 		t.Errorf("the other way: over %v, work %d, fallbacks %d, want over, work %d, one", b.pocketOver, b.pocketWork, backFallbacks, o.pocketWork)
 	}
@@ -104,7 +102,7 @@ func TestPocketSearchesStayInsideTheBudget(t *testing.T) {
 	most := 0
 
 	for name, barriers := range scenes {
-		s, fallbacks := budgetedPath(barriers, geo.Point2D{}, geo.Point2D{X: 100})
+		s, fallbacks := budgetedPath(barriers, geo.Point2D{}, geo.Point2D{X: 100}, 0)
 		if fallbacks > 0 {
 			t.Errorf("%s: %d searches past the budget", name, fallbacks)
 		}
@@ -120,7 +118,7 @@ func TestPocketSearchesStayInsideTheBudget(t *testing.T) {
 			continue
 		}
 
-		if _, fallbacks := budgetedPath(sc.barriers(), geo.Point2D{}, geo.Point2D{X: 100}); fallbacks > 0 {
+		if _, fallbacks := budgetedPath(sc.barriers(), geo.Point2D{}, geo.Point2D{X: 100}, 0); fallbacks > 0 {
 			t.Errorf("seed %d: %d searches past the budget", seed, fallbacks)
 		}
 	}
@@ -133,10 +131,7 @@ func TestPocketSearchesStayInsideTheBudget(t *testing.T) {
 // A receiver's levels count its searches past the budget: here one track of
 // one Teilstück, walked for the day and the night, past the zigzag wall.
 func TestReceiverLevelsCountPocketBudgetFallbacks(t *testing.T) {
-	// Not parallel: see searchToTheBudget.
-	if testing.Short() {
-		t.Skip("a search to its budget takes seconds")
-	}
+	t.Parallel()
 
 	op, err := NewTrainOperationFromZugart("ICE-1-Zug", 4, 2)
 	if err != nil {
@@ -152,7 +147,8 @@ func TestReceiverLevelsCountPocketBudgetFallbacks(t *testing.T) {
 			StreckeMaxKPH:   250,
 			Operations:      []TrainOperation{*op},
 		}},
-		Barriers: zigzagWall(20000),
+		Barriers:     zigzagWall(2000),
+		pocketBudget: testBudget,
 	}
 
 	levels, err := ComputeNormativeReceiverLevelsForScene(ReceiverInput{ID: "r", Point: geo.Point2D{X: 100}, HeightM: 2}, scene)
@@ -165,22 +161,70 @@ func TestReceiverLevelsCountPocketBudgetFallbacks(t *testing.T) {
 	}
 }
 
-// A block of 100,000 corners round the receiver's court: the search stops
+// The shielding of a run's paths, and a scene's walks, search to pocketBudget:
+// only a test sets another.
+func TestPocketSearchesRunToPocketBudgetByDefault(t *testing.T) {
+	t.Parallel()
+
+	s, _ := budgetedPath(uShapedHouse(), geo.Point2D{}, geo.Point2D{X: 100}, 0)
+	if len(s.pockets) == 0 {
+		t.Fatal("no pocket")
+	}
+
+	if got := budgetOr(s.search.budget); got != pocketBudget || budgetOr(s.search.shape.budget) != pocketBudget {
+		t.Errorf("the search's budget is %d, its shape's %d, want pocketBudget, %d", got, budgetOr(s.search.shape.budget), pocketBudget)
+	}
+
+	// A run over a block whose search needs some 110,000 units: within
+	// pocketBudget, past a budget of 1,000.
+	op, err := NewTrainOperationFromZugart("ICE-1-Zug", 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scene := NormativeScene{
+		Segments: []TrackSegment{{
+			ID:              "track",
+			TrackCenterline: []geo.Point2D{{X: -0.5}, {X: 0.5}},
+			Fahrbahn:        FahrbahnartSchwellengleis,
+			Surface:         SurfaceCondNone,
+			StreckeMaxKPH:   250,
+			Operations:      []TrainOperation{*op},
+		}},
+		Barriers: jaggedBlock(300),
+	}
+	receiver := ReceiverInput{ID: "r", Point: geo.Point2D{X: 100}, HeightM: 2}
+
+	levels, err := ComputeNormativeReceiverLevelsForScene(receiver, scene)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scene.pocketBudget = 1000
+
+	small, err := ComputeNormativeReceiverLevelsForScene(receiver, scene)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if levels.PocketBudgetFallbacks != 0 || small.PocketBudgetFallbacks == 0 {
+		t.Errorf("%d searches past the budget by default, %d past 1,000, want none and some", levels.PocketBudgetFallbacks, small.PocketBudgetFallbacks)
+	}
+}
+
+// A block of 3,000 corners round the receiver's court: the search stops
 // the moment its work passes the budget, in making the shape, in listing a
 // corner's neighbours or in the search itself. Every charge is of one unit
 // then, so the work it ends at is the budget and one. A second path on the
 // same shielding, which keeps what the first made whole, ends there too.
 func TestPocketSearchStopsAtOnceOnAHugeBlock(t *testing.T) {
-	// Not parallel: see searchToTheBudget.
-	if testing.Short() {
-		t.Skip("a search to its budget takes seconds")
-	}
+	t.Parallel()
 
-	block := jaggedBlock(100000)
+	block := jaggedBlock(3000)
 
-	s, fallbacks := budgetedPath(block, geo.Point2D{}, geo.Point2D{X: 100})
-	if o := &s.obstacles[0]; !o.pocketOver || fallbacks != 1 || o.pocketWork != pocketBudget+1 {
-		t.Fatalf("over %v, fallbacks %d, work %d: want the search stopped at %d", o.pocketOver, fallbacks, o.pocketWork, pocketBudget+1)
+	s, fallbacks := budgetedPath(block, geo.Point2D{}, geo.Point2D{X: 100}, testBudget)
+	if o := &s.obstacles[0]; !o.pocketOver || fallbacks != 1 || o.pocketWork != testBudget+1 {
+		t.Fatalf("over %v, fallbacks %d, work %d: want the search stopped at %d", o.pocketOver, fallbacks, o.pocketWork, testBudget+1)
 	}
 
 	first := s.attenuation(2, 2, BeiblattSpectrum{})
@@ -190,8 +234,8 @@ func TestPocketSearchStopsAtOnceOnAHugeBlock(t *testing.T) {
 	s.countWiderThan(0)
 	s.ways(2, 2, BeiblattSpectrum{})
 
-	if o := &s.obstacles[0]; !o.pocketOver || o.pocketWork != pocketBudget+1 {
-		t.Fatalf("the path again: over %v, work %d, want the search stopped at %d", o.pocketOver, o.pocketWork, pocketBudget+1)
+	if o := &s.obstacles[0]; !o.pocketOver || o.pocketWork != testBudget+1 {
+		t.Fatalf("the path again: over %v, work %d, want the search stopped at %d", o.pocketOver, o.pocketWork, testBudget+1)
 	}
 
 	assertSpectrum(t, "the path again", s.attenuation(2, 2, BeiblattSpectrum{}), first, 0)
@@ -280,7 +324,7 @@ func TestPocketShapeOfAHugeWallIsChargedWhatItCosts(t *testing.T) {
 	}
 
 	start := time.Now()
-	s, fallbacks := budgetedPath(wall, geo.Point2D{}, geo.Point2D{X: 100})
+	s, fallbacks := budgetedPath(wall, geo.Point2D{}, geo.Point2D{X: 100}, 0)
 	search := time.Since(start)
 
 	if o := &s.obstacles[0]; !o.pocketOver || fallbacks != 1 || o.pocketWork != pocketBudget+1 {

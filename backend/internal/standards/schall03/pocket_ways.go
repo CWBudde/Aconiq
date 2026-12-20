@@ -129,11 +129,22 @@ type pocketSearch struct {
 	ux, uy, turned float64
 
 	// work is what the search has spent on this path, in pocketBudget's unit;
-	// over reports that it passed the budget. rowCharged marks the corners
-	// whose sight has been charged on this path.
-	work       int
-	over       bool
-	rowCharged []bool
+	// over reports that it passed the budget. rowUse is how this path uses each
+	// corner's neighbours, and rowsHeld how many of them it holds (neighbours);
+	// scratch is a row it does not hold.
+	work     int
+	over     bool
+	rowUse   []int8
+	rowsHeld int
+	scratch  []int
+
+	// done, where set, stops the search once it is closed: the walk it serves
+	// is abandoned then, and no level comes of it. cancelled reports that it
+	// stopped so, which over does too, and sincePoll is the work since it last
+	// looked (charge).
+	done      <-chan struct{}
+	cancelled bool
+	sincePoll int
 
 	// corner is the corner of the obstacle the receiver stands at, at the end
 	// of its own facade, -1 where it stands at none; flanks are the panels
@@ -156,6 +167,12 @@ type pocketSearch struct {
 	// noPrune tries every straight way and every panel on it, as a check on
 	// what tangent, shut and the grid leave out. Only tests set it.
 	noPrune bool
+	// rowLimit, where set, is the most neighbours a path holds and a shape
+	// keeps, in place of pocketNeighbourLimit. Only tests set it.
+	rowLimit int
+	// budget, where set, is the search's budget in place of pocketBudget
+	// (budgetOr). Only tests set it.
+	budget int
 
 	// lowC is the least winding the search keeps apart, and spanC how many.
 	lowC, spanC int
@@ -179,6 +196,7 @@ type pocketSearch struct {
 func (p *pocketSearch) reset(totalM float64, toReceiver bool) {
 	p.totalM, p.toReceiver = totalM, toReceiver
 	p.flip, p.recNode, p.work, p.over = false, receiverNode, 0, false
+	p.cancelled, p.sincePoll = false, 0
 	p.nodes, p.panels, p.ends = p.nodes[:0], p.panels[:0], p.ends[:0]
 	p.corner, p.flanks = -1, p.flanks[:0]
 	p.heap, p.arrivals = p.heap[:0], p.arrivals[:0]
@@ -405,15 +423,24 @@ func absInt(i int) int {
 // the shape is the same on every path, and the obstacle keeps it.
 func (p *pocketSearch) build(o *legObstacle) bool {
 	if slices.ContainsFunc(o.placed, func(v placedVertex) bool { return v.hidden }) {
+		p.own.done, p.own.budget = p.done, p.budget
 		p.own.build(o)
 		p.shape = &p.own
 	} else {
 		if o.pocketShape == nil {
-			o.pocketShape = &pocketShape{}
+			o.pocketShape = &pocketShape{done: p.done, budget: p.budget}
 			o.pocketShape.build(o)
 		}
 
 		p.shape = o.pocketShape
+		p.shape.letGo(p.neighbourLimit())
+	}
+
+	// A shape whose making was stopped is not one: it is not kept.
+	if p.shape.cancelled {
+		p.cancelled, p.over, o.pocketShape = true, true, nil
+
+		return false
 	}
 
 	// The shape's setup is charged on every path, whether it was made for
@@ -425,7 +452,7 @@ func (p *pocketSearch) build(o *legObstacle) bool {
 		return false
 	}
 
-	p.rowCharged = resized(p.rowCharged, len(o.placed))
+	p.rowUse, p.rowsHeld = resized(p.rowUse, len(o.placed)), 0
 	p.used = resized(p.used, len(o.placed))
 
 	for _, k := range p.shape.kept {
@@ -522,6 +549,9 @@ type pocketShape struct {
 	// listed: on a shape kept from path to path, for every path.
 	nbrs   [][]int
 	listed []bool
+	// held is how many neighbours the rows have room for, all together
+	// (letGo).
+	held int
 
 	// ok reports whether the classes can be counted round it: it neither
 	// crosses nor touches itself between its corners, and is in one piece.
@@ -531,10 +561,18 @@ type pocketShape struct {
 	// corner's neighbours took, in pocketBudget's unit.
 	setupWork int
 	rowWork   []int
+
+	// done, where set, stops the making of the shape once it is closed, which
+	// cancelled then reports (chargeSetup). budget is the search's (budgetOr).
+	done      <-chan struct{}
+	cancelled bool
+	budget    int
 }
 
 // build makes the shape of an obstacle on a leg.
 func (sh *pocketShape) build(o *legObstacle) {
+	sh.cancelled = false
+
 	if sh.ok = sh.start(o); !sh.ok {
 		return
 	}
@@ -571,7 +609,7 @@ func (sh *pocketShape) build(o *legObstacle) {
 
 	sh.grid.build(sh.panels, sh.ends)
 	sh.ok = !sh.crossesItself() && sh.isConnected(len(o.vertices))
-	sh.listed, sh.nbrs = resized(sh.listed, len(o.vertices)), resized(sh.nbrs, len(o.vertices))
+	sh.listed, sh.nbrs, sh.held = resized(sh.listed, len(o.vertices)), resized(sh.nbrs, len(o.vertices)), 0
 	sh.rowWork = resized(sh.rowWork, len(o.vertices))
 
 	sh.shutAt = resized(sh.shutAt, len(o.vertices))
@@ -664,7 +702,7 @@ func isNarrow(lower, upper geo.Point2D) bool {
 // Each panel is charged as build looks at it.
 func (sh *pocketShape) start(o *legObstacle) bool {
 	sh.setupWork = len(o.vertices)
-	if sh.setupWork+len(o.vertices) > pocketBudget {
+	if sh.setupWork+len(o.vertices) > budgetOr(sh.budget) {
 		sh.setupWork += len(o.vertices)
 
 		return false
@@ -672,7 +710,7 @@ func (sh *pocketShape) start(o *legObstacle) bool {
 
 	sh.joinNearCorners(o)
 
-	return sh.setupWork <= pocketBudget
+	return sh.setupWork <= budgetOr(sh.budget) && !sh.cancelled
 }
 
 // joinNearCorners makes corners nearer each other than onLineToleranceM one:
@@ -702,8 +740,8 @@ func (sh *pocketShape) joinNearCorners(o *legObstacle) {
 				break
 			}
 
-			if sh.setupWork++; sh.setupWork > pocketBudget {
-				return // past the budget: the shape is not made
+			if !sh.chargeSetup() {
+				return // past the budget, or stopped: the shape is not made
 			}
 
 			if j < sh.canon[i] && sh.canon[j] == j && geo.Distance(o.vertices[i].at, o.vertices[j].at) <= onLineToleranceM {
@@ -874,8 +912,8 @@ func (sh *pocketShape) crossesItself() bool {
 			return !crosses
 		})
 
-		if crosses || sh.setupWork > pocketBudget {
-			return true // past the budget, it is not made either
+		if crosses || sh.setupWork > budgetOr(sh.budget) || sh.cancelled {
+			return true // past the budget, or stopped, it is not made either
 		}
 	}
 
@@ -883,11 +921,16 @@ func (sh *pocketShape) crossesItself() bool {
 }
 
 // chargeSetup charges a unit of the shape's setup, and reports false once the
-// setup is past the budget.
+// setup is past the budget, or stopped: every pocketPollEvery units it looks
+// whether done is closed.
 func (sh *pocketShape) chargeSetup() bool {
 	sh.setupWork++
 
-	return sh.setupWork <= pocketBudget
+	if sh.done != nil && sh.setupWork%pocketPollEvery == 0 && isClosed(sh.done) {
+		sh.cancelled = true
+	}
+
+	return sh.setupWork <= budgetOr(sh.budget) && !sh.cancelled
 }
 
 // isConnected reports whether the panels form one piece. Where they do not,
@@ -1205,45 +1248,6 @@ func (p *pocketSearch) push(s int, distM float64, prev int) {
 	p.heap = pushItem(p.heap, pocketItem{distM, s})
 }
 
-// pocketBudget is the most work one search round one obstacle may spend on
-// one path, in tests of a panel or a corner against a straight way, cells of
-// the grid a way passes through and what it looks at there again, panels and
-// corners looked at in making the shape, corners tried as neighbours, states
-// expanded and ways relaxed. Past it the obstacle keeps one corner
-// (singleCorner), as one the classes cannot be counted round.
-//
-// Measured on an Apple M5 Pro (2026-12-20), the search spends about 1.35e8 to
-// 1.8e8 of these a second. The 5,000 random pockets of
-// TestPocketWaysAreTheShortestOfTheirClass need at most 1,743; the court and
-// the coil of BenchmarkPocketPath 647 and 815; the sawtooth blocks of
-// BenchmarkPocketBlock 110,720 at 300 corners, 1.27e6 at 1,000 and 1.29e7 at
-// 3,000 (96 ms), and the same with a court of a square kilometre, whose ways
-// cross many empty cells, 1.55e6 at 1,000 and 1.35e7 at 3,000 (99 ms); the
-// wall zigzagging along the line of BenchmarkPocketZigzag 5.0e5 at 200
-// corners, 3.2e7 at 1,000 and 2.28e8 at 2,000 (1.4 s). 2^29, 5.4e8, leaves
-// every one of these inside by more than twice, and holds a search to about
-// 3.5 s; the same wall with 20,000 corners passes it in 3.0 s, the block with
-// 20,000 in 3.4 s.
-const pocketBudget = 1 << 29
-
-// charge adds work to what the search has spent on this path, and marks it
-// over pocketBudget once it is past. A search that tries every way, as a
-// check, has no budget.
-//
-// The search charges one unit at a time and stops at once when it is over,
-// so it ends at the budget and one. What a shape keeps from an earlier path,
-// its setup and its corners' neighbours, is charged at once; past the budget
-// that too counts as the budget and one, where the search making it anew
-// would have stopped. So a path ends with the same work, and the same
-// fallback, on whatever paths came before.
-func (p *pocketSearch) charge(work int) {
-	p.work += work
-
-	if !p.noPrune && p.work > pocketBudget {
-		p.work, p.over = pocketBudget+1, true
-	}
-}
-
 // denseStates is how many states the search keeps in plain arrays; past it,
 // it keeps only the states it reaches.
 const denseStates = 1 << 16
@@ -1342,61 +1346,6 @@ func (p *pocketSearch) arrive(v, gap, c int, distM float64, prev int) {
 	}
 
 	p.push(p.state(v, gap, c), distM, prev)
-}
-
-// neighbours is the corners a corner has an edge to, in the order of the
-// corners. They are found once for a shape, on the first path that needs
-// them; a shape kept from path to path keeps them. That is all the search
-// keeps of what the corners see: as many as there are edges.
-func (sh *pocketShape) neighbours(p *pocketSearch, cu int) []int {
-	if !sh.listed[cu] {
-		// Charged as it is listed; a row the budget stops is left unlisted,
-		// to be listed and stopped alike on the next path.
-		before, row := p.work, sh.nbrs[cu][:0]
-
-		for _, cv := range sh.endVertex {
-			if p.charge(1); p.over {
-				sh.nbrs[cu] = row[:0]
-
-				return nil
-			}
-
-			if cv != cu && sh.cornerEdge(p, cu, cv) {
-				row = append(row, cv)
-			}
-
-			if p.over {
-				sh.nbrs[cu] = row[:0]
-
-				return nil
-			}
-		}
-
-		sh.nbrs[cu], sh.listed[cu], sh.rowWork[cu] = row, true, p.work-before
-		p.rowCharged[cu] = true
-	}
-
-	if !p.rowCharged[cu] {
-		p.rowCharged[cu] = true
-		p.charge(sh.rowWork[cu])
-	}
-
-	return sh.nbrs[cu]
-}
-
-// cornerEdge reports whether a shortest way may run straight from one corner
-// to another: it touches both (tangent), neither is shut, and they see each
-// other. It is found in the scene's own coordinates, the same on every path.
-func (sh *pocketShape) cornerEdge(p *pocketSearch, cu, cv int) bool {
-	a, b := p.vertices[cu].at, p.vertices[cv].at
-	if p.noPrune {
-		return p.seesBetween(a, b, false)
-	}
-
-	d := minus(b, a)
-
-	return !sh.shut(cv) && tangent(sh.spokes[cu], d, false) && tangent(sh.spokes[cv], geo.Point2D{X: -d.X, Y: -d.Y}, false) &&
-		p.seesBetween(a, b, false)
 }
 
 var (

@@ -98,11 +98,20 @@ type pathShielding struct {
 	// pocketFallbacks, where set, counts the searches round a pocket that
 	// passed pocketBudget (searchPockets).
 	pocketFallbacks *int
+	// pocketBudget, where set, is the budget of the searches round a pocket in
+	// place of the constant (budgetOr). Only tests set it.
+	pocketBudget int
+	// done, where set, stops the searches round a pocket once it is closed:
+	// the walk the paths belong to is abandoned then (eachSubsegment), so what
+	// they come to is never a level.
+	done <-chan struct{}
 
 	onLeg        []BarrierCrossing
 	obstructing  []BarrierCrossing
 	around, hull []stringCorner
-	part         []int
+	// byX are the corners of a way in order of x (raiseSharedTops).
+	byX  []int
+	part []int
 }
 
 // newPathShielding is the shielding of a Strecke's paths.
