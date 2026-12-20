@@ -2,6 +2,7 @@ package schall03
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -35,7 +36,6 @@ func TestPocketWayToAReceiverJustBehindItsCorner(t *testing.T) {
 }
 
 // No way round a pocket, nor the string round the others, runs through a part
-// of another obstacle that meets the line only behind the source or beyond the
 // receiver: that obstacle closes a pocket too. Among the scenes are obstacles
 // in several pieces, which nothing else would mark.
 func TestPocketWaysRunThroughNoOtherObstacle(t *testing.T) {
@@ -89,7 +89,7 @@ func TestPocketWaysRunThroughNoOtherObstacle(t *testing.T) {
 					continue
 				}
 
-				if s.obstacles[i].isCut(pathSide(side), 100, s.sides[side].corners) {
+				if s.obstacles[i].isCrossed(pathSide(side), 100, s.sides[side].corners) {
 					t.Fatalf("seed %d, side %d: the way %v runs through %s", seed, side, s.sides[side].corners, s.obstacles[i].name)
 				}
 			}
@@ -130,5 +130,97 @@ func TestPocketWaysDoNotDependOnEarlierPaths(t *testing.T) {
 				t.Fatalf("%d panels, path %d: A_bar %v after the others, %v alone", len(barriers), k, got, want)
 			}
 		}
+	}
+}
+
+// sideLengths is the length of the way on each side, Inf where there is none,
+// with the search pruned or trying every straight way.
+func sideLengths(source, receiver geo.Point2D, barriers []BarrierSegment, noPrune bool) ([2]float64, bool) {
+	s := newPathShielding(barriers)
+	s.search.noPrune = noPrune
+	s.direct(source, receiver)
+
+	var lengths [2]float64
+
+	if !s.findStanding(1, 4) {
+		return lengths, false
+	}
+
+	s.countWiderThan(0)
+	s.ways(1, 4, BeiblattSpectrum{})
+
+	for i, side := range s.sides {
+		lengths[i] = math.Inf(1)
+		if side.open {
+			lengths[i] = stringLength(s.totalM, side.corners...)
+		}
+	}
+
+	return lengths, len(s.pockets) > 0
+}
+
+// What the search leaves out, ways that touch no corner on the outside, ways
+// to corners that point into the obstacle, panels in cells the way does not
+// pass, changes no way: random pockets, and receivers on their own facade,
+// bent a few centimetres, beside wings that close a pocket.
+func TestPocketSearchPrunesNoWay(t *testing.T) {
+	t.Parallel()
+
+	pockets, facades := 0, 0
+
+	check := func(what string, source, receiver geo.Point2D, barriers []BarrierSegment) bool {
+		want, pocket := sideLengths(source, receiver, barriers, true)
+		got, _ := sideLengths(source, receiver, barriers, false)
+
+		for side := range got {
+			if !(got[side] == want[side] || math.Abs(got[side]-want[side]) <= 1e-9*want[side]) {
+				t.Fatalf("%s, side %d: way of %.9f m pruned, %.9f m tried in full", what, side, got[side], want[side])
+			}
+		}
+
+		return pocket
+	}
+
+	for seed := range uint64(3000) {
+		rng := rand.New(rand.NewPCG(seed, 19))
+
+		if sc, ok := randomPocketScene(rng); ok && check(fmt.Sprint("seed ", seed), geo.Point2D{}, geo.Point2D{X: 100}, sc.barriers()) {
+			pockets++
+		}
+
+		// A facade on y = 0, bent at its middle by up to 5 cm, a wing in
+		// front of it, and a linked receiver on the facade.
+		bend, x := rng.Float64()*0.1-0.05, -14+rng.Float64()*8
+		if seed%2 == 1 {
+			x = -4 + rng.Float64()*8 // on the other half of the facade
+		}
+
+		ring := []geo.Point2D{
+			{X: -15}, {X: -15, Y: -10}, {X: 15, Y: -10}, {X: 15}, {X: 8}, {X: 8, Y: 6 + rng.Float64()*10}, {X: 5, Y: 6}, {X: 5}, {X: -5, Y: bend}, {X: -15},
+		}
+
+		y := bend * (x + 15) / 10
+		if x > -5 {
+			y = bend * (x - 5) / -10
+		}
+
+		receiver := geo.Point2D{X: x, Y: y}
+		key := &geo.FacadeKey{BuildingRef: "house", From: geo.Point2D{X: 5}, To: geo.Point2D{X: -15}}
+		linked := NormativeScene{Barriers: housePanels("house", ring)}.forReceiver(ReceiverInput{Point: receiver, OwnFacade: key}).Barriers
+		source := geo.Point2D{X: 20 + rng.Float64()*40, Y: 1 + rng.Float64()*20}
+
+		if seed%3 == 0 {
+			source = geo.Point2D{X: -40 + rng.Float64()*30, Y: -15 - rng.Float64()*20} // behind the house
+		}
+
+		if check(fmt.Sprint("facade seed ", seed), source, receiver, linked) {
+			facades++
+		}
+	}
+
+	t.Logf("%d random pockets, %d at an own facade", pockets, facades)
+
+	if pockets < 1000 || facades < 500 {
+		t.Error("the scenes test too little")
 	}
 }

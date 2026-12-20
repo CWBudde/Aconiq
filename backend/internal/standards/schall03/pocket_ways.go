@@ -72,6 +72,8 @@ type pocketSpoke struct {
 	dir     geo.Point2D
 	lengthM float64
 	other   int // the node at the panel's other end, -1 where that is none
+	// facade marks a panel of the receiver's own facade.
+	facade bool
 }
 
 // pocketNode is a corner a way may turn at, or one of the way's ends.
@@ -124,7 +126,14 @@ type pocketSearch struct {
 	refFrom, refTo geo.Point2D
 	refMid, refN   geo.Point2D
 
-	visible []int8 // 0 not yet known, 1 visible, 2 blocked
+	// fromSource and toReceiverSeen are whether a shortest way may run
+	// straight from the source to each node, and from each node to the
+	// receiver, as far as known: 0 not yet, 1 it may, 2 it may not.
+	fromSource, toReceiverSeen []int8
+
+	// noPrune tries every straight way and every panel on it, as a check on
+	// what tangent, shut and the grid leave out. Only tests set it.
+	noPrune bool
 
 	// lowC is the least winding the search keeps apart, and spanC how many.
 	lowC, spanC int
@@ -363,12 +372,12 @@ func absInt(i int) int {
 // the shape is the same on every path, and the obstacle keeps it.
 func (p *pocketSearch) build(o *legObstacle) bool {
 	if slices.ContainsFunc(o.placed, func(v placedVertex) bool { return v.hidden }) {
-		p.own.build(o, false)
+		p.own.build(o)
 		p.shape = &p.own
 	} else {
 		if o.pocketShape == nil {
 			o.pocketShape = &pocketShape{}
-			o.pocketShape.build(o, true)
+			o.pocketShape.build(o)
 		}
 
 		p.shape = o.pocketShape
@@ -398,7 +407,7 @@ func (p *pocketSearch) build(o *legObstacle) bool {
 	}
 
 	p.countWindings()
-	p.visible = resized(p.visible, len(p.nodes)*len(p.nodes))
+	p.fromSource, p.toReceiverSeen = resized(p.fromSource, len(p.nodes)), resized(p.toReceiverSeen, len(p.nodes))
 	p.markNarrow()
 
 	return true
@@ -424,26 +433,22 @@ type pocketShape struct {
 	endVertex []int
 	grid      pocketGrid
 	part      []int
-	// spokes are the panels that leave each corner, as directions.
+	// spokes are the panels that leave each corner, as directions, and shutAt
+	// marks the corners all of whose gaps are narrow.
 	spokes [][]pocketSpoke
-	// nbrs are the corners each corner has an edge to, where listed.
+	shutAt []bool
+	// nbrs are the corners each corner has an edge to (cornerEdge), where
+	// listed: on a shape kept from path to path, for every path.
 	nbrs   [][]int
 	listed []bool
 
 	// ok reports whether the classes can be counted round it: it neither
 	// crosses nor touches itself between its corners, and is in one piece.
 	ok bool
-
-	// edges is whether a shortest way may run straight from one corner to
-	// another, by corner, as far as known: 0 not yet, 1 it may, 2 it may not.
-	// It may where the corners see each other and the way touches both
-	// (tangent). It is kept only where the shape is.
-	edges []int8
 }
 
-// build makes the shape of an obstacle on a leg; keep reports whether it is
-// kept from path to path, so that the corners' sight is too.
-func (sh *pocketShape) build(o *legObstacle, keep bool) {
+// build makes the shape of an obstacle on a leg.
+func (sh *pocketShape) build(o *legObstacle) {
 	sh.joinNearCorners(o)
 	sh.kept, sh.facade, sh.flank = sh.kept[:0], sh.facade[:0], sh.flank[:0]
 	sh.panels, sh.ends, sh.endVertex = sh.panels[:0], sh.ends[:0], sh.endVertex[:0]
@@ -485,11 +490,58 @@ func (sh *pocketShape) build(o *legObstacle, keep bool) {
 
 	sh.grid.build(sh.panels, sh.ends)
 	sh.ok = !sh.crossesItself() && sh.isConnected(len(o.vertices))
+	sh.listed, sh.nbrs = resized(sh.listed, len(o.vertices)), resized(sh.nbrs, len(o.vertices))
 
-	sh.edges = nil
-	if keep && sh.ok {
-		sh.edges = make([]int8, len(o.vertices)*len(o.vertices))
+	sh.shutAt = resized(sh.shutAt, len(o.vertices))
+	for i, spokes := range sh.spokes {
+		sh.shutAt[i] = isShut(spokes)
 	}
+}
+
+// shut reports whether all the gaps at a corner are narrow (markNarrow).
+func (sh *pocketShape) shut(i int) bool {
+	return sh.shutAt[i]
+}
+
+// isShut reports whether all the gaps between the panels that leave a corner
+// are narrow, as markNarrow tells a gap: no shortest way turns there.
+func isShut(spokes []pocketSpoke) bool {
+	if len(spokes) < 2 {
+		return false
+	}
+
+	sorted := slices.Clone(spokes)
+	slices.SortStableFunc(sorted, func(a, b pocketSpoke) int {
+		switch {
+		case angleBefore(a.dir, b.dir):
+			return -1
+		case angleBefore(b.dir, a.dir):
+			return 1
+		}
+
+		return 0
+	})
+
+	for g := range sorted {
+		if !isNarrow(sorted[(g-1+len(sorted))%len(sorted)].dir, sorted[g].dir) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// isNarrow reports whether the gap from one panel counterclockwise to the next
+// is narrower than a straight angle. The corner stands off the line between
+// the far ends of its two panels by height. Within onLineToleranceM of it,
+// the gap is a straight angle, as on a corner in the middle of a straight
+// wall: a way passes it along the wall on either side. A gap of next to
+// nothing, between two panels that lie on each other, is narrow too.
+func isNarrow(lower, upper geo.Point2D) bool {
+	turn, chord := crossZ(lower, upper), geo.Distance(lower, upper)
+	height := turn / chord
+
+	return height > onLineToleranceM || math.Abs(height) <= onLineToleranceM && lower.X*upper.X+lower.Y*upper.Y > 0
 }
 
 // joinNearCorners makes corners nearer each other than onLineToleranceM one:
@@ -551,11 +603,11 @@ func (p *pocketSearch) placeNodes(o *legObstacle) {
 	for k, ends := range p.shape.kept {
 		a, b := p.panels[k][0], p.panels[k][1]
 		if n := p.nodeOf[ends[0]]; n >= 0 {
-			p.nodes[n].spokes = append(p.nodes[n].spokes, pocketSpoke{dir: minus(b, a), lengthM: geo.Distance(a, b), other: p.nodeOf[ends[1]]})
+			p.nodes[n].spokes = append(p.nodes[n].spokes, pocketSpoke{dir: minus(b, a), lengthM: geo.Distance(a, b), other: p.nodeOf[ends[1]], facade: p.shape.facade[k]})
 		}
 
 		if n := p.nodeOf[ends[1]]; n >= 0 {
-			p.nodes[n].spokes = append(p.nodes[n].spokes, pocketSpoke{dir: minus(a, b), lengthM: geo.Distance(a, b), other: p.nodeOf[ends[0]]})
+			p.nodes[n].spokes = append(p.nodes[n].spokes, pocketSpoke{dir: minus(a, b), lengthM: geo.Distance(a, b), other: p.nodeOf[ends[0]], facade: p.shape.facade[k]})
 		}
 	}
 
@@ -655,15 +707,7 @@ func (p *pocketSearch) markNarrow() {
 		n.shut = true
 
 		for g := range n.gaps() {
-			// The corner stands off the line between the far ends of its two
-			// panels by height. Within onLineToleranceM of it, the gap is a
-			// straight angle, as on a corner in the middle of a straight wall:
-			// a way passes it along the wall on either side.
-			lower, upper := n.spokes[(g-1+len(n.spokes))%len(n.spokes)].dir, n.spokes[g].dir
-			turn, chord := crossZ(lower, upper), geo.Distance(lower, upper)
-			height := turn / chord
-			p.narrow[n.states+g] = height > onLineToleranceM ||
-				math.Abs(height) <= onLineToleranceM && lower.X*upper.X+lower.Y*upper.Y > 0
+			p.narrow[n.states+g] = isNarrow(n.spokes[(g-1+len(n.spokes))%len(n.spokes)].dir, n.spokes[g].dir)
 			n.shut = n.shut && p.narrow[n.states+g]
 		}
 	}
@@ -805,7 +849,7 @@ func (p *pocketSearch) seesBetween(a, b geo.Point2D, toReceiver bool) bool {
 	free := true
 	sh := p.shape
 
-	sh.grid.near(a, b, func(i int) bool {
+	try := func(i int) bool {
 		if i < len(sh.panels) {
 			free = open && sh.facade[i] || !crossesProperly(a, b, sh.panels[i][0], sh.panels[i][1])
 		} else {
@@ -816,35 +860,45 @@ func (p *pocketSearch) seesBetween(a, b geo.Point2D, toReceiver bool) bool {
 		}
 
 		return free
-	})
+	}
+
+	if p.noPrune {
+		for i := range len(sh.panels) + len(sh.ends) {
+			if !try(i) {
+				break
+			}
+		}
+
+		return free
+	}
+
+	sh.grid.near(a, b, try)
 
 	return free
 }
 
-// edge reports whether a shortest way may run straight from node u to node
-// v, in direction dir: the way touches both (tangent) and they see each other.
-// Between two corners on a leg where the shape is kept, that is found in the
-// scene's own coordinates and kept with it, for every path.
+// edge reports whether a shortest way may run straight from the source to
+// node v, or from node u to the receiver, in direction dir: the way touches
+// the corner (tangent) and they see each other. On its last stretch a way
+// passes the receiver's own facade, so it need not touch that.
 func (p *pocketSearch) edge(u, v int, dir geo.Point2D) bool {
-	if cu, cv := p.nodes[u].vertex, p.nodes[v].vertex; p.shape.edges != nil && cu >= 0 && cv >= 0 {
-		return p.shape.cornerEdge(p, cu, cv)
+	seen := &p.fromSource[v]
+	if u != sourceNode {
+		seen = &p.toReceiverSeen[u]
 	}
 
-	if !tangent(p.nodes[u].spokes, dir) || !tangent(p.nodes[v].spokes, geo.Point2D{X: -dir.X, Y: -dir.Y}) {
-		return false
-	}
+	if *seen == 0 {
+		*seen = 2
 
-	k := u*len(p.nodes) + v
-	if p.visible[k] == 0 {
-		p.visible[k] = 2
-		if p.sees(u, v) {
-			p.visible[k] = 1
+		if p.noPrune || tangent(p.nodes[u].spokes, dir, p.toReceiver && v == receiverNode) &&
+			tangent(p.nodes[v].spokes, geo.Point2D{X: -dir.X, Y: -dir.Y}, false) {
+			if p.sees(u, v) {
+				*seen = 1
+			}
 		}
-
-		p.visible[v*len(p.nodes)+u] = p.visible[k]
 	}
 
-	return p.visible[k] == 1
+	return *seen == 1
 }
 
 // world is where a node is in the scene's own coordinates.
@@ -1023,39 +1077,34 @@ func (p *pocketSearch) push(s int, distM float64, prev int) {
 // way may come back along the side it came by, or round the end and along the
 // other.
 func (p *pocketSearch) relax(u, gap, c int, it pocketItem) {
-	if cu := p.nodes[u].vertex; cu >= 0 && p.shape.edges != nil {
-		// From a corner of a kept shape, only to the corners it has an edge
-		// to, and to the receiver.
+	if cu := p.nodes[u].vertex; cu >= 0 {
+		// From a corner, to the corners it has an edge to, and to the
+		// receiver.
 		for _, cv := range p.shape.neighbours(p, cu) {
 			if v := p.nodeOf[cv]; v >= 0 {
 				p.relaxTo(u, v, gap, c, it)
 			}
 		}
 
-		p.relaxTo(u, receiverNode, gap, c, it)
+		if dir := minus(p.nodes[receiverNode].at, p.nodes[u].at); p.edge(u, receiverNode, dir) {
+			p.relaxTo(u, receiverNode, gap, c, it)
+		}
 
 		return
 	}
 
 	for v := range p.nodes {
-		if v != u && v != sourceNode {
+		if v != u && v != sourceNode && (p.noPrune || !p.nodes[v].shut) && p.edge(u, v, minus(p.nodes[v].at, p.nodes[u].at)) {
 			p.relaxTo(u, v, gap, c, it)
 		}
 	}
 }
 
-// relaxTo offers the way from one state at node u to node v.
+// relaxTo offers the way from one state at node u to node v, which it has an
+// edge to.
 func (p *pocketSearch) relaxTo(u, v, gap, c int, it pocketItem) {
 	n := &p.nodes[u]
-	if p.nodes[v].shut {
-		return
-	}
-
 	dir := minus(p.nodes[v].at, n.at)
-	if !p.edge(u, v, dir) {
-		return
-	}
-
 	along := n.spokeAlong(dir)
 
 	for _, left := range n.sidesAlong(gap, dir, along) {
@@ -1065,7 +1114,7 @@ func (p *pocketSearch) relaxTo(u, v, gap, c int, it pocketItem) {
 		}
 
 		to := p.nodes[v].arrivalGap(dir, along >= 0, left)
-		if p.narrow[p.nodes[v].states+to] {
+		if !p.noPrune && p.narrow[p.nodes[v].states+to] {
 			continue
 		}
 
@@ -1073,17 +1122,14 @@ func (p *pocketSearch) relaxTo(u, v, gap, c int, it pocketItem) {
 	}
 }
 
-// neighbours is the corners a corner of a kept shape has an edge to, in the
-// order of the corners. They are found once for the shape, on the first path
-// that needs them.
+// neighbours is the corners a corner has an edge to, in the order of the
+// corners. They are found once for a shape, on the first path that needs
+// them; a shape kept from path to path keeps them. That is all the search
+// keeps of what the corners see: as many as there are edges.
 func (sh *pocketShape) neighbours(p *pocketSearch, cu int) []int {
-	if sh.listed == nil {
-		sh.listed = make([]bool, len(p.vertices))
-		sh.nbrs = make([][]int, len(p.vertices))
-	}
-
 	if !sh.listed[cu] {
 		sh.listed[cu] = true
+		sh.nbrs[cu] = sh.nbrs[cu][:0]
 
 		for _, cv := range sh.endVertex {
 			if cv != cu && sh.cornerEdge(p, cu, cv) {
@@ -1096,23 +1142,18 @@ func (sh *pocketShape) neighbours(p *pocketSearch, cu int) []int {
 }
 
 // cornerEdge reports whether a shortest way may run straight from one corner
-// of a kept shape to another, and keeps it.
+// to another: it touches both (tangent), neither is shut, and they see each
+// other. It is found in the scene's own coordinates, the same on every path.
 func (sh *pocketShape) cornerEdge(p *pocketSearch, cu, cv int) bool {
-	k := cu*len(p.vertices) + cv
-	if sh.edges[k] == 0 {
-		a, b := p.vertices[cu].at, p.vertices[cv].at
-		d := minus(b, a)
-		usable := tangent(sh.spokes[cu], d) && tangent(sh.spokes[cv], geo.Point2D{X: -d.X, Y: -d.Y}) && p.seesBetween(a, b, false)
-
-		sh.edges[k] = 2
-		if usable {
-			sh.edges[k] = 1
-		}
-
-		sh.edges[cv*len(p.vertices)+cu] = sh.edges[k]
+	a, b := p.vertices[cu].at, p.vertices[cv].at
+	if p.noPrune {
+		return p.seesBetween(a, b, false)
 	}
 
-	return sh.edges[k] == 1
+	d := minus(b, a)
+
+	return !sh.shut(cv) && tangent(sh.spokes[cu], d, false) && tangent(sh.spokes[cv], geo.Point2D{X: -d.X, Y: -d.Y}, false) &&
+		p.seesBetween(a, b, false)
 }
 
 var (
@@ -1145,11 +1186,16 @@ func (n *pocketNode) sidesAlong(gap int, dir geo.Point2D, along int) []bool {
 // tangent reports whether a straight way through a corner in a direction
 // leaves all the panels that leave it on one side, or runs along one. A
 // shortest way only turns at a corner it touches so: one that cuts in between
-// the panels can be pulled tighter.
-func tangent(spokes []pocketSpoke, dir geo.Point2D) bool {
+// the panels can be pulled tighter. butFacade leaves out the receiver's own
+// facade, which the last stretch of a way passes.
+func tangent(spokes []pocketSpoke, dir geo.Point2D, butFacade bool) bool {
 	left, right := false, false
 
 	for _, s := range spokes {
+		if butFacade && s.facade {
+			continue
+		}
+
 		switch c := crossZ(dir, s.dir); {
 		case c > onLineToleranceM*s.lengthM:
 			left = true

@@ -31,9 +31,11 @@ func jaggedBlock(n int) []BarrierSegment {
 		for k := range steps {
 			t := float64(k) / float64(steps) * length
 
+			// A tooth out of every other step, none at a wall's ends, and none
+			// deeper than a step, so that the walls of a corner do not meet.
 			off := 0.0
-			if k%2 == 1 {
-				off = 0.2 // outwards on a counterclockwise ring is to the right
+			if k%2 == 1 && k < steps-1 {
+				off = min(0.2, 0.3*stepM) // outwards on a counterclockwise ring is to the right
 			}
 
 			jagged = append(jagged, geo.Point2D{X: a.X + ux*t + uy*off, Y: a.Y + uy*t - ux*off})
@@ -49,7 +51,7 @@ func jaggedBlock(n int) []BarrierSegment {
 // of each other is kept from one to the next (warm); the first pays for it
 // (cold).
 func BenchmarkPocketBlock(b *testing.B) {
-	for _, n := range []int{300, 1000} {
+	for _, n := range []int{300, 1000, 20000} {
 		barriers := jaggedBlock(n)
 		receiver := geo.Point2D{X: 100}
 

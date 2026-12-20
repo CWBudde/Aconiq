@@ -554,7 +554,7 @@ func (s *pathShielding) findCutObstacles() bool {
 
 		var closes [2]bool
 		for side := range closes {
-			closes[side] = s.sides[side].open && o.isCut(pathSide(side), s.totalM, s.sides[side].corners)
+			closes[side] = s.sides[side].open && o.isCrossed(pathSide(side), s.totalM, s.sides[side].corners)
 		}
 
 		if closes[leftSide] || closes[rightSide] {
@@ -563,6 +563,45 @@ func (s *pathShielding) findCutObstacles() bool {
 	}
 
 	return len(s.pockets) > n
+}
+
+// isCrossed reports whether a way on a side runs through a part of the
+// obstacle that meets the line only behind the source or beyond the receiver,
+// on either side of the line: a way round a pocket may wind across it. It
+// does not where it ends at the panel the receiver stands at, as isCut.
+func (o *legObstacle) isCrossed(side pathSide, totalM float64, corners []stringCorner) bool {
+	aside := func(v placedVertex) bool { return v.side != onLine && !v.hidden && v.leaves && !v.joins }
+
+	// The way as the obstacle's corners stand, y to the left.
+	flip := 1.0
+	if side == rightSide {
+		flip = -1
+	}
+
+	for _, panel := range o.panels {
+		a, b := o.placed[panel.a], o.placed[panel.b]
+		if !aside(a) && !aside(b) {
+			continue
+		}
+
+		from := geo.Point2D{}
+
+		for i := range len(corners) + 1 {
+			to := geo.Point2D{X: totalM}
+			if i < len(corners) {
+				to = geo.Point2D{X: corners[i].xM, Y: flip * corners[i].yM}
+			}
+
+			at, _, cut := geo.SegmentIntersection(from, to, geo.Point2D{X: a.xM, Y: a.yM}, geo.Point2D{X: b.xM, Y: b.yM})
+			if cut && !(i == len(corners) && (panel.atReceiver || geo.Distance(at, to) <= onLineToleranceM)) {
+				return true
+			}
+
+			from = to
+		}
+	}
+
+	return false
 }
 
 // searchedCloses reports whether an obstacle whose ways come from the winding
