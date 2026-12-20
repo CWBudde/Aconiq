@@ -247,7 +247,9 @@ with results produced after them.
   safe side. Self-crossing walls, split obstacles and single-class cases keep the one corner
   (deviation 8). Where several obstacles stand on a path, a side's way still goes round one at a
   time and can run through another (59 % of such sides with two obstacles, 89 % before), so it
-  under-states D_z there; deviation 8 declares it. Paths without a pocket keep their bits. The engine's shared chunk cache moves
+  under-states D_z there; deviation 8 declares it. Each search has a fixed work budget (2^29
+  steps, about 3 s); an obstacle that exceeds it, such as a 20,000-corner block, keeps the one
+  corner, and `run.log` and the run summary count it (`schall03_pocket_budget_fallbacks`). Paths without a pocket keep their bits. The engine's shared chunk cache moves
   to `engine-chunk-v13`.
 - **numeric**, **breaking** Schall 03: a receiver linked to its facade but standing a few
   centimetres behind it, as rounded coordinates leave one, was shielded from grazing sound by the
