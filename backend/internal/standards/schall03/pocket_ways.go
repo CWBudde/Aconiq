@@ -138,7 +138,10 @@ type pocketSearch struct {
 	// lowC is the least winding the search keeps apart, and spanC how many.
 	lowC, spanC int
 
-	// The buffers, reused from search to search.
+	// The buffers, reused from search to search. index is where each state
+	// reached is in dist and from, unless dense.
+	index    map[int]int
+	dense    bool
 	used     []bool
 	nodeOf   []int
 	narrow   []bool // a gap narrower than a straight angle, at its node's states
@@ -997,11 +1000,22 @@ func (p *pocketSearch) search() []pocketArrival {
 		total += p.nodes[i].gaps()
 	}
 
-	states := total * p.spanC
-	p.dist, p.from = resized(p.dist, states), resized(p.from, states)
+	// A wall that crosses the line many times has as many windings, and most
+	// are never reached: past denseStates, the states are listed as the
+	// search reaches them.
+	p.dense = total*p.spanC <= denseStates
+	if p.dense {
+		p.dist, p.from = resized(p.dist, total*p.spanC), resized(p.from, total*p.spanC)
+		for i := range p.dist {
+			p.dist[i], p.from[i] = math.Inf(1), -1
+		}
+	} else {
+		if p.index == nil {
+			p.index = map[int]int{}
+		}
 
-	for i := range p.dist {
-		p.dist[i], p.from[i] = math.Inf(1), -1
+		clear(p.index)
+		p.dist, p.from = p.dist[:0], p.from[:0]
 	}
 
 	p.nodeAt = resized(p.nodeAt, total)
@@ -1024,7 +1038,7 @@ func (p *pocketSearch) search() []pocketArrival {
 			break
 		}
 
-		if it.distM > p.dist[it.state] {
+		if it.distM > p.dist[p.slot(it.state)] {
 			continue // a shorter way to this state came out before
 		}
 
@@ -1062,12 +1076,34 @@ func (p *pocketSearch) decode(s int) (node, gap, c int) {
 }
 
 func (p *pocketSearch) push(s int, distM float64, prev int) {
-	if !(distM < p.dist[s]) {
+	k := p.slot(s)
+	if !(distM < p.dist[k]) {
 		return
 	}
 
-	p.dist[s], p.from[s] = distM, prev
+	p.dist[k], p.from[k] = distM, prev
 	p.heap = pushItem(p.heap, pocketItem{distM, s})
+}
+
+// denseStates is how many states the search keeps in plain arrays; past it,
+// it keeps only the states it reaches.
+const denseStates = 1 << 16
+
+// slot is where a state is in dist and from, which it is added to the first
+// time it is reached.
+func (p *pocketSearch) slot(s int) int {
+	if p.dense {
+		return s
+	}
+
+	k, known := p.index[s]
+	if !known {
+		k = len(p.dist)
+		p.index[s] = k
+		p.dist, p.from = append(p.dist, math.Inf(1)), append(p.from, -1)
+	}
+
+	return k
 }
 
 // relax offers the ways from one state to every node it sees.
@@ -1233,7 +1269,7 @@ func (n *pocketNode) arrivalGap(dir geo.Point2D, along, left bool) int {
 func (p *pocketSearch) trace(s int) []int {
 	var vertices []int
 
-	for at := p.from[s]; at >= 0; at = p.from[at] {
+	for at := p.from[p.slot(s)]; at >= 0; at = p.from[p.slot(at)] {
 		if node, _, _ := p.decode(at); node != sourceNode {
 			vertices = append(vertices, p.nodes[node].vertex)
 		}

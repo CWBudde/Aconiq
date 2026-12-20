@@ -520,7 +520,7 @@ func (s *pathShielding) pullStrings() {
 	// obstacle closes a pocket too, and the ways are found again. Each round
 	// adds every such obstacle at once, so the order of the obstacles does not
 	// matter, and each obstacle at most once.
-	for range len(s.counting) {
+	for range 3*len(s.counting) + 1 {
 		s.searchPockets()
 
 		// A side no searched obstacle closes keeps its string round
@@ -541,68 +541,117 @@ func (s *pathShielding) pullStrings() {
 }
 
 // findCutObstacles adds the counting obstacles that a way on either side now
-// runs through to the pockets, and reports whether there are any.
+// runs through to the pockets, and closes the sides of those that keep one
+// corner where a way runs through them now. It reports whether anything
+// changed. Sides are only ever closed, never opened again, so the rounds end.
 func (s *pathShielding) findCutObstacles() bool {
-	n := len(s.pockets)
+	n, changed := len(s.pockets), false
 
 	for _, i := range s.counting {
-		if slices.ContainsFunc(s.pockets[:n], func(p pocketObstacle) bool { return p.index == i }) {
-			continue
+		k := slices.IndexFunc(s.pockets[:n], func(p pocketObstacle) bool { return p.index == i })
+		if k >= 0 && s.pockets[k].searched {
+			continue // its ways go round it already
 		}
 
-		o := &s.obstacles[i]
+		closes, crossed := s.waysThrough(&s.obstacles[i])
 
-		// A part on the side of the way closes that side, as isCut has it. A
-		// part on the other side, which a way winding across the line runs
-		// through, makes the obstacle one to go round, but closes no side:
-		// where its classes cannot be counted, it has no corner to stand for
-		// the way there.
-		var (
-			closes  [2]bool
-			crossed bool
-		)
-
-		for side := range closes {
-			if !s.sides[side].open {
-				continue
+		switch {
+		case k >= 0:
+			// An obstacle that keeps one corner: what a way that has changed
+			// since runs through closes its side too.
+			p := &s.pockets[k]
+			for side := range closes {
+				changed = changed || closes[side] && !p.closes[side]
+				p.closes[side] = p.closes[side] || closes[side]
 			}
-
-			own, other := o.isCrossed(pathSide(side), s.totalM, s.sides[side].corners)
-			closes[side], crossed = own, crossed || own || other
-		}
-
-		if crossed {
+		case crossed:
 			s.pockets = append(s.pockets, pocketObstacle{index: i, closes: closes})
+			changed = true
 		}
 	}
 
-	return len(s.pockets) > n
+	return changed
+}
+
+// waysThrough is which sides an obstacle closes, as the ways on them run
+// through it now, and whether any does.
+func (s *pathShielding) waysThrough(o *legObstacle) (closes [2]bool, crossed bool) {
+	for side := range closes {
+		if !s.sides[side].open {
+			continue
+		}
+
+		own, other := o.isCrossed(pathSide(side), s.totalM, s.sides[side].corners)
+		crossed = crossed || own || other
+
+		// A part on the side of the way closes that side, as isCut has it. A
+		// part on the other side, which a way winding across the line runs
+		// through, closes it only where the obstacle has a corner to stand
+		// for the way there (singleCorner); without one, it would leave the
+		// side no way at all.
+		if own {
+			closes[side] = true
+		} else if other {
+			_, closes[side] = o.singleCorner(pathSide(side), s.totalM)
+		}
+	}
+
+	return closes, crossed
 }
 
 // isCrossed reports whether a way on a side runs through a part of the
 // obstacle that meets the line only behind the source or beyond the receiver,
-// on the way's own side of the line (own) or on the other (other): a way
-// round a pocket may wind across it. It does not where it ends at the panel
-// the receiver stands at, as isCut.
+// where it cuts it on the way's own side of the line (own) or on the other
+// (other): a way round a pocket may wind across it. A panel of such a part
+// may itself cross the line, from a corner behind the wall a leg bounces off
+// say; what counts is where the way cuts it. It does not where it ends at the
+// panel the receiver stands at, as isCut.
 func (o *legObstacle) isCrossed(side pathSide, totalM float64, corners []stringCorner) (own, other bool) {
 	aside := func(v placedVertex) bool { return v.side != onLine && !v.hidden && v.leaves && !v.joins }
 
 	for _, panel := range o.panels {
 		a, b := o.placed[panel.a], o.placed[panel.b]
-		if (aside(a) || aside(b)) && panel.isCrossedBy(side, totalM, corners, a, b) {
-			for _, v := range []placedVertex{a, b} {
-				own = own || aside(v) && v.side == side
-				other = other || aside(v) && v.side != side
-			}
+		if !aside(a) && !aside(b) {
+			continue
 		}
+
+		// The side of the line the way cuts the panel on; on the line, that
+		// of the corners the panel leaves from.
+		panel.cutsBy(side, totalM, corners, a, b, func(y float64) {
+			for _, cut := range cutSides(y, a, b, aside) {
+				own, other = own || cut == side, other || cut != side
+			}
+		})
 	}
 
 	return own, other
 }
 
-// isCrossedBy reports whether a way on a side runs through a panel between
-// two corners, other than where it ends at the panel the receiver stands at.
-func (panel obstaclePanel) isCrossedBy(side pathSide, totalM float64, corners []stringCorner, a, b placedVertex) bool {
+// cutSides is the side of the line a cut at y off it lies on, or, where it is
+// on the line, the sides of the panel's corners that aside tells.
+func cutSides(y float64, a, b placedVertex, aside func(placedVertex) bool) []pathSide {
+	switch {
+	case y > onLineToleranceM:
+		return []pathSide{leftSide}
+	case y < -onLineToleranceM:
+		return []pathSide{rightSide}
+	}
+
+	var sides []pathSide
+
+	for _, v := range []placedVertex{a, b} {
+		if aside(v) {
+			sides = append(sides, v.side)
+		}
+	}
+
+	return sides
+}
+
+// cutsBy calls cut with where a way on a side runs through a panel between
+// two corners, as y off the line to the left, other than where it ends at the
+// panel the receiver stands at.
+func (panel obstaclePanel) cutsBy(side pathSide, totalM float64, corners []stringCorner, a, b placedVertex, cut func(y float64)) {
 	// The way as the obstacle's corners stand, y to the left.
 	flip := 1.0
 	if side == rightSide {
@@ -617,15 +666,13 @@ func (panel obstaclePanel) isCrossedBy(side pathSide, totalM float64, corners []
 			to = geo.Point2D{X: corners[i].xM, Y: flip * corners[i].yM}
 		}
 
-		at, _, cut := geo.SegmentIntersection(from, to, geo.Point2D{X: a.xM, Y: a.yM}, geo.Point2D{X: b.xM, Y: b.yM})
-		if cut && !(i == len(corners) && (panel.atReceiver || geo.Distance(at, to) <= onLineToleranceM)) {
-			return true
+		at, _, cuts := geo.SegmentIntersection(from, to, geo.Point2D{X: a.xM, Y: a.yM}, geo.Point2D{X: b.xM, Y: b.yM})
+		if cuts && !(i == len(corners) && (panel.atReceiver || geo.Distance(at, to) <= onLineToleranceM)) {
+			cut(at.Y)
 		}
 
 		from = to
 	}
-
-	return false
 }
 
 // searchedCloses reports whether an obstacle whose ways come from the winding

@@ -8,17 +8,17 @@ import (
 	"github.com/aconiq/backend/internal/geo"
 )
 
-// An obstacle closes a side only through a part of it on that side: a way
-// that winds across the line and runs through a part on the other side makes
-// it an obstacle to go round, but where its classes cannot be counted, its
-// one corner is sought on the side of that part, never on a side it has none
-// on. Among the scenes are obstacles in several pieces, which fall back so,
+// An obstacle that keeps one corner closes the side of every final way that
+// runs through it: through a part on the way's own side always, through one on
+// the other side, which a way winding across the line meets, only where it has
+// a corner to stand for the way there. A side closed for want of a corner has
+// a part on it. Among the scenes are obstacles in several pieces, which fall back so,
 // one of them a house on one side of the line, touching it between source and
 // receiver and meeting it beyond an end.
 func TestPocketObstacleClosesOnlyItsOwnSide(t *testing.T) {
 	t.Parallel()
 
-	fallbacks := 0
+	fallbacks, checked := 0, 0
 
 	for seed := range uint64(20000) {
 		rng := rand.New(rand.NewPCG(seed, 18))
@@ -77,17 +77,35 @@ func TestPocketObstacleClosesOnlyItsOwnSide(t *testing.T) {
 
 			fallbacks++
 
+			o := &s.obstacles[p.index]
+
 			for side, closes := range p.closes {
-				if closes && !slices.ContainsFunc(s.obstacles[p.index].placed, func(v placedVertex) bool { return v.side == pathSide(side) && !v.hidden }) {
-					t.Fatalf("seed %d: %s closes side %d, where it has no corner", seed, s.obstacles[p.index].name, side)
+				_, stands := o.singleCorner(pathSide(side), s.totalM)
+
+				// A side closed for want of a corner has a part on it.
+				if closes && !stands && !slices.ContainsFunc(o.placed, func(v placedVertex) bool { return v.side == pathSide(side) && !v.hidden }) {
+					t.Fatalf("seed %d: %s closes side %d, where it has no corner", seed, o.name, side)
 				}
+
+				// What the final way runs through closes its side, on the
+				// other side only where a corner can stand for the way.
+				if !s.sides[side].open {
+					continue
+				}
+
+				own, other := o.isCrossed(pathSide(side), s.totalM, s.sides[side].corners)
+				if (own || other && stands) && !closes {
+					t.Fatalf("seed %d: the way on side %d runs through %s (own %v, other %v), which closes it not", seed, side, o.name, own, other)
+				}
+
+				checked += boolCount(own || other)
 			}
 		}
 	}
 
-	t.Logf("%d obstacles that fall back to one corner", fallbacks)
+	t.Logf("%d obstacles that fall back to one corner, %d ways through them", fallbacks, checked)
 
-	if fallbacks < 1000 {
+	if fallbacks < 1000 || checked < 100 {
 		t.Error("the scenes test too little")
 	}
 }
@@ -122,5 +140,37 @@ func TestPocketWayIsNotClosedByTheOtherSide(t *testing.T) {
 
 	if !s.sides[leftSide].open {
 		t.Errorf("the left way is closed, by an obstacle with no corner left of the line")
+	}
+}
+
+// Where a panel of a leaving part crosses the line itself, from a corner
+// behind the wall a leg bounces off to a corner on the other side, a way cuts
+// it on the side it runs on: the side of the cut tells, not the side of the
+// corner the part leaves from.
+func TestCrossedPartSideIsWhereTheWayCutsIt(t *testing.T) {
+	t.Parallel()
+
+	o := legObstacle{
+		obstacle: &obstacle{panels: []obstaclePanel{{a: 0, b: 1}}},
+		placed: []placedVertex{
+			{xM: 110, yM: 5, side: leftSide, hidden: true},
+			{xM: 110, yM: -5, side: rightSide, leaves: true},
+		},
+	}
+
+	for _, c := range []struct {
+		side      pathSide
+		yM        float64
+		own, othr bool
+	}{
+		{leftSide, 3, true, false},  // over the line, where the hidden corner is
+		{leftSide, -3, false, true}, // a left way winding below the line
+		{rightSide, 3, true, false}, // below the line, as a right way has it
+		{rightSide, -3, false, true},
+	} {
+		own, other := o.isCrossed(c.side, 100, []stringCorner{{xM: 120, yM: c.yM}})
+		if own != c.own || other != c.othr {
+			t.Errorf("side %d, corner %g m off the line: own %v, other %v, want %v, %v", c.side, c.yM, own, other, c.own, c.othr)
+		}
 	}
 }

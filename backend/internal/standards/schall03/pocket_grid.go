@@ -98,54 +98,78 @@ func (g *pocketGrid) row(y float64) int {
 }
 
 // near calls fn for every panel and corner listed in a cell the way from a to
-// b passes through, each once, in the order of the cells, and stops where fn
+// b passes through, each once, cell by cell from a, and stops where fn
 // reports false. Panels have the indices of the panels; corners come after
 // them.
 func (g *pocketGrid) near(a, b geo.Point2D, fn func(i int) bool) {
 	g.stamp++
 
+	// Column by column from a towards b, the rows the way passes through
+	// there, widened by the tolerance so that a way along the border of two
+	// cells sees both. What blocks a way is mostly near where it starts, so
+	// it is found first.
+	left, right := min(a.X, b.X), max(a.X, b.X)
+	c0, c1, dc := g.col(left-onLineToleranceM), g.col(right+onLineToleranceM), 1
+
 	if a.X > b.X {
-		a, b = b, a
+		c0, c1, dc = c1, c0, -1
 	}
 
-	// Column by column, the rows the way passes through there, widened by
-	// the tolerance so that a way along the border of two cells sees both.
-	c0, c1 := g.col(a.X-onLineToleranceM), g.col(b.X+onLineToleranceM)
 	dx := b.X - a.X
 
-	for c := c0; c <= c1; c++ {
-		x0 := max(a.X, g.minX+float64(c)*g.cellM)
-		x1 := min(b.X, g.minX+float64(c+1)*g.cellM)
+	for c := c0; ; c += dc {
+		x0 := max(left, g.minX+float64(c)*g.cellM)
+		x1 := min(right, g.minX+float64(c+1)*g.cellM)
 
 		y0, y1 := a.Y, b.Y
-		if dx > 0 {
-			y0 = a.Y + (b.Y-a.Y)*((max(x0, a.X)-a.X)/dx)
-			y1 = a.Y + (b.Y-a.Y)*((min(max(x1, a.X), b.X)-a.X)/dx)
+		if dx != 0 {
+			y0 = a.Y + (b.Y-a.Y)*((min(max(x0, left), right)-a.X)/dx)
+			y1 = a.Y + (b.Y-a.Y)*((min(max(x1, left), right)-a.X)/dx)
 		}
 
-		r0, r1 := g.row(min(y0, y1)-onLineToleranceM), g.row(max(y0, y1)+onLineToleranceM)
+		r0, r1, dr := g.row(min(y0, y1)-onLineToleranceM), g.row(max(y0, y1)+onLineToleranceM), 1
+		if a.Y > b.Y {
+			r0, r1, dr = r1, r0, -1
+		}
 
-		for r := r0; r <= r1; r++ {
-			cell := r*g.cols + c
-			for _, i := range g.panels[g.first[cell]:g.first[cell+1]] {
-				if i < len(g.panelSeen) {
-					if g.panelSeen[i] == g.stamp {
-						continue
-					}
+		for r := r0; ; r += dr {
+			if !g.cell(r*g.cols+c, fn) {
+				return
+			}
 
-					g.panelSeen[i] = g.stamp
-				} else {
-					if g.endSeen[i-len(g.panelSeen)] == g.stamp {
-						continue
-					}
-
-					g.endSeen[i-len(g.panelSeen)] = g.stamp
-				}
-
-				if !fn(i) {
-					return
-				}
+			if r == r1 {
+				break
 			}
 		}
+
+		if c == c1 {
+			break
+		}
 	}
+}
+
+// cell calls fn for what a cell lists that the query has not tried yet, and
+// reports false where fn does.
+func (g *pocketGrid) cell(cell int, fn func(i int) bool) bool {
+	for _, i := range g.panels[g.first[cell]:g.first[cell+1]] {
+		if i < len(g.panelSeen) {
+			if g.panelSeen[i] == g.stamp {
+				continue
+			}
+
+			g.panelSeen[i] = g.stamp
+		} else {
+			if g.endSeen[i-len(g.panelSeen)] == g.stamp {
+				continue
+			}
+
+			g.endSeen[i-len(g.panelSeen)] = g.stamp
+		}
+
+		if !fn(i) {
+			return false
+		}
+	}
+
+	return true
 }

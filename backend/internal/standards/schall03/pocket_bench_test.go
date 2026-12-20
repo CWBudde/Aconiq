@@ -77,3 +77,37 @@ func BenchmarkPocketBlock(b *testing.B) {
 		})
 	}
 }
+
+// zigzagWall is a wall of n corners that zigzags along the path from behind
+// the source to beyond the receiver, crossing the line between them at almost
+// every corner.
+func zigzagWall(n int) []BarrierSegment {
+	points := make([]geo.Point2D, 0, n)
+	for k := range n {
+		y := 1.0
+		if k%2 == 1 {
+			y = -1
+		}
+
+		points = append(points, geo.Point2D{X: -10 + 120*float64(k)/float64(n-1), Y: y})
+	}
+
+	return polyline("zigzag", 20, points...)
+}
+
+// BenchmarkPocketZigzag is one path along a wall that crosses it at almost
+// every corner: as many windings as crossings, of which the search keeps those
+// it reaches.
+func BenchmarkPocketZigzag(b *testing.B) {
+	for _, n := range []int{2000, 20000} {
+		barriers := zigzagWall(n)
+
+		b.Run(fmt.Sprint("corners=", n), func(b *testing.B) {
+			for b.Loop() {
+				s := newPathShielding(barriers)
+				s.direct(geo.Point2D{}, geo.Point2D{X: 100})
+				s.attenuation(2, 2, BeiblattSpectrum{})
+			}
+		})
+	}
+}
