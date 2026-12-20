@@ -832,13 +832,16 @@ byte at both refusal sites. Four things it leaves live:
       receiver, as between bounces.
 - [ ] **A Schall 03 pocket round a very large obstacle falls back to one corner.** Memory is linear
       in the corners and in the search states reached. Each search round one obstacle on one path
-      has a fixed work budget (`pocketBudget`, 2^29 sight and expansion steps, about 3 s on the
-      development machine), counted the same in either direction and whatever paths came before;
-      past it the obstacle keeps one corner, and `run.log` and the run summary count such searches
-      (`schall03_pocket_budget_fallbacks`). A 1,000-corner block costs about 9.5 ms for the first
-      path and 1.8 ms for each further one, a 3,000-corner block 83 ms, a 2,000-corner wall
-      zigzagging along the line 1.2 s; a 20,000-corner block or zigzag wall reaches the budget and
-      falls back on every path. No city-scale scene has been timed. Cures: share the obstacle's
+      has a fixed work budget (`pocketBudget`, 2^29 units: every panel or corner test, grid cell a
+      sight check crosses, panel looked at while the shape is made, neighbour tried and state
+      expanded), counted the same in either direction and whatever paths came before; past it the
+      obstacle keeps one corner, and `run.log` and the run summary count such searches
+      (`schall03_pocket_budget_fallbacks`). On the development machine the budget is about 3.5 s;
+      a 1,000-corner block costs about 10 ms for the first path and 1 ms for each further one, a
+      3,000-corner block about 96 ms, a 2,000-corner wall zigzagging along the line 1.4 s
+      (2.28e8 units); a 20,000-corner block or zigzag wall reaches the budget and falls back on
+      every path. Grid building, `joinNearCorners`' sort, `isConnected` and the per-path O(n)
+      steps are not yet charged. No city-scale scene has been timed. Cures: share the obstacle's
       shape across sources at scene level, with synchronisation, or visibility-polygon edges
       instead of corner pairs.
       Owner decisions (2026-12-20): budget 2^29; ship with the fallback; this item follows.
