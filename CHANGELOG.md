@@ -236,6 +236,17 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** Schall 03: an obstacle that ended just below the sight line was
+  dropped, so D_z fell from 4.77 dB to 0 the moment an edge sank under the line. Nr. 6.5 gives z a
+  negative sign there, and Gl. 21 now holds for z ≤ 0 with K_met = 1: 4.77 dB at the line, falling
+  to 0 at z = −2λ/C₂. Where no edge breaks the line, an obstacle below it counts in a band while
+  its D_z there is above 0, the single edge of least negative z carries the way over the top
+  (C₃ = 1), and the ways round the sides are computed as above the line. Paths an edge obstructs
+  keep their bits; where one edge breaks the line beside lower obstacles, those drop out at that
+  moment (deviation 8). Levels only fall: the CI-safe barrier fixtures by 0.93 and 0.70 dB (a 5 m
+  source sees 4 mm over a 4 m barrier); on a synthetic 3 km rail scene, 290 of 5,698 receivers by
+  up to 0.21 dB, at a run-time cost of a few percent. The engine's shared chunk cache moves to
+  `engine-chunk-v14`.
 - **numeric**, **breaking** Schall 03: where an obstacle closes a side round the source or the
   receiver (a pocket: a U-shaped court, a wall coiling round an end), the way round it was one
   corner. It could be too long at a coiling wall, vanish when a free end lay exactly on the line,
