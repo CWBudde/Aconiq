@@ -1140,27 +1140,41 @@ func (s *pathShielding) beatenFromOutside(n, i int) bool {
 
 // choiceRanksBefore reports whether one choice among tied classes comes before
 // another in an order that does not turn round with the path: by their ways,
-// side by side and corner by corner, as they stand seen from the end that
-// comes first in the scene's own coordinates (pocketFlips). From the other
-// end, the left side is the right one, and a corner xM along the path is
-// totalM - xM along it. Rounding tells corners apart there only where they
-// stand in the same place.
+// side by side and corner by corner, along the path, then out from it, then
+// by the top, as they stand seen from the end that comes first in the
+// scene's own coordinates (pocketFlips).
+//
+// From the other end, a corner xM along the path is totalM - xM along it, and
+// the corners come in the other order. place turns the frame at each bounce
+// from the receiver's leg back, so the sides are the other way round where
+// the path has an even number of bounces, none included, and the same where
+// it has an odd one. A corner's yM counts towards its way's own side (wayOf),
+// which is the same side in the scene either way, so it is the same from
+// either end: a corner of a way that winds across the line keeps its sign,
+// and is not taken for its mirror image.
+//
+// Choices that are told apart by none of this leave the same corners, with
+// the same tops, on the same sides, and the ways round them shield alike,
+// whichever is kept. Rounding tells corners apart from the other end only
+// where they stand in the same place.
 func (s *pathShielding) choiceRanksBefore(a, b *pocketChoice) bool {
 	flip := pocketFlips(s.legs[0].start, s.legs[len(s.legs)-1].end)
+	swap := flip && (len(s.legs)-1)%2 == 0
 
-	at := func(corners []stringCorner, i int) geo.Point2D {
+	at := func(corners []stringCorner, i int) stringCorner {
 		if !flip {
-			return geo.Point2D{X: corners[i].xM, Y: math.Abs(corners[i].yM)}
+			return corners[i]
 		}
 
 		c := corners[len(corners)-1-i]
+		c.xM = s.totalM - c.xM
 
-		return geo.Point2D{X: s.totalM - c.xM, Y: math.Abs(c.yM)}
+		return c
 	}
 
 	for k := range a.corners {
 		side := k
-		if flip {
+		if swap {
 			side = len(a.corners) - 1 - k
 		}
 
@@ -1174,8 +1188,8 @@ func (s *pathShielding) choiceRanksBefore(a, b *pocketChoice) bool {
 
 		ca, cb := a.corners[side], b.corners[side]
 		for i := range min(len(ca), len(cb)) {
-			if pa, pb := at(ca, i), at(cb, i); pa != pb {
-				return pa.X < pb.X || pa.X == pb.X && pa.Y < pb.Y
+			if c, d := at(ca, i), at(cb, i); c != d {
+				return c.xM < d.xM || c.xM == d.xM && (c.yM < d.yM || c.yM == d.yM && c.topM < d.topM)
 			}
 		}
 
