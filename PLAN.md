@@ -810,6 +810,11 @@ byte at both refusal sites. Four things it leaves live:
       accepted for now, deviation 8 "Das bleibt offen"). Making that transition continuous moves
       obstructed paths with low obstacles beside them. ISO 9613 and RLS-19 still give D_z = 0 for
       z ≤ 0.
+- [ ] **Schall 03's level can jump by up to 3 dB over water where an obstacle sinks below the
+      line.** Over water A_gr is negative (Gl. 16) and Gl. 19 subtracts it, so an obstacle below the
+      line still screens by up to |A_gr| just before its D_z reaches 0 and it stops counting
+      (z = −2λ/C₂), and by nothing after. Paths with a water share only (owner, 2026-12-21:
+      accepted for now, deviation 8 "Das bleibt offen"). Any fix reads beyond Gl. 19.
 - [ ] **RLS-19 may shield a linked receiver a few centimetres behind its facade from grazing sound.**
       Schall 03 moves such a receiver onto the wall its key names (the owner's rule of 2026-12-19); RLS-19 does not,
       and a path that meets the facade's plane beyond its end may cross the flank or the neighbour

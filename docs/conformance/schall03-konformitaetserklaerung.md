@@ -326,6 +326,7 @@ code no `aconiq run` invocation could reach. See PLAN.md Priority 2.
      Das Haus hinter der Fassade, auf der ein Immissionsort steht, bildet für eine Quelle davor keine Bucht: Ein Seil um einen Erker oder Flügel endet an der Fassade.
 
    - **Hindernisse unter der Sichtlinie neben einem, das sie überragt**: Überragt mindestens ein Hindernis die Sichtlinie, zählen die Hindernisse darunter nicht. Das Gummiband über die überragenden Kanten berührt sie ohnehin nicht, aber die Seile gehen nur um die überragenden Hindernisse (**erhöhend**, wo ein Seil um ein niedrigeres Hindernis länger wäre). Hebt sich eine Kante durch die Sichtlinie, während weitere Hindernisse unter ihr zählen, fallen diese aus den Seilen heraus, und der Pegel kann dort springen.
+   - **Hindernisse unter der Sichtlinie über Wasser**: Über Wasser ist A_gr nach Gl. 16 negativ (bis −3 dB), und A_bar nach Gl. 19 ist D_z − D_refl − A_gr. Ein Hindernis unter der Sichtlinie schirmt deshalb kurz bevor es nicht mehr zählt (D_z → 0) noch um bis zu |A_gr| ab, danach um nichts. Sinkt seine Oberkante durch z = −2λ/C₂, springt der Pegel dort um bis zu 3 dB (**erhöhend**). Das betrifft nur Wege mit Wasseranteil; Gl. 19 sagt nichts darüber, wie der Wasserterm unter der Sichtlinie auslaufen soll.
 
    Amtliche Prüfaufgaben mit mehreren Wegen sind nicht bekannt. Belegt ist die Rechnung durch Handrechnung und durch den Vergleich der Seile und der Wege um Buchten mit dem kürzesten Weg in zufälligen Szenen (`side_ways_test.go`, `pocket_ways_test.go`).
 
