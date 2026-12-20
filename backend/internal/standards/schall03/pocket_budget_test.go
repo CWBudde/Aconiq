@@ -45,10 +45,9 @@ func TestPocketSearchStopsAtItsBudget(t *testing.T) {
 		t.Fatalf("over %v, fallbacks %d, pockets %+v: want the search past its budget, counted once", o.pocketOver, fallbacks, s.pockets)
 	}
 
-	// It stops at the first charge past the budget: at most one corner's
-	// neighbours beyond it.
-	if o.pocketWork <= pocketBudget || o.pocketWork > pocketBudget+pocketBudget/2 {
-		t.Errorf("work %d, want just past the budget of %d", o.pocketWork, pocketBudget)
+	// It stops at the first unit past the budget.
+	if o.pocketWork != pocketBudget+1 {
+		t.Errorf("work %d, want the budget and one, %d", o.pocketWork, pocketBudget+1)
 	}
 
 	// Each side it closes has the longer of the string round everything and
@@ -159,4 +158,37 @@ func TestReceiverLevelsCountPocketBudgetFallbacks(t *testing.T) {
 	if levels.PocketBudgetFallbacks != 2 {
 		t.Errorf("%d searches past the budget, want one for the day's walk and one for the night's", levels.PocketBudgetFallbacks)
 	}
+}
+
+// A block of 100,000 corners round the receiver's court: the search stops
+// the moment its work passes the budget, in making the shape, in listing a
+// corner's neighbours or in the search itself. Every charge is of one unit
+// then, so the work it ends at is the budget and one. A second path on the
+// same shielding, which keeps what the first made whole, ends there too.
+func TestPocketSearchStopsAtOnceOnAHugeBlock(t *testing.T) {
+	t.Parallel()
+
+	if testing.Short() {
+		t.Skip("a search to its budget takes seconds")
+	}
+
+	block := jaggedBlock(100000)
+
+	s, fallbacks := budgetedPath(block, geo.Point2D{}, geo.Point2D{X: 100})
+	if o := &s.obstacles[0]; !o.pocketOver || fallbacks != 1 || o.pocketWork != pocketBudget+1 {
+		t.Fatalf("over %v, fallbacks %d, work %d: want the search stopped at %d", o.pocketOver, fallbacks, o.pocketWork, pocketBudget+1)
+	}
+
+	first := s.attenuation(2, 2, BeiblattSpectrum{})
+
+	s.direct(geo.Point2D{}, geo.Point2D{X: 100})
+	s.findStanding(2, 2)
+	s.countWiderThan(0)
+	s.ways(2, 2, BeiblattSpectrum{})
+
+	if o := &s.obstacles[0]; !o.pocketOver || o.pocketWork != pocketBudget+1 {
+		t.Fatalf("the path again: over %v, work %d, want the search stopped at %d", o.pocketOver, o.pocketWork, pocketBudget+1)
+	}
+
+	assertSpectrum(t, "the path again", s.attenuation(2, 2, BeiblattSpectrum{}), first, 0)
 }

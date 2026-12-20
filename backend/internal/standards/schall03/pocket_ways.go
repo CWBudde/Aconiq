@@ -535,8 +535,10 @@ type pocketShape struct {
 
 // build makes the shape of an obstacle on a leg.
 func (sh *pocketShape) build(o *legObstacle) {
-	sh.setupWork = len(o.panels) + len(o.vertices)
-	sh.joinNearCorners(o)
+	if sh.ok = sh.start(o); !sh.ok {
+		return
+	}
+
 	sh.kept, sh.facade, sh.flank = sh.kept[:0], sh.facade[:0], sh.flank[:0]
 	sh.panels, sh.ends, sh.endVertex = sh.panels[:0], sh.ends[:0], sh.endVertex[:0]
 
@@ -632,6 +634,23 @@ func isNarrow(lower, upper geo.Point2D) bool {
 	return height > onLineToleranceM || math.Abs(height) <= onLineToleranceM && lower.X*upper.X+lower.Y*upper.Y > 0
 }
 
+// start joins the corners (joinNearCorners), and reports false where the
+// setup is past the budget. Joining tries each corner against itself at least,
+// so the setup costs this much at least: where that alone is past the budget,
+// it does not start.
+func (sh *pocketShape) start(o *legObstacle) bool {
+	sh.setupWork = len(o.panels) + len(o.vertices)
+	if sh.setupWork+len(o.vertices) > pocketBudget {
+		sh.setupWork += len(o.vertices)
+
+		return false
+	}
+
+	sh.joinNearCorners(o)
+
+	return sh.setupWork <= pocketBudget
+}
+
 // joinNearCorners makes corners nearer each other than onLineToleranceM one:
 // the grid that joins the corners of panels (vertexKey) is finer, and two
 // corners a hair apart either side of one of its lines would leave a gap a
@@ -659,7 +678,9 @@ func (sh *pocketShape) joinNearCorners(o *legObstacle) {
 				break
 			}
 
-			sh.setupWork++
+			if sh.setupWork++; sh.setupWork > pocketBudget {
+				return // past the budget: the shape is not made
+			}
 
 			if j < sh.canon[i] && sh.canon[j] == j && geo.Distance(o.vertices[i].at, o.vertices[j].at) <= onLineToleranceM {
 				sh.canon[i] = j
@@ -812,7 +833,11 @@ func (sh *pocketShape) crossesItself() bool {
 		ends := sh.kept[i]
 
 		sh.grid.near(panel[0], panel[1], func(k int) bool {
-			sh.setupWork++
+			if sh.setupWork++; sh.setupWork > pocketBudget {
+				crosses = true // past the budget: the shape is not made
+
+				return false
+			}
 
 			if k < len(sh.panels) {
 				other := sh.kept[k]
@@ -942,7 +967,9 @@ func (p *pocketSearch) seesBetween(a, b geo.Point2D, toReceiver bool) bool {
 	sh := p.shape
 
 	try := func(i int) bool {
-		p.work++
+		if p.charge(1); p.over {
+			return false
+		}
 
 		if i < len(sh.panels) {
 			free = open && sh.facade[i] || !crossesProperly(a, b, sh.panels[i][0], sh.panels[i][1])
@@ -986,11 +1013,9 @@ func (p *pocketSearch) edge(u, v int, dir geo.Point2D) bool {
 
 		if p.noPrune || tangent(p.nodes[u].spokes, dir, p.toReceiver && v == p.recNode) &&
 			tangent(p.nodes[v].spokes, geo.Point2D{X: -dir.X, Y: -dir.Y}, p.toReceiver && u == p.recNode) {
-			if p.sees(u, v) {
+			if p.sees(u, v) && !p.over {
 				*seen = 1
 			}
-
-			p.charge(0)
 		}
 	}
 
@@ -1201,9 +1226,19 @@ const pocketBudget = 1 << 29
 // charge adds work to what the search has spent on this path, and marks it
 // over pocketBudget once it is past. A search that tries every way, as a
 // check, has no budget.
+//
+// The search charges one unit at a time and stops at once when it is over,
+// so it ends at the budget and one. What a shape keeps from an earlier path,
+// its setup and its corners' neighbours, is charged at once; past the budget
+// that too counts as the budget and one, where the search making it anew
+// would have stopped. So a path ends with the same work, and the same
+// fallback, on whatever paths came before.
 func (p *pocketSearch) charge(work int) {
 	p.work += work
-	p.over = p.over || !p.noPrune && p.work > pocketBudget
+
+	if !p.noPrune && p.work > pocketBudget {
+		p.work, p.over = pocketBudget+1, true
+	}
 }
 
 // denseStates is how many states the search keeps in plain arrays; past it,
@@ -1237,7 +1272,12 @@ func (p *pocketSearch) relax(u, gap, c int, it pocketItem) {
 	if cu := p.nodes[u].vertex; cu >= 0 {
 		// From a corner, to the corners it has an edge to, and to the
 		// receiver.
-		for _, cv := range p.shape.neighbours(p, cu) {
+		nbrs := p.shape.neighbours(p, cu)
+		if p.over {
+			return
+		}
+
+		for _, cv := range nbrs {
 			if v := p.nodeOf[cv]; v >= 0 {
 				p.relaxTo(u, v, gap, c, it)
 			}
@@ -1251,6 +1291,10 @@ func (p *pocketSearch) relax(u, gap, c int, it pocketItem) {
 	}
 
 	for v := range p.nodes {
+		if p.over {
+			return
+		}
+
 		if v != u && v != sourceNode && (p.noPrune || !p.nodes[v].shut) && p.edge(u, v, minus(p.nodes[v].at, p.nodes[u].at)) {
 			p.relaxTo(u, v, gap, c, it)
 		}
@@ -1303,22 +1347,30 @@ func (p *pocketSearch) arrive(v, gap, c int, distM float64, prev int) {
 // keeps of what the corners see: as many as there are edges.
 func (sh *pocketShape) neighbours(p *pocketSearch, cu int) []int {
 	if !sh.listed[cu] {
-		sh.listed[cu] = true
-		sh.nbrs[cu] = sh.nbrs[cu][:0]
-
-		// What the row takes is kept with it and charged below, alike on the
-		// path that lists it and on every later one.
-		before := p.work
+		// Charged as it is listed; a row the budget stops is left unlisted,
+		// to be listed and stopped alike on the next path.
+		before, row := p.work, sh.nbrs[cu][:0]
 
 		for _, cv := range sh.endVertex {
-			p.work++
+			if p.charge(1); p.over {
+				sh.nbrs[cu] = row[:0]
+
+				return nil
+			}
 
 			if cv != cu && sh.cornerEdge(p, cu, cv) {
-				sh.nbrs[cu] = append(sh.nbrs[cu], cv)
+				row = append(row, cv)
+			}
+
+			if p.over {
+				sh.nbrs[cu] = row[:0]
+
+				return nil
 			}
 		}
 
-		sh.rowWork[cu], p.work = p.work-before, before
+		sh.nbrs[cu], sh.listed[cu], sh.rowWork[cu] = row, true, p.work-before
+		p.rowCharged[cu] = true
 	}
 
 	if !p.rowCharged[cu] {
@@ -1430,53 +1482,4 @@ func (p *pocketSearch) trace(s int) []int {
 	slices.Reverse(vertices)
 
 	return vertices
-}
-
-// pocketBefore orders the queue: by distance, then by state, so that equal
-// distances come out in the same order on every run.
-func pocketBefore(a, b pocketItem) bool {
-	return a.distM < b.distM || a.distM == b.distM && a.state < b.state
-}
-
-func pushItem(h []pocketItem, it pocketItem) []pocketItem {
-	h = append(h, it)
-
-	for i := len(h) - 1; i > 0; {
-		parent := (i - 1) / 2
-		if !pocketBefore(h[i], h[parent]) {
-			break
-		}
-
-		h[i], h[parent] = h[parent], h[i]
-		i = parent
-	}
-
-	return h
-}
-
-func popItem(h []pocketItem) ([]pocketItem, pocketItem) {
-	top := h[0]
-	last := len(h) - 1
-	h[0] = h[last]
-	h = h[:last]
-
-	for i := 0; ; {
-		least, l, r := i, 2*i+1, 2*i+2
-		if l < len(h) && pocketBefore(h[l], h[least]) {
-			least = l
-		}
-
-		if r < len(h) && pocketBefore(h[r], h[least]) {
-			least = r
-		}
-
-		if least == i {
-			break
-		}
-
-		h[i], h[least] = h[least], h[i]
-		i = least
-	}
-
-	return h, top
 }
