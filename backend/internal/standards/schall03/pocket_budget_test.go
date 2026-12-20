@@ -9,6 +9,11 @@ import (
 	"github.com/aconiq/backend/internal/geo"
 )
 
+// searchToTheBudget: the tests that run a search to its budget run one at a
+// time. Their hot loop is the one a coverage run counts in, and under
+// -covermode=atomic tests running it side by side contend for those counters:
+// three of them took 192 s together where one took 28 s, and 7 min on CI.
+
 // budgetedPath is the ways past a scene's obstacles on one path, with the
 // searches that passed the budget counted.
 func budgetedPath(barriers []BarrierSegment, source, receiver geo.Point2D) (*pathShielding, int) {
@@ -31,8 +36,7 @@ func budgetedPath(barriers []BarrierSegment, source, receiver geo.Point2D) (*pat
 // sides it closes, as one the classes cannot be counted round. Seen from the
 // other end, the path spends the same work and comes out the same.
 func TestPocketSearchStopsAtItsBudget(t *testing.T) {
-	t.Parallel()
-
+	// Not parallel: see searchToTheBudget.
 	if testing.Short() {
 		t.Skip("a search to its budget takes seconds")
 	}
@@ -129,8 +133,7 @@ func TestPocketSearchesStayInsideTheBudget(t *testing.T) {
 // A receiver's levels count its searches past the budget: here one track of
 // one Teilstück, walked for the day and the night, past the zigzag wall.
 func TestReceiverLevelsCountPocketBudgetFallbacks(t *testing.T) {
-	t.Parallel()
-
+	// Not parallel: see searchToTheBudget.
 	if testing.Short() {
 		t.Skip("a search to its budget takes seconds")
 	}
@@ -168,8 +171,7 @@ func TestReceiverLevelsCountPocketBudgetFallbacks(t *testing.T) {
 // then, so the work it ends at is the budget and one. A second path on the
 // same shielding, which keeps what the first made whole, ends there too.
 func TestPocketSearchStopsAtOnceOnAHugeBlock(t *testing.T) {
-	t.Parallel()
-
+	// Not parallel: see searchToTheBudget.
 	if testing.Short() {
 		t.Skip("a search to its budget takes seconds")
 	}
