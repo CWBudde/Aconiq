@@ -89,7 +89,7 @@ func TestPocketWaysRunThroughNoOtherObstacle(t *testing.T) {
 					continue
 				}
 
-				if s.obstacles[i].isCrossed(pathSide(side), 100, s.sides[side].corners) {
+				if own, other := s.obstacles[i].isCrossed(pathSide(side), 100, s.sides[side].corners); own || other {
 					t.Fatalf("seed %d, side %d: the way %v runs through %s", seed, side, s.sides[side].corners, s.obstacles[i].name)
 				}
 			}

@@ -552,12 +552,26 @@ func (s *pathShielding) findCutObstacles() bool {
 
 		o := &s.obstacles[i]
 
-		var closes [2]bool
+		// A part on the side of the way closes that side, as isCut has it. A
+		// part on the other side, which a way winding across the line runs
+		// through, makes the obstacle one to go round, but closes no side:
+		// where its classes cannot be counted, it has no corner to stand for
+		// the way there.
+		var (
+			closes  [2]bool
+			crossed bool
+		)
+
 		for side := range closes {
-			closes[side] = s.sides[side].open && o.isCrossed(pathSide(side), s.totalM, s.sides[side].corners)
+			if !s.sides[side].open {
+				continue
+			}
+
+			own, other := o.isCrossed(pathSide(side), s.totalM, s.sides[side].corners)
+			closes[side], crossed = own, crossed || own || other
 		}
 
-		if closes[leftSide] || closes[rightSide] {
+		if crossed {
 			s.pockets = append(s.pockets, pocketObstacle{index: i, closes: closes})
 		}
 	}
@@ -567,38 +581,48 @@ func (s *pathShielding) findCutObstacles() bool {
 
 // isCrossed reports whether a way on a side runs through a part of the
 // obstacle that meets the line only behind the source or beyond the receiver,
-// on either side of the line: a way round a pocket may wind across it. It
-// does not where it ends at the panel the receiver stands at, as isCut.
-func (o *legObstacle) isCrossed(side pathSide, totalM float64, corners []stringCorner) bool {
+// on the way's own side of the line (own) or on the other (other): a way
+// round a pocket may wind across it. It does not where it ends at the panel
+// the receiver stands at, as isCut.
+func (o *legObstacle) isCrossed(side pathSide, totalM float64, corners []stringCorner) (own, other bool) {
 	aside := func(v placedVertex) bool { return v.side != onLine && !v.hidden && v.leaves && !v.joins }
 
+	for _, panel := range o.panels {
+		a, b := o.placed[panel.a], o.placed[panel.b]
+		if (aside(a) || aside(b)) && panel.isCrossedBy(side, totalM, corners, a, b) {
+			for _, v := range []placedVertex{a, b} {
+				own = own || aside(v) && v.side == side
+				other = other || aside(v) && v.side != side
+			}
+		}
+	}
+
+	return own, other
+}
+
+// isCrossedBy reports whether a way on a side runs through a panel between
+// two corners, other than where it ends at the panel the receiver stands at.
+func (panel obstaclePanel) isCrossedBy(side pathSide, totalM float64, corners []stringCorner, a, b placedVertex) bool {
 	// The way as the obstacle's corners stand, y to the left.
 	flip := 1.0
 	if side == rightSide {
 		flip = -1
 	}
 
-	for _, panel := range o.panels {
-		a, b := o.placed[panel.a], o.placed[panel.b]
-		if !aside(a) && !aside(b) {
-			continue
+	from := geo.Point2D{}
+
+	for i := range len(corners) + 1 {
+		to := geo.Point2D{X: totalM}
+		if i < len(corners) {
+			to = geo.Point2D{X: corners[i].xM, Y: flip * corners[i].yM}
 		}
 
-		from := geo.Point2D{}
-
-		for i := range len(corners) + 1 {
-			to := geo.Point2D{X: totalM}
-			if i < len(corners) {
-				to = geo.Point2D{X: corners[i].xM, Y: flip * corners[i].yM}
-			}
-
-			at, _, cut := geo.SegmentIntersection(from, to, geo.Point2D{X: a.xM, Y: a.yM}, geo.Point2D{X: b.xM, Y: b.yM})
-			if cut && !(i == len(corners) && (panel.atReceiver || geo.Distance(at, to) <= onLineToleranceM)) {
-				return true
-			}
-
-			from = to
+		at, _, cut := geo.SegmentIntersection(from, to, geo.Point2D{X: a.xM, Y: a.yM}, geo.Point2D{X: b.xM, Y: b.yM})
+		if cut && !(i == len(corners) && (panel.atReceiver || geo.Distance(at, to) <= onLineToleranceM)) {
+			return true
 		}
+
+		from = to
 	}
 
 	return false
