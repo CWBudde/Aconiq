@@ -695,8 +695,10 @@ func (s *pathShielding) searchedCloses(side pathSide) bool {
 // ways that shield least (pocketChoice.before): it lets the most sound
 // through, which is the safe side. What is compared does not depend on which
 // end of the path is the source, nor on the order of the obstacles or the
-// classes, so neither does the choice; only between choices that leave ways
-// equal in all of it is the first kept.
+// classes, and the choices come in the other order the other way round: the
+// choice is made from all of them at once (leastShielding), and between
+// choices that leave ways equal in all of it, the one first by its ways as
+// they stand in the scene is kept (choiceRanksBefore).
 func (s *pathShielding) choosePocketWays() {
 	choices := 1
 	for k := range s.pockets {
@@ -711,10 +713,9 @@ func (s *pathShielding) choosePocketWays() {
 		return
 	}
 
-	var (
-		base [2][]stringCorner
-		best pocketChoice
-	)
+	var base [2][]stringCorner
+
+	all := make([]pocketChoice, 0, choices)
 
 	for side := range s.sides {
 		base[side] = slices.Clone(s.sides[side].corners)
@@ -750,10 +751,12 @@ func (s *pathShielding) choosePocketWays() {
 			c.ways[0], c.ways[1] = c.ways[1], c.ways[0]
 		}
 
-		if choice == 0 || c.before(best) {
-			best = c
-		}
+		all = append(all, c)
 	}
+
+	best := &all[s.leastShielding(len(all),
+		func(i, j int) bool { return all[i].before(all[j]) },
+		func(i, j int) bool { return s.choiceRanksBefore(&all[i], &all[j]) })]
 
 	for side := range s.sides {
 		s.sides[side].corners, s.sides[side].open = append(s.sides[side].corners[:0], best.corners[side]...), best.open[side]
@@ -1010,10 +1013,9 @@ func (s *pathShielding) searchPockets() {
 // what is kept must not. pocketTied is not transitive, so no way is compared
 // only with the one kept so far: the longest length is the largest of all,
 // which ways are tied with it is asked of each against that one length, and
-// the way kept is the one first in the scene of those no other tied way beats.
+// the way kept is chosen from all of the tied ones at once.
 // Each step is asked of the whole set, so the order it comes in does not
-// matter. Where the tolerances leave each tied way beaten by another, the
-// first in the scene of all of them is kept.
+// matter (leastShielding).
 func (s *pathShielding) goRoundPockets(side pathSide) {
 	way := &s.sides[side]
 	way.pocket = true
@@ -1064,7 +1066,9 @@ func (s *pathShielding) goRoundPockets(side pathSide) {
 		}
 	}
 
-	kept := s.firstUnbeaten(tied)
+	kept := s.leastShielding(len(tied),
+		func(i, j int) bool { return tied[i].key.before(tied[j].key) },
+		func(i, j int) bool { return s.pocketRanksBefore(tied[i].by, tied[j].by) })
 	way.corners = append(way.corners[:0], tied[kept].corners...)
 }
 
@@ -1076,31 +1080,111 @@ type pocketCandidate struct {
 	key     wayKey
 }
 
-// firstUnbeaten is the candidate first in the scene (pocketRanksBefore) of
-// those no other one shields less than, or of all of them where each is
-// beaten. Neither depends on the order of the candidates.
-func (s *pathShielding) firstUnbeaten(candidates []pocketCandidate) int {
-	first := func(unbeatenOnly bool) int {
-		found := -1
+// leastShielding is which of n candidates shields least: beats(i, j)
+// reports that i shields less than j, and ranksBefore orders candidates that
+// beats does not tell apart, in a way that does not turn round with the path.
+//
+// beats compares lengths and runs as pocketTied says, which is not
+// transitive: a beats b and b beats c, but c beats a, as c is too much longer
+// than a to be tied with it. No candidate is then unbeaten, and the first of
+// them all might be one that each of the cycle beats outright. What is kept
+// is a candidate that only those it beats in turn beat, through any number of
+// others: one of a cycle that nothing outside it beats, or one nothing beats
+// at all, which is a cycle of one. There is always such a cycle, as following
+// what beats a candidate back must end in one. Of these, the first by
+// ranksBefore is kept. All of it is asked of the whole set of candidates, so
+// the order they come in does not matter.
+func (s *pathShielding) leastShielding(n int, beats, ranksBefore func(i, j int) bool) int {
+	// reach[i*n+j] reports that i beats j, or one that beats j, and so on.
+	s.reach = slices.Grow(s.reach[:0], n*n)[:n*n]
+	for i := range n {
+		for j := range n {
+			s.reach[i*n+j] = i != j && beats(i, j)
+		}
+	}
 
-		for i := range candidates {
-			if unbeatenOnly && slices.ContainsFunc(candidates, func(c pocketCandidate) bool { return c.key.before(candidates[i].key) }) {
+	for k := range n {
+		for i := range n {
+			if !s.reach[i*n+k] {
 				continue
 			}
 
-			if found < 0 || s.pocketRanksBefore(candidates[i].by, candidates[found].by) {
-				found = i
+			for j := range n {
+				s.reach[i*n+j] = s.reach[i*n+j] || s.reach[k*n+j]
+			}
+		}
+	}
+
+	kept := -1
+
+	for i := range n {
+		if !s.beatenFromOutside(n, i) && (kept < 0 || ranksBefore(i, kept)) {
+			kept = i
+		}
+	}
+
+	return kept
+}
+
+// beatenFromOutside reports whether a candidate that i does not beat in turn
+// beats it, as reach of leastShielding has it.
+func (s *pathShielding) beatenFromOutside(n, i int) bool {
+	for j := range n {
+		if s.reach[j*n+i] && !s.reach[i*n+j] {
+			return true
+		}
+	}
+
+	return false
+}
+
+// choiceRanksBefore reports whether one choice among tied classes comes before
+// another in an order that does not turn round with the path: by their ways,
+// side by side and corner by corner, as they stand seen from the end that
+// comes first in the scene's own coordinates (pocketFlips). From the other
+// end, the left side is the right one, and a corner xM along the path is
+// totalM - xM along it. Rounding tells corners apart there only where they
+// stand in the same place.
+func (s *pathShielding) choiceRanksBefore(a, b *pocketChoice) bool {
+	flip := pocketFlips(s.legs[0].start, s.legs[len(s.legs)-1].end)
+
+	at := func(corners []stringCorner, i int) geo.Point2D {
+		if !flip {
+			return geo.Point2D{X: corners[i].xM, Y: math.Abs(corners[i].yM)}
+		}
+
+		c := corners[len(corners)-1-i]
+
+		return geo.Point2D{X: s.totalM - c.xM, Y: math.Abs(c.yM)}
+	}
+
+	for k := range a.corners {
+		side := k
+		if flip {
+			side = len(a.corners) - 1 - k
+		}
+
+		if a.open[side] != b.open[side] {
+			return a.open[side]
+		}
+
+		if !a.open[side] {
+			continue
+		}
+
+		ca, cb := a.corners[side], b.corners[side]
+		for i := range min(len(ca), len(cb)) {
+			if pa, pb := at(ca, i), at(cb, i); pa != pb {
+				return pa.X < pb.X || pa.X == pb.X && pa.Y < pb.Y
 			}
 		}
 
-		return found
+		if len(ca) != len(cb) {
+			return len(ca) < len(cb)
+		}
 	}
 
-	if found := first(true); found >= 0 {
-		return found
-	}
-
-	return first(false)
+	return false
 }
 
 // pocketRanksBefore reports whether pocket k comes before pocket other, -1

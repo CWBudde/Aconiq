@@ -115,7 +115,9 @@ type pathShielding struct {
 	// corners of one as raiseTops leaves them.
 	candidates []pocketCandidate
 	raised     []stringCorner
-	part       []int
+	// reach is what beats what among them (leastShielding).
+	reach []bool
+	part  []int
 }
 
 // newPathShielding is the shielding of a Strecke's paths.
