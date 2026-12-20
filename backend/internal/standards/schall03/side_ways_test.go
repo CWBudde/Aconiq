@@ -269,14 +269,16 @@ func TestStringsDoNotHangOnRounding(t *testing.T) {
 		stringsPast(source, receiver, 1, 1, []BarrierSegment{panelX(40, -5, 4.01, 20), panelX(80, -5, 8, 20)})[leftSide],
 		geo.Point2D{X: 40, Y: 4.01}, geo.Point2D{X: 80, Y: 8})
 
-	// A house beside the receiver reaches a corner down to the line beyond it.
-	// Whether that closes the side must not hang on the last bit either.
+	// A house beside the receiver reaches a corner down to the line beyond it,
+	// and the receiver stands under it. Whether that closes the side must not
+	// hang on the last bit either: the way over the house comes back round that
+	// corner.
 	for _, off := range []float64{-1e-9, 0, 1e-9} {
 		house := ringBarriers([]geo.Point2D{
 			{X: 40, Y: -5}, {X: 50, Y: -5}, {X: 50, Y: 20}, {X: 95, Y: 20}, {X: 105, Y: off}, {X: 110, Y: 25}, {X: 40, Y: 25}, {X: 40, Y: -5},
 		}, 20, "house")
 		assertCorners(t, fmt.Sprintf("a corner %g m off the line beyond the receiver", off),
-			stringsPast(source, receiver, 1, 1, house)[leftSide], geo.Point2D{X: 40, Y: 25})
+			stringsPast(source, receiver, 1, 1, house)[leftSide], geo.Point2D{X: 40, Y: 25}, geo.Point2D{X: 110, Y: 25}, geo.Point2D{X: 105, Y: off})
 	}
 
 	// The other end of a wall bent round the source lies on the line behind it.
@@ -499,9 +501,7 @@ func TestStringsAreTheShortestWays(t *testing.T) {
 		s.ways(1, 1, BeiblattSpectrum{})
 
 		for side := range s.sides {
-			if slices.ContainsFunc(s.obstacles, func(o legObstacle) bool {
-				return o.closed[side] || o.isCut(pathSide(side), 100, s.sides[side].corners)
-			}) {
+			if s.sides[side].pocket {
 				pockets++
 
 				continue
@@ -613,7 +613,11 @@ func TestShieldingDoesNotDependOnHowTheSceneIsDrawn(t *testing.T) {
 // uShapedHouse has its court, from x = 60 to 120 and y = −20 to 60, open to the
 // right of the path along y = 0 and to nowhere else. The receiver stands in it.
 func uShapedHouse() []BarrierSegment {
-	return ringBarriers([]geo.Point2D{
+	return ringBarriers(uShapedRing(), 500, "house")
+}
+
+func uShapedRing() []geo.Point2D {
+	return []geo.Point2D{
 		{X: 50, Y: -20},
 		{X: 60, Y: -20},
 		{X: 60, Y: 60},
@@ -623,14 +627,19 @@ func uShapedHouse() []BarrierSegment {
 		{X: 130, Y: 70},
 		{X: 50, Y: 70},
 		{X: 50, Y: -20},
-	}, 500, "house")
+	}
+}
+
+// pocketRing is a house ring as the reference sees it.
+func pocketRing(ring ...geo.Point2D) pocketScene {
+	return pocketScene{lengthM: 100, panels: chain(ring), rings: [][]geo.Point2D{ring}}
 }
 
 // The receiver stands in the court of a U-shaped house. On the open side the
 // string goes round the tip of the wing the path crosses, both corners of it.
-// On the closed side there is none, and the way keeps the one corner it had, the
-// outermost of the house on that side.
-func TestPocketKeepsItsSingleCorner(t *testing.T) {
+// On the closed side the way goes round the house, over the far wing and back
+// up into the court round the tip of that wing.
+func TestPocketWayRoundAUShapedHouse(t *testing.T) {
 	t.Parallel()
 
 	source, receiver := geo.Point2D{}, geo.Point2D{X: 100}
@@ -638,22 +647,20 @@ func TestPocketKeepsItsSingleCorner(t *testing.T) {
 	got := stringsPast(source, receiver, 2, 2, house)
 
 	assertCorners(t, "open side", got[rightSide], geo.Point2D{X: 50, Y: 20}, geo.Point2D{X: 60, Y: 20})
-
-	// (50, 70) and (130, 70) lie equally far off the path, and the way round the
-	// first is shorter.
-	assertCorners(t, "closed side", got[leftSide], geo.Point2D{X: 50, Y: 70})
+	assertCorners(t, "closed side", got[leftSide],
+		geo.Point2D{X: 50, Y: 70}, geo.Point2D{X: 130, Y: 70}, geo.Point2D{X: 130, Y: -20}, geo.Point2D{X: 120, Y: -20})
 
 	assertSpectrum(t, "A_bar",
 		ComputePathBarrierAttenuation(source, receiver, 2, 2, house, BeiblattSpectrum{}),
 		addedUp(
 			BeiblattSpectrum{25, 25, 25, 25, 25, 25, 25, 25},
-			abarRound(100, 2, 2, math.Hypot(50, 70), math.Hypot(50, 70)),
+			abarRound(100, 2, 2, math.Hypot(50, 70), 80, 90, 10, math.Hypot(20, 20)),
 			abarRound(100, 2, 2, math.Hypot(50, 20), 10, math.Hypot(40, 20)),
 		), 1e-9)
 
-	// The far wing reaches across the string's way, from beyond the receiver.
-	// That side has none then either.
-	hooked := ringBarriers([]geo.Point2D{
+	// The far wing reaches across the open side's way, from beyond the
+	// receiver. The way into the court goes round its corner.
+	hooked := []geo.Point2D{
 		{X: 50, Y: -20},
 		{X: 60, Y: -20},
 		{X: 60, Y: 60},
@@ -665,14 +672,30 @@ func TestPocketKeepsItsSingleCorner(t *testing.T) {
 		{X: 130, Y: 70},
 		{X: 50, Y: 70},
 		{X: 50, Y: -20},
-	}, 500, "house")
+	}
 
-	assertCorners(t, "open side, cut off", stringsPast(source, receiver, 2, 2, hooked)[rightSide], geo.Point2D{X: 80, Y: 30})
+	assertCorners(t, "open side, cut off", stringsPast(source, receiver, 2, 2, ringBarriers(hooked, 500, "house"))[rightSide],
+		geo.Point2D{X: 50, Y: 20}, geo.Point2D{X: 60, Y: 20}, geo.Point2D{X: 80, Y: 5})
+
+	for _, c := range []struct {
+		what string
+		sc   pocketScene
+	}{{"U", pocketRing(uShapedRing()...)}, {"hooked", pocketRing(hooked...)}} {
+		what, sc := c.what, c.sc
+		want, _ := twoShortest(shortestPerWinding(sc))
+		lengths, _, _, _ := sideWays(100, sc.barriers())
+
+		for side := range lengths {
+			if math.Abs(lengths[side]-want[side]) > 1e-9 {
+				t.Errorf("%s, side %d: way of %.9f m, want the shortest of its class, %.9f m", what, side, lengths[side], want[side])
+			}
+		}
+	}
 }
 
 // An open wall bent round the source has its two ends on the same side. The way
-// on that side goes round the end in front, the way on the other round the end
-// behind, as the only one it can.
+// on that side goes round the end in front; the way on the other goes round the
+// end behind and back over the wall.
 func TestPocketOfAnOpenWallHasTwoWaysOut(t *testing.T) {
 	t.Parallel()
 
@@ -681,7 +704,7 @@ func TestPocketOfAnOpenWallHasTwoWaysOut(t *testing.T) {
 
 	got := stringsPast(geo.Point2D{}, geo.Point2D{X: 100}, 1, 1, wall)
 	assertCorners(t, "the end in front", got[rightSide], geo.Point2D{X: 10, Y: 15})
-	assertCorners(t, "the end behind", got[leftSide], geo.Point2D{X: -5, Y: 4})
+	assertCorners(t, "the end behind", got[leftSide], geo.Point2D{X: -5, Y: -4}, geo.Point2D{X: -5, Y: 10}, geo.Point2D{X: 10, Y: 10})
 }
 
 // A pocket shortens no way that other obstacles make longer.

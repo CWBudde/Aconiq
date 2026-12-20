@@ -150,6 +150,11 @@ type NormativeReceiverLevels struct {
 	LpAeqNightStrecke float64 // L_pAeq,Nacht of the Strecken (Gl. 29)
 	LpAeqDayRangier   float64 // L_pAeq,Tag,R of the yard sources (Gl. 30)
 	LpAeqNightRangier float64 // L_pAeq,Nacht,R of the yard sources (Gl. 30)
+
+	// PocketBudgetFallbacks is how many searches round a pocket on the
+	// receiver's paths, one per obstacle and path, passed their work budget
+	// and kept one corner of the obstacle (deviation 8).
+	PocketBudgetFallbacks int
 }
 
 // beurteilungspegel computes the Beurteilungspegel per Gl. 33.

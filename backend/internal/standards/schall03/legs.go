@@ -92,11 +92,32 @@ type pathShielding struct {
 	// ways round those in pulledFor.
 	counting, pulledFor []int
 	sides               [2]sideWay
+	pockets             []pocketObstacle
+	search              pocketSearch
+
+	// pocketFallbacks, where set, counts the searches round a pocket that
+	// passed pocketBudget (searchPockets).
+	pocketFallbacks *int
+	// pocketBudget, where set, is the budget of the searches round a pocket in
+	// place of the constant (budgetOr). Only tests set it.
+	pocketBudget int
+	// done, where set, stops the searches round a pocket once it is closed:
+	// the walk the paths belong to is abandoned then (eachSubsegment), so what
+	// they come to is never a level.
+	done <-chan struct{}
 
 	onLeg        []BarrierCrossing
 	obstructing  []BarrierCrossing
 	around, hull []stringCorner
-	part         []int
+	// byX are the corners of a way in order of x (raiseTops).
+	byX []int
+	// candidates are the ways goRoundPockets chooses from, and raised the
+	// corners of one as raiseTops leaves them.
+	candidates []pocketCandidate
+	raised     []stringCorner
+	// reach is what beats what among them (leastShielding).
+	reach []bool
+	part  []int
 }
 
 // newPathShielding is the shielding of a Strecke's paths.
@@ -260,8 +281,7 @@ func (s *pathShielding) ways(sourceHeightM, receiverHeightM float64, agrBandValu
 	// The strings do not depend on the heights, only on what they go round.
 	if !slices.Equal(s.pulledFor, s.counting) {
 		s.pulledFor = append(s.pulledFor[:0], s.counting...)
-		s.pullString(leftSide)
-		s.pullString(rightSide)
+		s.pullStrings()
 	}
 
 	for i := range s.sides {

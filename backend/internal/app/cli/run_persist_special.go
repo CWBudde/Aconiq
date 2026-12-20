@@ -124,6 +124,12 @@ func persistSchall03RunOutputs(
 			if result.RangierSummary != nil {
 				summary[schall03RangierSummaryKey] = result.RangierSummary
 			}
+
+			// Only where a search passed its budget, so that every other
+			// summary keeps its keys.
+			if result.PocketBudgetFallbacks > 0 {
+				summary[schall03PocketBudgetFallbacksKey] = result.PocketBudgetFallbacks
+			}
 		},
 		receiver:   func(output schall03.ReceiverOutput) geo.PointReceiver { return output.Receiver },
 		indicators: func(output schall03.ReceiverOutput) any { return output.Indicators },
