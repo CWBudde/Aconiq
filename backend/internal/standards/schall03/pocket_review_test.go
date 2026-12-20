@@ -29,7 +29,7 @@ func sideWaysBetween(source, receiver geo.Point2D, sourceH, receiverH float64, b
 		return lengths
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(sourceH, receiverH, BeiblattSpectrum{})
 
 	for i, side := range s.sides {
@@ -263,7 +263,7 @@ func TestPocketLeavesTheOpenSideItsString(t *testing.T) {
 			continue
 		}
 
-		s.countWiderThan(0)
+		s.countIn(0)
 
 		var full [2]float64
 

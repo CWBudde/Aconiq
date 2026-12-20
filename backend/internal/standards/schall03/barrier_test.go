@@ -29,12 +29,14 @@ func TestBarrierDzGl21(t *testing.T) {
 	got := barrierDz(lam, 1.0, 0.5, 1.0)
 	almostEqualBarrier(t, got, 17.91, 0.1, "D_z(z=0.5, f=1000Hz)")
 
-	// z ≤ 0 → returns 0
+	// On the sight line, D_z = 10·lg 3 (Nr. 6.5; sightline_test.go has the
+	// rest of the way down).
 	got0 := barrierDz(lam, 1.0, 0.0, 1.0)
-	almostEqualBarrier(t, got0, 0.0, 0.001, "D_z(z=0) = 0")
+	almostEqualBarrier(t, got0, 10*math.Log10(3), 1e-12, "D_z(z=0) = 10·lg 3")
 
+	// Far below it, at z < −2λ/C₂ = −0.017 m, Gl. 21 drops under 0 → 0.
 	gotNeg := barrierDz(lam, 1.0, -1.0, 1.0)
-	almostEqualBarrier(t, gotNeg, 0.0, 0.001, "D_z(z<0) = 0")
+	almostEqualBarrier(t, gotNeg, 0.0, 0.001, "D_z(z=-1 m) = 0")
 }
 
 // ---------------------------------------------------------------------------

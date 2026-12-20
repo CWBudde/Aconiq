@@ -62,12 +62,27 @@ func wavelength(fm float64) float64 {
 // barrierDzWithC2 computes the screening attenuation per Gl. 21.
 // Use c2=c2Strecke (40) for Eisenbahn/Strassenbahn Strecken or
 // c2=c2Rangierbahnhof (20) for Rangier- und Umschlagbahnhöfe.
+//
+// z is negative where source and receiver see each other (Nr. 6.5), and K_met
+// is 1 then (Gl. 24): D_z is 10·lg 3 = 4.77 dB on the sight line and falls to 0
+// at z = −2λ/(C₂·C₃). Below that it is 0, as Anmerkung 4 replaces a negative
+// value; the logarithm of a value under 1 is never taken.
 func barrierDzWithC2(c2, lambda, c3, z, kmet float64) float64 {
-	if z <= 0 {
+	arg := 3.0 + c2/lambda*c3*z*kmet
+	if arg <= 1 {
 		return 0
 	}
 
-	return 10.0 * math.Log10(3.0+c2/lambda*c3*z*kmet)
+	return 10.0 * math.Log10(arg)
+}
+
+// mayCountBelowLine reports whether an edge at z ≤ 0 below the sight line has a
+// D_z above 0 (C₃ = 1, K_met = 1) in any octave band. For z ≤ 0 the argument
+// of Gl. 21 only falls with the wavelength, in floating point too, so the
+// lowest band decides. Multiplying by C₃ = K_met = 1 is exact, so this is
+// barrierDzWithC2(c2, λ, 1, z, 1) > 0 of that band to the bit.
+func mayCountBelowLine(c2, z float64) bool {
+	return 3.0+c2/wavelength(BeiblattOctaveBandFrequencies[0])*z > 1
 }
 
 // barrierDz computes the screening attenuation per Gl. 21 using C₂=40
@@ -80,7 +95,7 @@ func barrierDzWithC2(c2, lambda, c3, z, kmet float64) float64 {
 // z:    path length difference [m]
 // kmet: meteorological correction factor
 //
-// Returns 0 when z ≤ 0.
+// Returns 0 where z is so far below the sight line that Gl. 21 drops under 0.
 func barrierDz(lambda, c3, z, kmet float64) float64 {
 	return barrierDzWithC2(c2Strecke, lambda, c3, z, kmet)
 }

@@ -661,7 +661,7 @@ stay live:
   is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
   #154, Schall 03 #157).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v13`).
+  `chunkCacheFormatVersion` (`engine-chunk-v14`).
 
 ### 1.10 GeoTIFF terrain and export
 
@@ -803,19 +803,18 @@ byte at both refusal sites. Four things it leaves live:
 - [ ] **`just wasm-build` fails on its second run in a checkout.** It copies `wasm_exec.js` from
       GOROOT, which is read-only, and the next `cp` cannot overwrite the copy in
       `frontend/public/`. `cp -f` or `install -m 644` would do.
-- [ ] **Schall 03 drops an obstacle that ends just below the sight line.** Nr. 6.5 gives z a negative
-      sign where source and receiver see each other, so D_z falls from 4.77 dB at the sight line to 0
-      below it. `IsObstructing` drops such an obstacle, and the level jumps by up to 4.77 dB when an
-      edge rises through the line — on the safe side. What the text leaves open has to be decided
-      first: how K_met (Gl. 23) and the ways round the sides are to be read for z < 0, and which
-      edges the rubber band offers below the line. It moves every scene with a low wall or a house
-      near the path, and costs run time there. Deviation 8 in the conformance declaration.
-      Owner decisions (2026-12-19), from the text of Nr. 6.5: K_met = 1 for z ≤ 0 (Gl. 24), so
-      D_z is 4.77 dB at the line; with no edge breaking the line, the single edge of least
-      negative z carries the way over the top (C₃ = 1); the side ways are computed as above the
-      line; an obstacle below the line counts in a band while its D_z there is above 0. Needs a
-      run-time benchmark on a large scene before merging. ISO 9613 and RLS-19 hold the same
-      z ≤ 0 → 0 rule; they are not part of this item.
+- [ ] **Schall 03's level can jump where an edge rises through the sight line beside lower
+      obstacles.** Obstacles below the line count (Nr. 6.5, z < 0) only while no edge on the path
+      breaks it, so that obstructed paths keep their bits. Where one edge breaks the line and others
+      stand just below it, those drop out of the side ways the moment it does (owner, 2026-12-20:
+      accepted for now, deviation 8 "Das bleibt offen"). Making that transition continuous moves
+      obstructed paths with low obstacles beside them. ISO 9613 and RLS-19 still give D_z = 0 for
+      z ≤ 0.
+- [ ] **Schall 03's level can jump by up to 3 dB over water where an obstacle sinks below the
+      line.** Over water A_gr is negative (Gl. 16) and Gl. 19 subtracts it, so an obstacle below the
+      line still screens by up to |A_gr| just before its D_z reaches 0 and it stops counting
+      (z = −2λ/C₂), and by nothing after. Paths with a water share only (owner, 2026-12-21:
+      accepted for now, deviation 8 "Das bleibt offen"). Any fix reads beyond Gl. 19.
 - [ ] **RLS-19 may shield a linked receiver a few centimetres behind its facade from grazing sound.**
       Schall 03 moves such a receiver onto the wall its key names (the owner's rule of 2026-12-19); RLS-19 does not,
       and a path that meets the facade's plane beyond its end may cross the flank or the neighbour

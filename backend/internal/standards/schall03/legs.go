@@ -84,16 +84,28 @@ type pathShielding struct {
 	obstacles []legObstacle
 	listed    bool
 
-	// obstructs marks the crossings that obstruct the path at one height, and
-	// stands the obstacles they belong to.
+	// obstructs marks the crossings that obstruct the path at one height, or
+	// below the line those that may count (findBelowLine), and stands the
+	// obstacles they belong to.
 	obstructs, stands []bool
 
-	// counting are the obstacles that count in an octave band, and sides the
-	// ways round those in pulledFor.
-	counting, pulledFor []int
-	sides               [2]sideWay
-	pockets             []pocketObstacle
-	search              pocketSearch
+	// belowLine reports that nothing breaks the sight line at this height, and
+	// the obstacles that stand are those below it with a D_z above 0 in some
+	// band (Nr. 6.5: z negative where source and receiver see each other).
+	// belowZ is then z of each crossing, and of each standing obstacle that of
+	// its crossing nearest the line, belowEdge, which carries the way over the
+	// top.
+	belowLine         bool
+	belowZ, obstacleZ []float64
+	belowEdge         []int
+
+	// counting are the obstacles that count in an octave band, counted those
+	// of the band the ways were last found for, and sides the ways round those
+	// in pulledFor.
+	counting, counted, pulledFor []int
+	sides                        [2]sideWay
+	pockets                      []pocketObstacle
+	search                       pocketSearch
 
 	// pocketFallbacks, where set, counts the searches round a pocket that
 	// passed pocketBudget (searchPockets).
@@ -194,7 +206,8 @@ func (s *pathShielding) find() {
 //
 // All other terms of Gl. 10 and D_I are those of the straight line for every
 // way. An obstacle counts in a band only if it is wider than the wavelength
-// (Gl. 17), and one that does not is not there in that band.
+// (Gl. 17), and one that does not is not there in that band. Below the sight
+// line, an obstacle counts in a band only while its D_z there is above 0.
 func (s *pathShielding) attenuation(sourceHeightM, receiverHeightM float64, agrBandValues BeiblattSpectrum) BeiblattSpectrum {
 	var (
 		abar BeiblattSpectrum
@@ -205,12 +218,13 @@ func (s *pathShielding) attenuation(sourceHeightM, receiverHeightM float64, agrB
 		return abar
 	}
 
-	counted := 0
+	s.counted = s.counted[:0]
 
 	for f, fm := range BeiblattOctaveBandFrequencies {
-		// The wavelength falls from band to band, so obstacles are only added.
-		if s.countWiderThan(wavelength(fm)); len(s.counting) > counted {
-			counted = len(s.counting)
+		// Above the line, obstacles are only added as the wavelength falls;
+		// below it, one also drops out where its D_z reaches 0.
+		if s.countIn(wavelength(fm)); !slices.Equal(s.counting, s.counted) {
+			s.counted = append(s.counted[:0], s.counting...)
 			ways = s.ways(sourceHeightM, receiverHeightM, agrBandValues)
 		}
 
@@ -257,28 +271,19 @@ func (w *shieldedWays) sum(f int) float64 {
 func (s *pathShielding) ways(sourceHeightM, receiverHeightM float64, agrBandValues BeiblattSpectrum) shieldedWays {
 	var ways shieldedWays
 
-	s.obstructing = s.obstructing[:0]
-	wayRound := true
-
-	for i := range s.crossings {
-		if c := &s.crossings[i]; s.obstructs[i] && slices.Contains(s.counting, c.obstacle) {
-			s.obstructing = append(s.obstructing, c.BarrierCrossing)
-			wayRound = wayRound && !s.obstacles[c.obstacle].inYard
-		}
+	var wayRound, ok bool
+	if s.belowLine {
+		wayRound, ok = s.wayOverBelowLine(&ways, sourceHeightM, receiverHeightM, agrBandValues)
+	} else {
+		wayRound, ok = s.wayOverTheTop(&ways, sourceHeightM, receiverHeightM, agrBandValues)
 	}
 
-	edges := SelectDiffractionEdges(sourceHeightM, receiverHeightM, s.totalM, s.obstructing)
-	if len(edges) == 0 {
+	if !ok || !wayRound {
 		return ways
 	}
 
-	ways.add(computeAbarWithC2(s.c2, ComputeBarrierGeometryFromEdges(edges, sourceHeightM, receiverHeightM, s.totalM), agrBandValues))
-
-	if !wayRound {
-		return ways
-	}
-
-	// The strings do not depend on the heights, only on what they go round.
+	// The strings do not depend on the heights, only on what they go round. On
+	// either side of the sight line they are the same.
 	if !slices.Equal(s.pulledFor, s.counting) {
 		s.pulledFor = append(s.pulledFor[:0], s.counting...)
 		s.pullStrings()
@@ -293,8 +298,78 @@ func (s *pathShielding) ways(sourceHeightM, receiverHeightM float64, agrBandValu
 	return ways
 }
 
-// findStanding finds the obstacles that obstruct the path at this height and
+// wayOverTheTop adds the way over the obstacles that break the sight line and
+// count, over the edges the rubber band touches. It reports whether there is a
+// way round them, and whether there is any way at all.
+func (s *pathShielding) wayOverTheTop(ways *shieldedWays, sourceHeightM, receiverHeightM float64, agrBandValues BeiblattSpectrum) (wayRound, ok bool) {
+	s.obstructing = s.obstructing[:0]
+	wayRound = true
+
+	for i := range s.crossings {
+		if c := &s.crossings[i]; s.obstructs[i] && slices.Contains(s.counting, c.obstacle) {
+			s.obstructing = append(s.obstructing, c.BarrierCrossing)
+			wayRound = wayRound && !s.obstacles[c.obstacle].inYard
+		}
+	}
+
+	edges := SelectDiffractionEdges(sourceHeightM, receiverHeightM, s.totalM, s.obstructing)
+	if len(edges) == 0 {
+		return false, false
+	}
+
+	ways.add(computeAbarWithC2(s.c2, ComputeBarrierGeometryFromEdges(edges, sourceHeightM, receiverHeightM, s.totalM), agrBandValues))
+
+	return wayRound, true
+}
+
+// wayOverBelowLine adds the way over the counting obstacles where all of them
+// stand below the sight line. A rubber band from source to receiver touches no
+// edge then: the way goes over the one edge of least negative z, a single
+// diffraction (C₃ = 1) with K_met = 1 (Gl. 24). Of two edges as near the line,
+// the one nearer the source carries it. It reports what wayOverTheTop does.
+func (s *pathShielding) wayOverBelowLine(ways *shieldedWays, sourceHeightM, receiverHeightM float64, agrBandValues BeiblattSpectrum) (wayRound, ok bool) {
+	best := -1
+	wayRound = true
+
+	for _, i := range s.counting {
+		if best < 0 || s.obstacleZ[i] > s.obstacleZ[best] {
+			best = i
+		}
+
+		wayRound = wayRound && !s.obstacles[i].inYard
+	}
+
+	if best < 0 {
+		return false, false
+	}
+
+	edge := s.crossings[s.belowEdge[best]].BarrierCrossing
+	ways.add(computeAbarWithC2(s.c2, belowLineGeometry(edge, sourceHeightM, receiverHeightM, s.totalM), agrBandValues))
+
+	return wayRound, true
+}
+
+// belowLineGeometry is the way over the edge of a crossing that does not break
+// the sight line: that of singleEdgeGeometry, with z negative (Nr. 6.5).
+func belowLineGeometry(c BarrierCrossing, sourceHeightM, receiverHeightM, totalM float64) BarrierGeometry {
+	edges := [1]DiffractionEdge{{
+		Point: c.Point, HeightM: c.Barrier.TopHeightM, DistFromSource: c.DistFromSource,
+		BarrierIdx: c.BarrierIdx, Barrier: c.Barrier,
+	}}
+
+	g := ComputeBarrierGeometryFromEdges(edges[:], sourceHeightM, receiverHeightM, totalM)
+	// ds + dr ≥ d for any edge; rounding must not turn the sign.
+	g.Z = -max(g.Z, 0)
+
+	return g
+}
+
+// findStanding finds the obstacles that stand on the path at this height and
 // puts them into the unfolded frame. It reports whether there are any.
+//
+// Those are the obstacles that break the sight line. Where none does, they are
+// those below it whose D_z is above 0 in some band (mayCountBelowLine); which
+// of these count in a band is left to countIn.
 func (s *pathShielding) findStanding(sourceHeightM, receiverHeightM float64) bool {
 	s.obstructs = s.obstructs[:0]
 	found := false
@@ -305,7 +380,8 @@ func (s *pathShielding) findStanding(sourceHeightM, receiverHeightM float64) boo
 		found = found || obstructs
 	}
 
-	if !found {
+	s.belowLine = !found
+	if s.belowLine && !s.findBelowLine(sourceHeightM, receiverHeightM) {
 		return false
 	}
 
@@ -314,32 +390,74 @@ func (s *pathShielding) findStanding(sourceHeightM, receiverHeightM float64) boo
 	}
 
 	s.stands = append(s.stands[:0], make([]bool, len(s.obstacles))...)
+	if s.belowLine {
+		s.obstacleZ = append(s.obstacleZ[:0], make([]float64, len(s.obstacles))...)
+		s.belowEdge = append(s.belowEdge[:0], make([]int, len(s.obstacles))...)
+	}
 
 	for i, obstructs := range s.obstructs {
 		if !obstructs {
 			continue
 		}
 
-		o := &s.obstacles[s.crossings[i].obstacle]
+		k := s.crossings[i].obstacle
+
+		o := &s.obstacles[k]
 		if len(o.placed) == 0 {
 			s.place(o)
 		}
 
-		s.stands[s.crossings[i].obstacle] = true
+		// Of the crossings of one obstacle, the one nearest the line carries
+		// the way over it, and of two as near the first along the path.
+		if s.belowLine && (!s.stands[k] || s.belowZ[i] > s.obstacleZ[k]) {
+			s.obstacleZ[k], s.belowEdge[k] = s.belowZ[i], i
+		}
+
+		s.stands[k] = true
 	}
 
 	return true
 }
 
-// countWiderThan makes the standing obstacles that are wider than the
-// wavelength the counting ones (Gl. 17).
-func (s *pathShielding) countWiderThan(wavelengthM float64) {
+// findBelowLine finds z of every crossing where nothing breaks the sight line,
+// and marks in obstructs those that may count in some band. It reports whether
+// there are any.
+//
+// It is the pre-filter that keeps the cost of the rule down: most crossings are
+// far enough below the line to count in no band, and their obstacles are
+// neither listed nor placed.
+func (s *pathShielding) findBelowLine(sourceHeightM, receiverHeightM float64) bool {
+	s.belowZ = s.belowZ[:0]
+	found := false
+
+	for i := range s.crossings {
+		z := belowLineGeometry(s.crossings[i].BarrierCrossing, sourceHeightM, receiverHeightM, s.totalM).Z
+		s.belowZ = append(s.belowZ, z)
+
+		counts := mayCountBelowLine(s.c2, z)
+		s.obstructs[i] = counts
+		found = found || counts
+	}
+
+	return found
+}
+
+// countIn makes the standing obstacles that count in the band of the
+// wavelength the counting ones: those wider than it (Gl. 17), and below the
+// sight line those whose D_z is above 0 there.
+func (s *pathShielding) countIn(wavelengthM float64) {
 	s.counting = s.counting[:0]
 
 	for i, stands := range s.stands {
-		if stands && s.obstacles[i].widthM > wavelengthM {
-			s.counting = append(s.counting, i)
+		if !stands || s.obstacles[i].widthM <= wavelengthM {
+			continue
 		}
+
+		if s.belowLine && barrierDzWithC2(s.c2, wavelengthM, 1, s.obstacleZ[i], 1) <= 0 {
+			continue
+		}
+
+		s.counting = append(s.counting, i)
 	}
 }
 

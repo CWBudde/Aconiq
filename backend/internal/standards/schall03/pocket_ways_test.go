@@ -415,7 +415,7 @@ func sideWays(lengthM float64, barriers []BarrierSegment) (lengths [2]float64, o
 		return lengths, open, false, false
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(1, 1, BeiblattSpectrum{})
 
 	for i, side := range s.sides {
@@ -633,7 +633,7 @@ func TestPocketWaysDoNotDependOnTheDirection(t *testing.T) {
 			continue
 		}
 
-		s.countWiderThan(0)
+		s.countIn(0)
 		s.ways(3, 3, BeiblattSpectrum{})
 
 		if len(s.pockets) == 0 {
@@ -683,7 +683,7 @@ func TestTwoPocketsDoNotDependOnTheDirection(t *testing.T) {
 		t.Fatal("nothing stands on the path")
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(0.5, 4, BeiblattSpectrum{})
 
 	if len(s.pockets) < 2 {
@@ -742,7 +742,7 @@ func TestTiedWindingClassesDoNotDependOnTheDirection(t *testing.T) {
 		t.Fatal("nothing stands on the path")
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(0.5, 4, BeiblattSpectrum{})
 
 	if !slices.ContainsFunc(s.pockets, func(p pocketObstacle) bool { return len(p.alts) > 1 }) {
@@ -778,7 +778,7 @@ func TestPocketWayRoundTheReceiversCorner(t *testing.T) {
 		t.Fatal("nothing stands on the path")
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(0, 4, BeiblattSpectrum{})
 
 	if len(s.pockets) == 0 {

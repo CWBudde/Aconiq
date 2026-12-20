@@ -74,7 +74,7 @@ func TestPocketWaysRunThroughNoOtherObstacle(t *testing.T) {
 			continue
 		}
 
-		s.countWiderThan(0)
+		s.countIn(0)
 		s.ways(1, 1, BeiblattSpectrum{})
 
 		for side := range s.sides {
@@ -146,7 +146,7 @@ func sideLengths(source, receiver geo.Point2D, barriers []BarrierSegment, noPrun
 		return lengths, false
 	}
 
-	s.countWiderThan(0)
+	s.countIn(0)
 	s.ways(1, 4, BeiblattSpectrum{})
 
 	for i, side := range s.sides {
