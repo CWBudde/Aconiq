@@ -737,6 +737,11 @@ func (s *pathShielding) choosePocketWays() {
 			way.corners, way.open = append(way.corners[:0], base[side]...), true
 			s.goRoundPockets(pathSide(side))
 
+			// The tops are compared as they will be raised.
+			if way.open {
+				s.raiseTops(pathSide(side), way.corners)
+			}
+
 			c.ways[side] = sideWayKey(s.totalM, way)
 			c.corners[side], c.open[side] = slices.Clone(way.corners), way.open
 		}
@@ -802,7 +807,14 @@ func sideWayKey(totalM float64, way *sideWay) wayKey {
 		ds := math.Hypot(way.corners[0].xM, way.corners[0].yM)
 		last := way.corners[k.edges-1]
 		dr := math.Hypot(totalM-last.xM, last.yM)
-		k.eM, k.dsdr = k.lengthM-ds-dr, ds*dr
+		k.dsdr = ds * dr
+
+		// e is summed along the way, not what its length leaves over d_s and
+		// d_r: that leaves a rounding error of the whole length, which
+		// pocketTied does not tie with the nothing a way round one edge has.
+		for i := 1; i < k.edges; i++ {
+			k.eM += geo.Distance(way.corners[i-1].point(), way.corners[i].point())
+		}
 	}
 
 	return k
@@ -842,41 +854,47 @@ func (k wayKey) before(other wayKey) bool {
 
 // raiseSharedTops makes a corner of a way round a pocket, where two obstacles
 // meet, as high as the higher one, as pullString does for its string.
+func (s *pathShielding) raiseSharedTops() {
+	for side := range s.sides {
+		s.raiseTops(pathSide(side), s.sides[side].corners)
+	}
+}
+
+// raiseTops makes the corners of a way on one side as high as the highest
+// counting obstacle with a corner there.
 //
 // Each corner of an obstacle looks only at the corners of the way near it in
 // x, which byX lists in order: a way round a pocket may have hundreds of
 // corners, and a detailed obstacle beside it thousands. Which corners are near
 // is told by the same distance as before, and the highest top wins, in
 // whatever order the corners are looked at, so the tops come out the same.
-func (s *pathShielding) raiseSharedTops() {
-	for side := range s.sides {
-		corners := s.sides[side].corners
-		if len(corners) == 0 {
-			continue
-		}
+// Raising them again changes nothing.
+func (s *pathShielding) raiseTops(side pathSide, corners []stringCorner) {
+	if len(corners) == 0 {
+		return
+	}
 
-		s.byX = s.byX[:0]
-		for i := range corners {
-			s.byX = append(s.byX, i)
-		}
+	s.byX = s.byX[:0]
+	for i := range corners {
+		s.byX = append(s.byX, i)
+	}
 
-		slices.SortFunc(s.byX, func(a, b int) int { return cmp.Compare(corners[a].xM, corners[b].xM) })
+	slices.SortFunc(s.byX, func(a, b int) int { return cmp.Compare(corners[a].xM, corners[b].xM) })
 
-		for _, k := range s.counting {
-			o := &s.obstacles[k]
+	for _, k := range s.counting {
+		o := &s.obstacles[k]
 
-			for _, v := range o.placed {
-				if v.hidden {
-					continue
-				}
-
-				y := v.yM
-				if pathSide(side) == rightSide {
-					y = -y
-				}
-
-				raiseNear(corners, s.byX, geo.Point2D{X: v.xM, Y: y}, o.topM)
+		for _, v := range o.placed {
+			if v.hidden {
+				continue
 			}
+
+			y := v.yM
+			if side == rightSide {
+				y = -y
+			}
+
+			raiseNear(corners, s.byX, geo.Point2D{X: v.xM, Y: y}, o.topM)
 		}
 	}
 }
@@ -981,15 +999,27 @@ func (s *pathShielding) searchPockets() {
 // goRoundPockets makes the way on one side no shorter than the way round any
 // one obstacle that closes a pocket.
 //
-// Of ways as long as pocketTied says, the one that shields least is kept
-// (wayKey.before), as among tied classes (choosePocketWays), and of ways equal
-// in all of that, the string first and then the obstacle that comes first in
-// the scene (pocketRanksBefore). The pockets are in their order along the
-// path, which turns round with it; what is kept must not.
+// Of the string and the ways round the pockets, those as long as the longest,
+// as pocketTied says, all count as the longest, and of these the one that
+// shields least is kept (wayKey.before), with the tops of its corners as
+// raiseTops leaves them, as among tied classes (choosePocketWays). Of ways
+// equal in all of that, the string comes first and then the obstacle that
+// comes first in the scene (pocketRanksBefore).
+//
+// The pockets are in their order along the path, which turns round with it;
+// what is kept must not. pocketTied is not transitive, so no way is compared
+// only with the one kept so far: the longest length is the largest of all,
+// which ways are tied with it is asked of each against that one length, and
+// the way kept is the one first in the scene of those no other tied way beats.
+// Each step is asked of the whole set, so the order it comes in does not
+// matter. Where the tolerances leave each tied way beaten by another, the
+// first in the scene of all of them is kept.
 func (s *pathShielding) goRoundPockets(side pathSide) {
 	way := &s.sides[side]
 	way.pocket = true
-	keptKey, keptBy := sideWayKey(s.totalM, way), -1
+
+	s.candidates = append(s.candidates[:0], pocketCandidate{by: -1, corners: way.corners, key: sideWayKey(s.totalM, way)})
+	longestM := s.candidates[0].key.lengthM
 
 	for k := range s.pockets {
 		p := &s.pockets[k]
@@ -1011,29 +1041,81 @@ func (s *pathShielding) goRoundPockets(side pathSide) {
 		}
 
 		key := sideWayKey(s.totalM, &sideWay{corners: corners, open: true})
+		s.candidates = append(s.candidates, pocketCandidate{by: k, corners: corners, key: key})
+		longestM = max(longestM, key.lengthM)
+	}
 
-		switch {
-		case !pocketTied(key.lengthM, keptKey.lengthM):
-			if key.lengthM < keptKey.lengthM {
+	tied := s.candidates[:0]
+	for _, c := range s.candidates {
+		if pocketTied(c.key.lengthM, longestM) {
+			tied = append(tied, c)
+		}
+	}
+
+	if len(tied) > 1 {
+		// The corners of the way kept are raised after the choice; a way
+		// whose corners another obstacle meets shields as they will be.
+		for i := range tied {
+			c := &tied[i]
+			s.raised = append(s.raised[:0], c.corners...)
+			s.raiseTops(side, s.raised)
+			c.key = sideWayKey(s.totalM, &sideWay{corners: s.raised, open: true})
+			c.key.lengthM = longestM
+		}
+	}
+
+	kept := s.firstUnbeaten(tied)
+	way.corners = append(way.corners[:0], tied[kept].corners...)
+}
+
+// pocketCandidate is a way goRoundPockets may keep: the string, by -1, or the
+// way round the obstacle of pocket by.
+type pocketCandidate struct {
+	by      int
+	corners []stringCorner
+	key     wayKey
+}
+
+// firstUnbeaten is the candidate first in the scene (pocketRanksBefore) of
+// those no other one shields less than, or of all of them where each is
+// beaten. Neither depends on the order of the candidates.
+func (s *pathShielding) firstUnbeaten(candidates []pocketCandidate) int {
+	first := func(unbeatenOnly bool) int {
+		found := -1
+
+		for i := range candidates {
+			if unbeatenOnly && slices.ContainsFunc(candidates, func(c pocketCandidate) bool { return c.key.before(candidates[i].key) }) {
 				continue
 			}
-		case key.before(keptKey):
-		case keptKey.before(key) || !s.pocketRanksBefore(k, keptBy):
-			continue
+
+			if found < 0 || s.pocketRanksBefore(candidates[i].by, candidates[found].by) {
+				found = i
+			}
 		}
 
-		way.corners, keptKey, keptBy = append(way.corners[:0], corners...), key, k
+		return found
 	}
+
+	if found := first(true); found >= 0 {
+		return found
+	}
+
+	return first(false)
 }
 
 // pocketRanksBefore reports whether pocket k comes before pocket other, -1
 // the string, in an order that does not turn round with the path: by the
 // first corner of its obstacle in the scene's own coordinates, as pocketFlips
-// orders the ends, and then by its leg, counted from the end that comes first
-// there. The string comes first.
+// orders the ends, then by its leg, counted from the end that comes first
+// there, and then by the next corner where the two obstacles part, and the
+// one with fewer corners. The string comes first.
+//
+// Two obstacles alike in all of that stand in the same place on the same leg:
+// the ways round them are the same, their corners raised alike, and whichever
+// is kept gives the same level.
 func (s *pathShielding) pocketRanksBefore(k, other int) bool {
-	if other < 0 {
-		return false
+	if k < 0 || other < 0 {
+		return k < 0 && other >= 0
 	}
 
 	a, b := &s.obstacles[s.pockets[k].index], &s.obstacles[s.pockets[other].index]
@@ -1046,7 +1128,17 @@ func (s *pathShielding) pocketRanksBefore(k, other int) bool {
 		legA, legB = -legA, -legB
 	}
 
-	return legA < legB
+	if legA != legB {
+		return legA < legB
+	}
+
+	for i := 1; i < min(len(a.vertices), len(b.vertices)); i++ {
+		if at, bt := a.vertices[i].at, b.vertices[i].at; at != bt {
+			return pocketFlips(bt, at)
+		}
+	}
+
+	return len(a.vertices) < len(b.vertices)
 }
 
 // pocketObstacle is a counting obstacle that closes a pocket on a path.

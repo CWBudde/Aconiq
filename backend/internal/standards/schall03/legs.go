@@ -109,9 +109,13 @@ type pathShielding struct {
 	onLeg        []BarrierCrossing
 	obstructing  []BarrierCrossing
 	around, hull []stringCorner
-	// byX are the corners of a way in order of x (raiseSharedTops).
-	byX  []int
-	part []int
+	// byX are the corners of a way in order of x (raiseTops).
+	byX []int
+	// candidates are the ways goRoundPockets chooses from, and raised the
+	// corners of one as raiseTops leaves them.
+	candidates []pocketCandidate
+	raised     []stringCorner
+	part       []int
 }
 
 // newPathShielding is the shielding of a Strecke's paths.
