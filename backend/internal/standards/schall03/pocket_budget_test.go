@@ -1,8 +1,10 @@
 package schall03
 
 import (
+	"math"
 	"math/rand/v2"
 	"testing"
+	"time"
 
 	"github.com/aconiq/backend/internal/geo"
 )
@@ -191,4 +193,109 @@ func TestPocketSearchStopsAtOnceOnAHugeBlock(t *testing.T) {
 	}
 
 	assertSpectrum(t, "the path again", s.attenuation(2, 2, BeiblattSpectrum{}), first, 0)
+}
+
+// A way across the empty court of a large block tests no panel, but passes
+// through many cells of the grid, and each is charged.
+func TestPocketSightIsChargedForEveryCell(t *testing.T) {
+	t.Parallel()
+
+	s := newPathShielding(jaggedCourt(1000))
+	s.direct(geo.Point2D{}, geo.Point2D{X: 100})
+
+	if !s.findStanding(2, 2) {
+		t.Fatal("nothing stands on the path")
+	}
+
+	o := &s.obstacles[0]
+
+	var p pocketSearch
+
+	p.reset(s.totalM, true)
+	p.orient(&s.legs[0], 1, o.vertices)
+
+	if !p.build(o) {
+		t.Fatal("no shape")
+	}
+
+	before := p.work
+	if !p.seesBetween(geo.Point2D{X: 200, Y: 200}, geo.Point2D{X: 800, Y: 800}, false) {
+		t.Fatal("the way across the court is blocked")
+	}
+
+	// 600 m across and up: at least as many cells as columns.
+	if cells, columns := p.work-before, int(600/p.shape.grid.cellM); cells < columns {
+		t.Errorf("a way across the court charged %d, want one for each of at least %d cells it passes through", cells, columns)
+	}
+}
+
+// A wall of 100,000 panels spread along the x axis, so that few corners are
+// near each other in x and joining them is quick: making its shape looks at
+// each panel a fixed number of times, and is charged for each look. Its
+// setup costs no more a unit than the search does, and the search stops at
+// the budget and one, counted.
+func TestPocketShapeOfAHugeWallIsChargedWhatItCosts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a search to its budget takes seconds")
+	}
+
+	if raceDetector {
+		t.Skip("the race detector slows the setup and the search unlike each other")
+	}
+
+	// Not parallel: it times its setup against its search.
+	points := make([]geo.Point2D, 0, 100001)
+	for k := range 100001 {
+		points = append(points, geo.Point2D{X: -100 + 10*float64(k), Y: float64(k%2*2 - 1)})
+	}
+
+	wall := polyline("wall", 20, points...)
+
+	s := newPathShielding(wall)
+	s.direct(geo.Point2D{}, geo.Point2D{X: 100})
+
+	if !s.findStanding(2, 2) {
+		t.Fatal("nothing stands on the path")
+	}
+
+	// The quickest of three, against the noise of a busy machine.
+	setup, setupWork := time.Duration(math.MaxInt64), 0
+
+	for range 3 {
+		var sh pocketShape
+
+		start := time.Now()
+
+		sh.build(&s.obstacles[0])
+
+		setup = min(setup, time.Since(start))
+
+		if !sh.ok || sh.setupWork < len(points)-1 {
+			t.Fatalf("shape made %v, setup work %d, want it made, at least one unit for each of %d panels", sh.ok, sh.setupWork, len(points)-1)
+		}
+
+		setupWork = sh.setupWork
+	}
+
+	start := time.Now()
+	s, fallbacks := budgetedPath(wall, geo.Point2D{}, geo.Point2D{X: 100})
+	search := time.Since(start)
+
+	if o := &s.obstacles[0]; !o.pocketOver || fallbacks != 1 || o.pocketWork != pocketBudget+1 {
+		t.Fatalf("over %v, fallbacks %d, work %d: want the search stopped at %d, counted", o.pocketOver, fallbacks, o.pocketWork, pocketBudget+1)
+	}
+
+	// Leaving out a panel between corners already kept by looking it up among
+	// all those kept took seconds here, charged as one unit a panel: some five
+	// times the search's cost a unit, where a set makes it about one. The
+	// search's cost a unit leaves out the setup it made too.
+	perUnit := float64(setup) / float64(setupWork)
+	searchPerUnit := float64(search-setup) / float64(pocketBudget+1-setupWork)
+
+	t.Logf("setup %.1f ns a unit, search %.1f ns a unit", perUnit, searchPerUnit)
+
+	if perUnit > 3*searchPerUnit {
+		t.Errorf("the setup took %v for %d units, %.1f ns a unit, against the search's %.1f ns: it is charged less than it costs",
+			setup, setupWork, perUnit, searchPerUnit)
+	}
 }

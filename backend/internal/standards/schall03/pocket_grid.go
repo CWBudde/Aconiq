@@ -100,8 +100,11 @@ func (g *pocketGrid) row(y float64) int {
 // near calls fn for every panel and corner listed in a cell the way from a to
 // b passes through, each once, cell by cell from a, and stops where fn
 // reports false. Panels have the indices of the panels; corners come after
-// them.
-func (g *pocketGrid) near(a, b geo.Point2D, fn func(i int) bool) {
+// them. It calls look for every cell it passes through, and for every panel
+// and corner listed there that it has tried in an earlier cell, and stops
+// where look reports false too: a caller with a budget charges there what
+// fn does not see, so that a way across many cells costs, empty or not.
+func (g *pocketGrid) near(a, b geo.Point2D, look func() bool, fn func(i int) bool) {
 	g.stamp++
 
 	// Column by column from a towards b, the rows the way passes through
@@ -133,7 +136,7 @@ func (g *pocketGrid) near(a, b geo.Point2D, fn func(i int) bool) {
 		}
 
 		for r := r0; ; r += dr {
-			if !g.cell(r*g.cols+c, fn) {
+			if !look() || !g.cell(r*g.cols+c, look, fn) {
 				return
 			}
 
@@ -149,22 +152,24 @@ func (g *pocketGrid) near(a, b geo.Point2D, fn func(i int) bool) {
 }
 
 // cell calls fn for what a cell lists that the query has not tried yet, and
-// reports false where fn does.
-func (g *pocketGrid) cell(cell int, fn func(i int) bool) bool {
+// look for what it has tried in an earlier cell, and reports false where
+// either does.
+func (g *pocketGrid) cell(cell int, look func() bool, fn func(i int) bool) bool {
 	for _, i := range g.panels[g.first[cell]:g.first[cell+1]] {
-		if i < len(g.panelSeen) {
-			if g.panelSeen[i] == g.stamp {
-				continue
-			}
-
-			g.panelSeen[i] = g.stamp
-		} else {
-			if g.endSeen[i-len(g.panelSeen)] == g.stamp {
-				continue
-			}
-
-			g.endSeen[i-len(g.panelSeen)] = g.stamp
+		seen, k := g.panelSeen, i
+		if i >= len(g.panelSeen) {
+			seen, k = g.endSeen, i-len(g.panelSeen)
 		}
+
+		if seen[k] == g.stamp {
+			if !look() {
+				return false
+			}
+
+			continue
+		}
+
+		seen[k] = g.stamp
 
 		if !fn(i) {
 			return false
@@ -172,4 +177,44 @@ func (g *pocketGrid) cell(cell int, fn func(i int) bool) bool {
 	}
 
 	return true
+}
+
+// crossesProperly reports whether two segments cross at a point clear of the
+// ends of both by more than onLineToleranceM.
+func crossesProperly(p, q, a, b geo.Point2D) bool {
+	d, e := minus(q, p), minus(b, a)
+	sa, sb := crossZ(d, minus(a, p)), crossZ(d, minus(b, p))
+
+	if sa > 0 && sb > 0 || sa < 0 && sb < 0 {
+		return false // both ends of a-b on one side: the common case
+	}
+
+	pq, ab := math.Sqrt(d.X*d.X+d.Y*d.Y), math.Sqrt(e.X*e.X+e.Y*e.Y)
+	if pq <= onLineToleranceM || ab <= onLineToleranceM {
+		return false
+	}
+
+	apart := func(s, t, length float64) bool {
+		tol := onLineToleranceM * length
+		return s > tol && t < -tol || s < -tol && t > tol
+	}
+
+	return apart(sa, sb, pq) && apart(crossZ(e, minus(p, a)), crossZ(e, minus(q, a)), ab)
+}
+
+// passesThrough reports whether a segment passes a point between its ends.
+func passesThrough(v, p, q geo.Point2D) bool {
+	const tol2 = onLineToleranceM * onLineToleranceM
+
+	vp, vq, d := minus(v, p), minus(v, q), minus(q, p)
+	if vp.X*vp.X+vp.Y*vp.Y <= tol2 || vq.X*vq.X+vq.Y*vq.Y <= tol2 {
+		return false
+	}
+
+	// Nearer the line than the tolerance, and between the ends.
+	c := crossZ(d, vp)
+	length2 := d.X*d.X + d.Y*d.Y
+	along := d.X*vp.X + d.Y*vp.Y
+
+	return c*c <= tol2*length2 && along >= 0 && along <= length2
 }

@@ -542,16 +542,8 @@ func (sh *pocketShape) build(o *legObstacle) {
 	sh.kept, sh.facade, sh.flank = sh.kept[:0], sh.facade[:0], sh.flank[:0]
 	sh.panels, sh.ends, sh.endVertex = sh.panels[:0], sh.ends[:0], sh.endVertex[:0]
 
-	for _, panel := range o.panels {
-		a, b := min(sh.canon[panel.a], sh.canon[panel.b]), max(sh.canon[panel.a], sh.canon[panel.b])
-		if a == b || o.placed[a].hidden && o.placed[b].hidden || slices.Contains(sh.kept, [2]int{a, b}) {
-			continue
-		}
-
-		sh.kept = append(sh.kept, [2]int{a, b})
-		sh.facade = append(sh.facade, panel.facade)
-		sh.flank = append(sh.flank, panel.atReceiver && !panel.facade)
-		sh.panels = append(sh.panels, [2]geo.Point2D{o.vertices[a].at, o.vertices[b].at})
+	if sh.ok = sh.keepPanels(o); !sh.ok {
+		return
 	}
 
 	used := make([]bool, len(o.vertices))
@@ -586,6 +578,37 @@ func (sh *pocketShape) build(o *legObstacle) {
 	for i, spokes := range sh.spokes {
 		sh.shutAt[i] = isShut(spokes)
 	}
+}
+
+// keepPanels lists the panels in the way, each pair of corners once, the first
+// panel between them in the obstacle's order: none of no length, none between
+// corners behind the wall a leg bounces off. The set only tells whether a pair
+// is kept already, never the order. Each panel is looked at once, and charged:
+// it reports false past the budget.
+func (sh *pocketShape) keepPanels(o *legObstacle) bool {
+	once := make(map[[2]int]struct{}, len(o.panels))
+
+	for _, panel := range o.panels {
+		if !sh.chargeSetup() {
+			return false
+		}
+
+		ends := [2]int{min(sh.canon[panel.a], sh.canon[panel.b]), max(sh.canon[panel.a], sh.canon[panel.b])}
+		if ends[0] == ends[1] || o.placed[ends[0]].hidden && o.placed[ends[1]].hidden {
+			continue
+		}
+
+		if _, kept := once[ends]; kept {
+			continue
+		}
+
+		once[ends] = struct{}{}
+		sh.kept, sh.facade = append(sh.kept, ends), append(sh.facade, panel.facade)
+		sh.flank = append(sh.flank, panel.atReceiver && !panel.facade)
+		sh.panels = append(sh.panels, [2]geo.Point2D{o.vertices[ends[0]].at, o.vertices[ends[1]].at})
+	}
+
+	return true
 }
 
 // shut reports whether all the gaps at a corner are narrow (markNarrow).
@@ -635,11 +658,12 @@ func isNarrow(lower, upper geo.Point2D) bool {
 }
 
 // start joins the corners (joinNearCorners), and reports false where the
-// setup is past the budget. Joining tries each corner against itself at least,
-// so the setup costs this much at least: where that alone is past the budget,
-// it does not start.
+// setup is past the budget. It charges a unit for each corner the shape lists,
+// and joining tries each corner against itself at least, so the setup costs
+// this much at least: where that alone is past the budget, it does not start.
+// Each panel is charged as build looks at it.
 func (sh *pocketShape) start(o *legObstacle) bool {
-	sh.setupWork = len(o.panels) + len(o.vertices)
+	sh.setupWork = len(o.vertices)
 	if sh.setupWork+len(o.vertices) > pocketBudget {
 		sh.setupWork += len(o.vertices)
 
@@ -832,8 +856,8 @@ func (sh *pocketShape) crossesItself() bool {
 	for i, panel := range sh.panels {
 		ends := sh.kept[i]
 
-		sh.grid.near(panel[0], panel[1], func(k int) bool {
-			if sh.setupWork++; sh.setupWork > pocketBudget {
+		sh.grid.near(panel[0], panel[1], sh.chargeSetup, func(k int) bool {
+			if !sh.chargeSetup() {
 				crosses = true // past the budget: the shape is not made
 
 				return false
@@ -850,12 +874,20 @@ func (sh *pocketShape) crossesItself() bool {
 			return !crosses
 		})
 
-		if crosses {
-			return true
+		if crosses || sh.setupWork > pocketBudget {
+			return true // past the budget, it is not made either
 		}
 	}
 
 	return false
+}
+
+// chargeSetup charges a unit of the shape's setup, and reports false once the
+// setup is past the budget.
+func (sh *pocketShape) chargeSetup() bool {
+	sh.setupWork++
+
+	return sh.setupWork <= pocketBudget
 }
 
 // isConnected reports whether the panels form one piece. Where they do not,
@@ -912,46 +944,6 @@ func angleBefore(a, b geo.Point2D) bool {
 	return crossZ(a, b) > 0
 }
 
-// crossesProperly reports whether two segments cross at a point clear of the
-// ends of both by more than onLineToleranceM.
-func crossesProperly(p, q, a, b geo.Point2D) bool {
-	d, e := minus(q, p), minus(b, a)
-	sa, sb := crossZ(d, minus(a, p)), crossZ(d, minus(b, p))
-
-	if sa > 0 && sb > 0 || sa < 0 && sb < 0 {
-		return false // both ends of a-b on one side: the common case
-	}
-
-	pq, ab := math.Sqrt(d.X*d.X+d.Y*d.Y), math.Sqrt(e.X*e.X+e.Y*e.Y)
-	if pq <= onLineToleranceM || ab <= onLineToleranceM {
-		return false
-	}
-
-	apart := func(s, t, length float64) bool {
-		tol := onLineToleranceM * length
-		return s > tol && t < -tol || s < -tol && t > tol
-	}
-
-	return apart(sa, sb, pq) && apart(crossZ(e, minus(p, a)), crossZ(e, minus(q, a)), ab)
-}
-
-// passesThrough reports whether a segment passes a point between its ends.
-func passesThrough(v, p, q geo.Point2D) bool {
-	const tol2 = onLineToleranceM * onLineToleranceM
-
-	vp, vq, d := minus(v, p), minus(v, q), minus(q, p)
-	if vp.X*vp.X+vp.Y*vp.Y <= tol2 || vq.X*vq.X+vq.Y*vq.Y <= tol2 {
-		return false
-	}
-
-	// Nearer the line than the tolerance, and between the ends.
-	c := crossZ(d, vp)
-	length2 := d.X*d.X + d.Y*d.Y
-	along := d.X*vp.X + d.Y*vp.Y
-
-	return c*c <= tol2*length2 && along >= 0 && along <= length2
-}
-
 // sees reports whether the straight way between two nodes runs through no panel
 // and past no corner. It looks in the scene's own coordinates, where the
 // shape is, and what two corners see is kept with the shape.
@@ -993,7 +985,13 @@ func (p *pocketSearch) seesBetween(a, b geo.Point2D, toReceiver bool) bool {
 		return free
 	}
 
-	sh.grid.near(a, b, try)
+	// Every cell the way passes through is charged, empty or not, and every
+	// panel or corner it looks at again there.
+	sh.grid.near(a, b, func() bool {
+		p.charge(1)
+
+		return !p.over
+	}, try)
 
 	return free
 }
@@ -1208,19 +1206,24 @@ func (p *pocketSearch) push(s int, distM float64, prev int) {
 }
 
 // pocketBudget is the most work one search round one obstacle may spend on
-// one path, in tests of a panel or a corner against a straight way, corners
-// tried as neighbours, states expanded and ways relaxed. Past it the obstacle
-// keeps one corner (singleCorner), as one the classes cannot be counted round.
+// one path, in tests of a panel or a corner against a straight way, cells of
+// the grid a way passes through and what it looks at there again, panels and
+// corners looked at in making the shape, corners tried as neighbours, states
+// expanded and ways relaxed. Past it the obstacle keeps one corner
+// (singleCorner), as one the classes cannot be counted round.
 //
-// Measured on an Apple M5 Pro (2026-12-20), the search spends about 1.5e8 to
+// Measured on an Apple M5 Pro (2026-12-20), the search spends about 1.35e8 to
 // 1.8e8 of these a second. The 5,000 random pockets of
-// TestPocketWaysAreTheShortestOfTheirClass need at most 1,685; the court and
-// the coil of BenchmarkPocketPath 612 and 777; the sawtooth blocks of
-// BenchmarkPocketBlock 94,197 at 300 corners, 1.06e6 at 1,000 and 1.14e7 at
-// 3,000 (83 ms); the wall zigzagging along the line of BenchmarkPocketZigzag
-// 4.4e5 at 200 corners, 3.1e7 at 1,000 and 2.24e8 at 2,000 (1.2 s). 2^29,
-// 5.4e8, leaves every one of these inside by more than twice, and holds a
-// search to about 3 s; the same wall with 20,000 corners passes it.
+// TestPocketWaysAreTheShortestOfTheirClass need at most 1,743; the court and
+// the coil of BenchmarkPocketPath 647 and 815; the sawtooth blocks of
+// BenchmarkPocketBlock 110,720 at 300 corners, 1.27e6 at 1,000 and 1.29e7 at
+// 3,000 (96 ms), and the same with a court of a square kilometre, whose ways
+// cross many empty cells, 1.55e6 at 1,000 and 1.35e7 at 3,000 (99 ms); the
+// wall zigzagging along the line of BenchmarkPocketZigzag 5.0e5 at 200
+// corners, 3.2e7 at 1,000 and 2.28e8 at 2,000 (1.4 s). 2^29, 5.4e8, leaves
+// every one of these inside by more than twice, and holds a search to about
+// 3.5 s; the same wall with 20,000 corners passes it in 3.0 s, the block with
+// 20,000 in 3.4 s.
 const pocketBudget = 1 << 29
 
 // charge adds work to what the search has spent on this path, and marks it

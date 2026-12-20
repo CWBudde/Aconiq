@@ -12,8 +12,30 @@ import (
 // into a sawtooth of small steps, about n corners in all: a block merged from
 // many houses, as CityGML and OSM give them.
 func jaggedBlock(n int) []BarrierSegment {
-	ring := uShapedRing()
+	return jagged(uShapedRing(), n)
+}
 
+// jaggedCourt is a U-shaped block with a court of about a square kilometre,
+// the receiver in its corner by the entrance, its walls broken into a sawtooth
+// of about n corners: the grid's cells are mostly empty, and a way across the
+// court passes through hundreds of them.
+func jaggedCourt(n int) []BarrierSegment {
+	return jagged([]geo.Point2D{
+		{X: 50, Y: -20},
+		{X: 60, Y: -20},
+		{X: 60, Y: 1000},
+		{X: 1000, Y: 1000},
+		{X: 1000, Y: -20},
+		{X: 1010, Y: -20},
+		{X: 1010, Y: 1010},
+		{X: 50, Y: 1010},
+		{X: 50, Y: -20},
+	}, n)
+}
+
+// jagged is a ring with every wall broken into a sawtooth of small steps,
+// about n corners in all.
+func jagged(ring []geo.Point2D, n int) []BarrierSegment {
 	perimeter := 0.0
 	for i := range len(ring) - 1 {
 		perimeter += geo.Distance(ring[i], ring[i+1])
