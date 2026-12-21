@@ -351,6 +351,11 @@ function RunSetupForm({
     sourceReview.status === "ready"
       ? sourceReview.proposedCount
       : modelProposedSources;
+  // The proposed sources the run leaves out as another standard's: neither
+  // computed nor gated, but still in the model. Only the run can say which,
+  // so there is no count until it has answered.
+  const leftOutProposedSources =
+    sourceReview.status === "ready" ? sourceReview.leftOutProposedCount : 0;
   // The run would refuse its sources whatever the user ticks — a source
   // marked as both road and rail — so the refusal is shown and the run held.
   const sourcesRefused =
@@ -753,6 +758,17 @@ function RunSetupForm({
                 {sourceReview.status === "ready"
                   ? m.msg_proposed_sources_run({ count: proposedSources })
                   : m.msg_proposed_sources_model({ count: proposedSources })}
+              </p>
+            ) : null}
+            {/* And the ones it leaves out, in a sentence of their own: the
+                  run computes none of them, so the sentence above leaves them
+                  unnamed, and a run that leaves out every one would otherwise
+                  say nothing of what the model holds. */}
+            {facadeNormative && leftOutProposedSources > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {m.msg_proposed_sources_left_out({
+                  count: leftOutProposedSources,
+                })}
               </p>
             ) : null}
             {receiverMode !== "facade" && unconfirmedOptInOffered ? (

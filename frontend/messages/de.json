@@ -923,6 +923,16 @@
       }
     }
   ],
+  "msg_proposed_sources_left_out": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Diese Berechnung lässt {count} aus Bildmaterial abgezeichnete Quelle aus, die noch ein Vorschlag ist: Sie wird nach einer anderen Norm berechnet.",
+        "countPlural=other": "Diese Berechnung lässt {count} aus Bildmaterial abgezeichnete Quellen aus, die noch Vorschläge sind: Sie werden nach einer anderen Norm berechnet."
+      }
+    }
+  ],
   "msg_facade_incomplete": "Mindestens ein Gebäude und einen Abstand größer als 0 m angeben.",
   "msg_facade_opt_in_required": "Eine normative Norm rechnet an erzeugten Fassadenpunkten nur mit dieser Zustimmung: Sie bleiben Vorschläge, bis jemand sie bestätigt.",
   "action_facade_elevation": "Fassadenansicht",

@@ -46,6 +46,7 @@ function answer(
     excluded_ids: [],
     left_out_ids: [],
     proposed_count: 0,
+    left_out_proposed_count: 0,
     rejected_count: 0,
     metadata: {},
     ...overrides,
@@ -64,7 +65,11 @@ describe("useSourceReview", () => {
   it("answers with the run's count, and the sources it leaves out", async () => {
     review.respond = () =>
       Promise.resolve(
-        answer({ left_out_ids: ["traced-rail"], excluded_ids: ["gone"] }),
+        answer({
+          left_out_ids: ["traced-rail"],
+          left_out_proposed_count: 1,
+          excluded_ids: ["gone"],
+        }),
       );
     const { result } = renderHook(() => useSourceReview("rls19-road", {}));
 
@@ -73,6 +78,7 @@ describe("useSourceReview", () => {
       expect(result.current).toEqual({
         status: "ready",
         proposedCount: 0,
+        leftOutProposedCount: 1,
         excludedIds: ["gone"],
         leftOutIds: ["traced-rail"],
       });

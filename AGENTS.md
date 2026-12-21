@@ -175,7 +175,8 @@ worth knowing before writing browser-mode code:
   `rejected` sources for the caller to leave out (`excluded_ids`), and refuses a normative run over
   a `proposed` one it computes unless `allow_unconfirmed` is set, in the run's words. It names the
   sources the run leaves out as another standard's apart, in `left_out_ids` — a proposed one among
-  them is neither refused nor counted — through `roadrail.RunLeaveOut`, the rule `aconiq run`
+  them is neither refused nor counted in `proposed_count`, but in `left_out_proposed_count`, which
+  the run dialog names — through `roadrail.RunLeaveOut`, the rule `aconiq run`
   passes too: for `rls19-road` the rail sources, refusing a source marked as both road and rail
   ahead of the gate; for `schall03`, which it answers for although it does not run it, the roads,
   plants and flight tracks when the request's `params` resolve `schall03_engine` to the normative

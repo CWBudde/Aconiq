@@ -184,6 +184,7 @@ function reviewAnswer(
     excluded_ids: [],
     left_out_ids: [],
     proposed_count: 0,
+    left_out_proposed_count: 0,
     rejected_count: 0,
     metadata: {},
   };

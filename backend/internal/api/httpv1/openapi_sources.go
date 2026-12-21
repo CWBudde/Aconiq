@@ -59,7 +59,8 @@ func openapiSourcePathItems() map[string]any {
 					"(`excluded_ids`), the sources it leaves out as another standard's (`left_out_ids` — under " +
 					"`rls19-road` the rail sources, under a `schall03` run whose `schall03_engine` resolves to the " +
 					"normative chain the roads, plants and flight tracks), and how many `proposed` sources it " +
-					"computes (`proposed_count`); a proposed source it leaves out is neither counted nor gated. " +
+					"computes (`proposed_count`); a proposed source it leaves out is neither counted there nor " +
+					"gated, and is counted apart (`left_out_proposed_count`), since the model still holds it. " +
 					"A normative run over a proposed source it computes is refused unless `allow_unconfirmed` is " +
 					"set, and a source the run can neither compute nor leave out — one marked as both road and rail " +
 					"under `rls19-road` — is refused ahead of that, in the run's words. The run dialog asks it with " +
@@ -207,7 +208,7 @@ func openapiReviewSourcesSchemas() map[string]any {
 		"ReviewSourcesResponse": map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
-			"required":             []string{"excluded_ids", "left_out_ids", "proposed_count", "rejected_count", "metadata"},
+			"required":             []string{"excluded_ids", "left_out_ids", "proposed_count", "left_out_proposed_count", "rejected_count", "metadata"},
 			"properties": map[string]any{
 				"excluded_ids": ids("The `rejected` sources the run leaves out, in model order."),
 				"left_out_ids": ids("The sources the run leaves out as another standard's, apart from the rejected ones."),
@@ -215,6 +216,12 @@ func openapiReviewSourcesSchemas() map[string]any {
 					"type":        "integer",
 					"minimum":     0,
 					"description": "The `proposed` sources the run computes; one it leaves out is not counted.",
+				},
+				"left_out_proposed_count": map[string]any{
+					"type":    "integer",
+					"minimum": 0,
+					"description": "The `proposed` sources among `left_out_ids`: the run neither computes nor gates " +
+						"them, and records them nowhere, but the model still holds them.",
 				},
 				"rejected_count": map[string]any{
 					"type":        "integer",

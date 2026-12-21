@@ -614,11 +614,15 @@ export interface ReviewSourcesRequest {
  * ones (`roadrail.RunLeaveOut`): under `rls19-road` the rail sources, under a
  * `schall03` run whose engine resolves to the normative chain the roads,
  * plants and flight tracks, and empty under any other run.
+ * `left_out_proposed_count` counts the proposed sources among them, which
+ * `proposed_count` does not: the run never computes them, though the model
+ * holds them.
  */
 export interface ReviewSourcesResponse {
   excluded_ids: string[];
   left_out_ids: string[];
   proposed_count: number;
+  left_out_proposed_count: number;
   rejected_count: number;
   metadata: Record<string, string>;
 }

@@ -108,11 +108,12 @@ type reviewSourcesRequest struct {
 }
 
 type reviewSourcesResponse struct {
-	ExcludedIDs   []string          `json:"excluded_ids"`
-	LeftOutIDs    []string          `json:"left_out_ids"`
-	ProposedCount int               `json:"proposed_count"`
-	RejectedCount int               `json:"rejected_count"`
-	Metadata      map[string]string `json:"metadata"`
+	ExcludedIDs          []string          `json:"excluded_ids"`
+	LeftOutIDs           []string          `json:"left_out_ids"`
+	ProposedCount        int               `json:"proposed_count"`
+	LeftOutProposedCount int               `json:"left_out_proposed_count"`
+	RejectedCount        int               `json:"rejected_count"`
+	Metadata             map[string]string `json:"metadata"`
 }
 
 // handleReviewSources answers which of a run's sources it would compute, in
@@ -175,6 +176,7 @@ func (in reviewSourcesRequest) request() sourcereview.Request {
 func reviewSourcesResponseOf(resp sourcereview.Response) reviewSourcesResponse {
 	return reviewSourcesResponse{
 		ExcludedIDs: resp.ExcludedIDs, LeftOutIDs: resp.LeftOutIDs,
-		ProposedCount: resp.ProposedCount, RejectedCount: resp.RejectedCount, Metadata: resp.Metadata,
+		ProposedCount: resp.ProposedCount, LeftOutProposedCount: resp.LeftOutProposedCount,
+		RejectedCount: resp.RejectedCount, Metadata: resp.Metadata,
 	}
 }

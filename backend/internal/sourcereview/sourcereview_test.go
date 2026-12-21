@@ -182,10 +182,24 @@ func TestReviewDoesNotGateTheSourcesTheStandardLeavesOut(t *testing.T) {
 		t.Errorf("Review = %+v, want other-1 and other-3 left out, other-2 rejected, nothing proposed", got)
 	}
 
+	// The model still holds the proposed one the run leaves out, and Review
+	// counts it apart: only other-1 is proposed, other-3 carries no status and
+	// the rejected other-2 is only rejected.
+	if got.LeftOutProposed != 1 {
+		t.Errorf("LeftOutProposed = %d, want 1: other-1", got.LeftOutProposed)
+	}
+
 	// A proposed source the run computes is still refused, and counted alone.
 	_, err = sourcereview.Review(model(source("s1", "proposed"), source("other-1", "proposed")), normative, false, leaveOut(&seen))
 	if err == nil || !strings.Contains(err.Error(), "1 proposed source(s)") {
 		t.Errorf("err = %v, want the refusal of the one proposed source the run computes", err)
+	}
+
+	// Opted in, the run computes the one and leaves the other out, and each
+	// is counted on its own side.
+	got, err = sourcereview.Review(model(source("s1", "proposed"), source("other-1", "proposed")), normative, true, leaveOut(&seen))
+	if err != nil || got.Proposed != 1 || got.LeftOutProposed != 1 {
+		t.Errorf("Review = %+v, %v; want one proposed source computed and one left out", got, err)
 	}
 }
 

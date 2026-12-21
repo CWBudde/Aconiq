@@ -50,13 +50,15 @@ export type SourceReviewState =
   /** The answer for the current question is not in yet. */
   | { status: "pending" }
   /**
-   * How many proposed sources the run would compute, and the sources it
-   * leaves out: the rejected ones and those it leaves out as another
-   * standard's — the ones its automatic grid is not laid over.
+   * How many proposed sources the run would compute, how many it leaves out
+   * as another standard's, and the sources it leaves out: the rejected ones
+   * and those it leaves out as another standard's — the ones its automatic
+   * grid is not laid over.
    */
   | {
       status: "ready";
       proposedCount: number;
+      leftOutProposedCount: number;
       excludedIds: string[];
       leftOutIds: string[];
     }
@@ -138,6 +140,7 @@ export function useSourceReview(
               state: {
                 status: "ready",
                 proposedCount: resp.proposed_count,
+                leftOutProposedCount: resp.left_out_proposed_count,
                 excludedIds: resp.excluded_ids,
                 leftOutIds: resp.left_out_ids,
               },

@@ -923,6 +923,16 @@
       }
     }
   ],
+  "msg_proposed_sources_left_out": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "This run leaves out {count} source traced from imagery that is still proposed: another standard computes it.",
+        "countPlural=other": "This run leaves out {count} sources traced from imagery that are still proposed: another standard computes them."
+      }
+    }
+  ],
   "msg_facade_incomplete": "Name at least one building and a spacing greater than 0 m.",
   "msg_facade_opt_in_required": "A normative standard runs over generated facade points only with this opt-in: they stay proposed until someone confirms them.",
   "action_facade_elevation": "Facade elevation",
