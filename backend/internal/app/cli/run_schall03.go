@@ -41,6 +41,12 @@ type schall03RunResult struct {
 	// yard; nil unless Rangier.
 	RangierSummary *schall03.RangierSummary
 
+	// LeftOutSourceCount is how many sources of other standards the
+	// normative scene left out of the model. The run summary counts them at
+	// its top level, so that a run without a yard, which writes no
+	// RangierSummary, counts them too.
+	LeftOutSourceCount int
+
 	// PocketBudgetFallbacks is how many searches round a pocket, one per
 	// obstacle and path, passed their work budget and kept one corner of the
 	// obstacle, summed over the receivers in their order (deviation 8).
@@ -220,6 +226,8 @@ func prepareSchall03Normative(input runModuleInput, options schall03RunOptions) 
 		SourceCount: len(scene.Segments) + len(scene.RangierSources),
 		Layout:      layout,
 		Rangier:     normativeScene.HasRangier(),
+
+		LeftOutSourceCount: len(scene.LeftOutSources),
 	}
 
 	if result.Rangier {

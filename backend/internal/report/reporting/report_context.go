@@ -50,6 +50,11 @@ type reportContext struct {
 	SourceProposedCount string `json:"source_proposed_count,omitempty"`
 	SourceRejectedCount string `json:"source_rejected_count,omitempty"`
 
+	// LeftOutSourceCount is how many sources of other standards the run left
+	// out of the model, empty when it left none out. Only the count: the run
+	// summary does not name them, run.log does.
+	LeftOutSourceCount string `json:"left_out_source_count,omitempty"`
+
 	InputFiles      []inputFileView `json:"input_files"`
 	ModelSourcePath string          `json:"model_source_path,omitempty"`
 	ModelFeatureCnt string          `json:"model_feature_count,omitempty"`

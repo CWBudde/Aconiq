@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -151,10 +152,33 @@ func applyRunSummary(ctx *reportContext, summary runSummaryEnvelope) {
 	ctx.FacadeRejectedCount = optionalIntString(summary.FacadeRejectedCount)
 	ctx.SourceProposedCount = optionalIntString(summary.SourceProposedCount)
 	ctx.SourceRejectedCount = optionalIntString(summary.SourceRejectedCount)
+	ctx.LeftOutSourceCount = leftOutSourceCount(summary)
 
 	if summary.Schall03Rangier != nil {
 		ctx.Rangier = buildRangierView(*summary.Schall03Rangier)
 	}
+}
+
+// leftOutSourceCount is the run-level count of the sources of other standards
+// a run left out, or "" when it left none out. The summary's top-level key
+// wins; a Schall 03 yard summary that predates it counts them in its yard
+// block alone. A zero is stated nowhere above the yard section, as a run that
+// left nothing out writes no top-level key.
+func leftOutSourceCount(summary runSummaryEnvelope) string {
+	count := 0
+
+	switch {
+	case summary.LeftOutSourceCount != nil:
+		count = *summary.LeftOutSourceCount
+	case summary.Schall03Rangier != nil:
+		count = summary.Schall03Rangier.LeftOutSourceCount
+	}
+
+	if count <= 0 {
+		return ""
+	}
+
+	return strconv.Itoa(count)
 }
 
 func formatTime(value time.Time) string {

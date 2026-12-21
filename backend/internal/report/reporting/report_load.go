@@ -42,6 +42,11 @@ type runSummaryEnvelope struct {
 	SourceProposedCount *int
 	SourceRejectedCount *int
 
+	// LeftOutSourceCount is the sources of other standards the run left out
+	// of the model; absent when it left none out, and on a Schall 03 yard
+	// summary written before the key, which counts them in its yard block.
+	LeftOutSourceCount *int
+
 	// Schall03Rangier is what a Schall 03 run over a Rangier- oder
 	// Umschlagbahnhof states about its yard; absent on any other run.
 	Schall03Rangier *rangierSummaryEnvelope
@@ -206,6 +211,8 @@ func loadRunSummary(path string) (runSummaryEnvelope, bool, error) {
 
 		SourceProposedCount: optionalInt(parsed["source_proposed_count"]),
 		SourceRejectedCount: optionalInt(parsed["source_rejected_count"]),
+
+		LeftOutSourceCount: optionalInt(parsed["left_out_source_count"]),
 	}
 	if hashText, ok := parsed["output_hash"].(string); ok {
 		out.OutputHash = strings.TrimSpace(hashText)
