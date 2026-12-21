@@ -190,7 +190,9 @@ build:
 # Build the WebAssembly computation kernel (outputs to frontend/public/)
 wasm-build:
     cd backend && GOOS=js GOARCH=wasm go build -o ../frontend/public/aconiq.wasm ./cmd/wasm
-    cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" frontend/public/wasm_exec.js
+    # install, not cp: GOROOT's copy is read-only, and cp keeps the mode, so a
+    # second run could not overwrite the file the first one wrote.
+    install -m 644 "$(go env GOROOT)/lib/wasm/wasm_exec.js" frontend/public/wasm_exec.js
 
 # Build the frontend for the WASM browser demo (no HTTP backend)
 fe-build-wasm: wasm-build
