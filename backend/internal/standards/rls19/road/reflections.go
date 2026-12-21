@@ -264,6 +264,11 @@ type reflectorField struct {
 	// houses holds, per building class, the walls of that building.
 	houses map[int32]*geo.House
 
+	// buildingWalls holds, per building class, the indices of that building's
+	// walls in walls, in order: the walls a receiver linked to it may be moved
+	// onto (onOwnFacade), found without a walk over every wall of the field.
+	buildingWalls map[int32][]int
+
 	// all is 0..len(walls)-1, the candidate list that narrows nothing. It is
 	// held rather than built so that the unindexed path allocates nothing per
 	// call either.
@@ -284,6 +289,7 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 	classOf := make(map[string]int32)
 	buildingOf := make(map[string]int32)
 	houses := make(map[int32]*geo.House)
+	buildingWalls := make(map[int32][]int)
 
 	for i := range walls {
 		class, ok := classOf[walls[i].ownerID]
@@ -309,6 +315,7 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 
 		walls[i].buildingClass = building
 		houses[building].AddWall(walls[i].ownerID, walls[i].a, walls[i].b)
+		buildingWalls[building] = append(buildingWalls[building], i)
 	}
 
 	field := reflectorField{
@@ -316,12 +323,13 @@ func newReflectorField(reflectors []Reflector) reflectorField {
 		grid: buildBBoxGrid(len(walls), func(i int) (geo.BBox, bool) {
 			return walls[i].bbox, walls[i].bbox.IsFinite() && walls[i].bbox.IsValid()
 		}),
-		classOf:    classOf,
-		buildingOf: buildingOf,
-		houses:     houses,
-		all:        appendAllIndices(nil, len(walls)),
-		bounds:     geo.BBox{},
-		boundsOK:   false,
+		classOf:       classOf,
+		buildingOf:    buildingOf,
+		houses:        houses,
+		buildingWalls: buildingWalls,
+		all:           appendAllIndices(nil, len(walls)),
+		bounds:        geo.BBox{},
+		boundsOK:      false,
 	}
 
 	if len(walls) > 0 {

@@ -570,7 +570,8 @@ func TestOwnFacadeStaysOutOfTheConfigJSON(t *testing.T) {
 
 // A receiver on a facade rounds to a nanometre in front of it or behind it, and
 // a saved model may put it a centimetre behind. None of that takes away what
-// the house across the street reflects to it, or the street itself.
+// the house across the street reflects to it, or the street itself: a
+// centimetre behind it is computed on it (onOwnFacade), to the bit.
 func TestLinkedFacade_RoundingKeepsTheReflectionAcross(t *testing.T) {
 	t.Parallel()
 
@@ -592,22 +593,22 @@ func TestLinkedFacade_RoundingKeepsTheReflectionAcross(t *testing.T) {
 		t.Fatalf("the house across adds %+.3f dB: the scene tests nothing", want-free)
 	}
 
-	for behindM, toleranceDB := range map[float64]float64{0: 1e-6, 1e-9: 1e-6, behindFacadeM: behindToleranceDB} {
-		if got := level(behindM, house, across); !(math.Abs(got-want) <= toleranceDB) {
+	on := level(0, house, across)
+
+	for _, behindM := range []float64{0, 1e-9} {
+		if got := level(behindM, house, across); !(math.Abs(got-want) <= 1e-6) {
 			t.Errorf("%g m behind the facade: %.6f dB, want %.6f dB", behindM, got, want)
 		}
 	}
+
+	if got := level(behindFacadeM, house, across); got != on {
+		t.Errorf("%g m behind the facade: %.9f dB, on it %.9f dB: want the point on it", behindFacadeM, got, on)
+	}
 }
 
-const (
-	// behindFacadeM is how far behind its facade a linked point may lie in a
-	// model saved with seven decimals of a degree.
-	behindFacadeM = 0.01
-
-	// behindToleranceDB is for the same point on its facade and
-	// behindFacadeM behind it: the distance alone moves a level that little.
-	behindToleranceDB = 0.01
-)
+// behindFacadeM is how far behind its facade a linked point may lie in a
+// model saved with seven decimals of a degree.
+const behindFacadeM = 0.01
 
 // behindReceiver is a receiver behindFacadeM behind the facade on
 // y = ownFacadeY.
@@ -618,8 +619,19 @@ func behindReceiver(x float64, link *geo.FacadeKey) geo.PointReceiver {
 	return receiver
 }
 
-// A linked point a centimetre behind its facade is not shielded by it: a lone
-// house reads free field from there too, at a road and at a Parkplatz.
+// onFacadeReceiver is a receiver on the facade on y = ownFacadeY, where
+// onOwnFacade puts behindReceiver(x, link) for a facade from x = -5 or from a
+// vertex at a whole metre: the same bits.
+func onFacadeReceiver(x float64, link *geo.FacadeKey) geo.PointReceiver {
+	receiver := facadeReceiver(x, link)
+	receiver.Point.Y = ownFacadeY
+
+	return receiver
+}
+
+// A linked point a centimetre behind its facade is computed on it
+// (onOwnFacade), to the bit, and a lone house reads free field there, at a road
+// and at a Parkplatz.
 func TestLinkedFacade_BehindTheFacadeIsFreeField(t *testing.T) {
 	t.Parallel()
 
@@ -632,10 +644,13 @@ func TestLinkedFacade_BehindTheFacadeIsFreeField(t *testing.T) {
 		sources := []RoadSource{sampleSource()}
 
 		for _, x := range []float64{-4, 0, 3} {
-			free := linkedLevel(t, behindReceiver(x, nil), sources, facadeScene{})
-			linked := linkedLevel(t, behindReceiver(x, link), sources, facadeScene{buildings: []Building{house}})
+			scene := facadeScene{buildings: []Building{house}}
+			free := linkedLevel(t, onFacadeReceiver(x, nil), sources, facadeScene{})
+			on := linkedLevel(t, onFacadeReceiver(x, link), sources, scene)
+			linked := linkedLevel(t, behindReceiver(x, link), sources, scene)
 
-			assertSameLevel(t, fmt.Sprintf("x = %g, against free field", x), linked, free)
+			assertBehindIsOn(t, fmt.Sprintf("x = %g", x), linked, on)
+			assertSameLevel(t, fmt.Sprintf("x = %g, against free field", x), on, free)
 		}
 	})
 
@@ -647,10 +662,12 @@ func TestLinkedFacade_BehindTheFacadeIsFreeField(t *testing.T) {
 		west.BuildingRef, east.BuildingRef = "house", "house"
 
 		sources := []RoadSource{sampleSource()}
-		free := linkedLevel(t, behindReceiver(1, nil), sources, facadeScene{})
-		linked := linkedLevel(t, behindReceiver(1, link), sources, facadeScene{buildings: []Building{west, east}})
+		scene := facadeScene{buildings: []Building{west, east}}
+		free := linkedLevel(t, onFacadeReceiver(1, nil), sources, facadeScene{})
+		on := linkedLevel(t, onFacadeReceiver(1, link), sources, scene)
 
-		assertSameLevel(t, "against free field", linked, free)
+		assertBehindIsOn(t, "x = 1", linkedLevel(t, behindReceiver(1, link), sources, scene), on)
+		assertSameLevel(t, "against free field", on, free)
 	})
 
 	t.Run("projected coordinates", func(t *testing.T) {
@@ -675,15 +692,23 @@ func TestLinkedFacade_BehindTheFacadeIsFreeField(t *testing.T) {
 		receiver.Point = place(receiver.Point)
 		receiver.OwnFacade.From, receiver.OwnFacade.To = place(receiver.OwnFacade.From), place(receiver.OwnFacade.To)
 
+		// Where onOwnFacade puts it: as far along the placed facade, 0 m out.
+		onFacade := receiver
+		along, _ := foot(receiver.Point, placed.Footprint[0], placed.Footprint[1])
+		onFacade.Point = geo.FacadePoint(placed.Footprint[0], placed.Footprint[1], along, 0)
+
 		sources := []RoadSource{road}
-		free := linkedLevel(t, receiver, sources, facadeScene{})
-		assertSameLevel(t, "against free field", linkedLevel(t, receiver, sources, facadeScene{buildings: []Building{placed}}), free)
+		scene := facadeScene{buildings: []Building{placed}}
+		on := linkedLevel(t, onFacade, sources, scene)
+
+		assertBehindIsOn(t, "x = 1", linkedLevel(t, receiver, sources, scene), on)
+		assertSameLevel(t, "against free field", on, linkedLevel(t, onFacade, sources, facadeScene{}))
 	})
 
 	t.Run("parking lot", func(t *testing.T) {
 		t.Parallel()
 
-		level := func(buildings ...Building) float64 {
+		level := func(receiver geo.PointReceiver, buildings ...Building) float64 {
 			cfg := DefaultPropagationConfig()
 			cfg.Buildings = buildings
 			cfg.ParkingSources = []ParkingSource{{
@@ -691,7 +716,7 @@ func TestLinkedFacade_BehindTheFacadeIsFreeField(t *testing.T) {
 				MovementsPerSpaceDay: MovementRate(1), MovementsPerSpaceNight: MovementRate(0.1),
 			}}
 
-			outputs, err := ComputeReceiverOutputs([]geo.PointReceiver{behindReceiver(1, link)}, nil, nil, cfg)
+			outputs, err := ComputeReceiverOutputs([]geo.PointReceiver{receiver}, nil, nil, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -699,30 +724,43 @@ func TestLinkedFacade_BehindTheFacadeIsFreeField(t *testing.T) {
 			return outputs[0].Indicators.LrDay
 		}
 
-		assertSameLevel(t, "against free field", level(house), level())
+		on := level(onFacadeReceiver(1, link), house)
+
+		assertBehindIsOn(t, "x = 1", level(behindReceiver(1, link), house), on)
+		assertSameLevel(t, "against free field", on, level(onFacadeReceiver(1, link)))
 	})
 
 	// The facade of a courtyard is a wall of a hole, whose ring is a barrier of
-	// its own.
+	// its own. Its key runs as a canonical one does, out of the house on its
+	// right and so into the yard: onOwnFacade takes only a wall facing the
+	// key's way.
 	t.Run("courtyard", func(t *testing.T) {
 		t.Parallel()
 
-		yardLink := &geo.FacadeKey{BuildingRef: "block", From: geo.Point2D{X: 15, Y: 65}, To: geo.Point2D{X: -15, Y: 65}}
+		yardLink := &geo.FacadeKey{BuildingRef: "block", From: geo.Point2D{X: -15, Y: 65}, To: geo.Point2D{X: 15, Y: 65}}
 		sources := shortRoad(-10, 10, 50)
 		scene := facadeScene{buildings: []Building{yardBlock()}}
 
 		on := linkedLevel(t, yardReceiver(1, 65, yardLink), sources, scene)
 
 		behind := linkedLevel(t, yardReceiver(1, 65+behindFacadeM, yardLink), sources, scene)
-		if !(math.Abs(behind-on) <= behindToleranceDB) {
-			t.Errorf("behind the yard facade %.6f dB, on it %.6f dB", behind, on)
-		}
+		assertBehindIsOn(t, "behind the yard facade", behind, on)
 	})
 }
 
-// Only the own facade lets the sound through to a point behind it. The other
-// walls of the house shield, and so does everything else, as they do for a
-// point on the facade.
+// assertBehindIsOn holds a linked receiver behind its facade to the same
+// receiver on it, to the bit.
+func assertBehindIsOn(t *testing.T, what string, behind, on float64) {
+	t.Helper()
+
+	if behind != on {
+		t.Errorf("%s: behind the facade %.9f dB, on it %.9f dB (%+.9f dB): want the point on it", what, behind, on, behind-on)
+	}
+}
+
+// Only the own facade lets the sound through to a point behind it, which is
+// computed on it. The other walls of the house shield, and so does everything
+// else, as they do for a point on the facade.
 func TestLinkedFacade_BehindTheFacadeTheRestStillShields(t *testing.T) {
 	t.Parallel()
 
@@ -764,16 +802,16 @@ func TestLinkedFacade_BehindTheFacadeTheRestStillShields(t *testing.T) {
 			// exactly on a corner, and a centimetre decides whether it exists.
 			const x = 1.3
 
+			// Where onOwnFacade puts the point behind: x + 5 along the
+			// facade from x = -5, which rounds 1.3 a bit below itself.
 			onFacade := facadeReceiver(x, streetFacade("house", -5, 5))
-			onFacade.Point.Y = ownFacadeY
+			onFacade.Point = geo.FacadePoint(onFacade.OwnFacade.From, onFacade.OwnFacade.To, x+5, 0)
 
 			on := linkedLevel(t, onFacade, test.sources, test.scene)
 			behind := linkedLevel(t, behindReceiver(x, onFacade.OwnFacade), test.sources, test.scene)
 			free := linkedLevel(t, onFacade, test.sources, facadeScene{})
 
-			if !(math.Abs(behind-on) <= behindToleranceDB) {
-				t.Errorf("behind the facade %.6f dB, on it %.6f dB", behind, on)
-			}
+			assertBehindIsOn(t, name, behind, on)
 
 			if behind > free-3 {
 				t.Errorf("%.3f dB of shielding: the scene tests nothing", free-behind)
