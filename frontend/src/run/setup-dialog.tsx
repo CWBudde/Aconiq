@@ -744,9 +744,15 @@ function RunSetupForm({
                 {m.msg_receivers_placed({ count: receiverCount })}
               </p>
             ) : null}
+            {/* Whose count it is decides the sentence. Once the run has
+                  answered, it is the proposed sources the run computes — one
+                  it leaves out is not among them, so the model can hold more —
+                  and until then it is every proposed source in the model. */}
             {facadeNormative && proposedSources > 0 ? (
               <p className="text-xs text-muted-foreground">
-                {m.msg_proposed_sources({ count: proposedSources })}
+                {sourceReview.status === "ready"
+                  ? m.msg_proposed_sources_run({ count: proposedSources })
+                  : m.msg_proposed_sources_model({ count: proposedSources })}
               </p>
             ) : null}
             {receiverMode !== "facade" && unconfirmedOptInOffered ? (

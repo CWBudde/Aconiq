@@ -903,13 +903,23 @@
   "label_facade_courtyard": "Hoffassaden einbeziehen",
   "label_allow_unconfirmed": "Auch über unbestätigte Punkte rechnen",
   "msg_allow_unconfirmed_help": "Erzeugte Fassadenpunkte und aus Bildmaterial abgezeichnete Quellen sind Vorschläge, bis jemand sie bestätigt. Eine normative Berechnung lehnt sie ohne diese Zustimmung ab; ihre Anzahl wird dann mit dem Ergebnis festgehalten.",
-  "msg_proposed_sources": [
+  "msg_proposed_sources_model": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "{count} aus Bildmaterial abgezeichnete Quelle ist noch ein Vorschlag.",
-        "countPlural=other": "{count} aus Bildmaterial abgezeichnete Quellen sind noch Vorschläge."
+        "countPlural=one": "Das Modell enthält {count} aus Bildmaterial abgezeichnete Quelle, die noch ein Vorschlag ist.",
+        "countPlural=other": "Das Modell enthält {count} aus Bildmaterial abgezeichnete Quellen, die noch Vorschläge sind."
+      }
+    }
+  ],
+  "msg_proposed_sources_run": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Diese Berechnung umfasst {count} aus Bildmaterial abgezeichnete Quelle, die noch ein Vorschlag ist.",
+        "countPlural=other": "Diese Berechnung umfasst {count} aus Bildmaterial abgezeichnete Quellen, die noch Vorschläge sind."
       }
     }
   ],
