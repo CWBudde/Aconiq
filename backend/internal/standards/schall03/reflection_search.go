@@ -32,6 +32,16 @@ import (
 // reflects once at the joint. A single bounce on a joint counts for either
 // half.
 //
+// So has the last leg, from the last bounce to the receiver: a bounce within
+// coincidentBounceM of the receiver is no path either. A receiver on the line
+// of a wall, on a facade or on the corner where the neighbour's facade starts,
+// is met by the ray from every image over that wall at the receiver itself,
+// and the leg that is left is a rounding error, 0 m, 1e-15 m or, for a point
+// rounded onto the facade, 1e-7 m as it happens; FresnelCheck refuses only the
+// first, so that the reflection came and went with the last bits. A receiver
+// that close to a wall stands on it, and hears no reflection off it, as
+// Nr. 2.2.10 hears none off the facade its Immissionsort is on.
+//
 // What a scene holds in sequences is far more than what it holds in paths, so
 // the search passes over a wall that cannot belong to one. Every ground it has
 // for that is a condition above that fails whatever comes after, with a margin
@@ -45,7 +55,8 @@ import (
 // solved from a ray at a grazing angle is off by up to some micrometres.
 const searchMarginM = 1e-4
 
-// coincidentBounceM is how close two bounces are to be at one point.
+// coincidentBounceM is how close two bounces, or a bounce and the receiver,
+// are to be at one point.
 const coincidentBounceM = 1e-6
 
 // reflectionSearch finds the reflection paths to one receiver. It holds what
@@ -223,7 +234,7 @@ func (s *reflectionSearch) trace(image *mirrorImage, last int) (ReflectionPath, 
 		w := &s.walls[index]
 
 		bounce, ok := reflectionGeometry(image.points[k], next, w)
-		if !ok || (k < image.order && bounce.DOR <= coincidentBounceM) {
+		if !ok || bounce.DOR <= coincidentBounceM {
 			return ReflectionPath{}, false
 		}
 

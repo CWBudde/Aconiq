@@ -42,7 +42,8 @@ Generated: {{.GeneratedAt}}
 - Started: {{.StartedAt}}
 - Finished: {{.FinishedAt}}
 {{if .SourceCount}}- Source count: {{.SourceCount}}{{end}}
-{{if .ParkingSourceCount}}- Parking source count: {{.ParkingSourceCount}}{{end}}
+{{if .ParkingSourceCount}}- Parking source count: {{.ParkingSourceCount}}{{end}}{{if .LeftOutSourceCount}}
+- Sources of other standards left out: {{.LeftOutSourceCount}}{{end}}
 {{if .ReceiverCount}}- Receiver count: {{.ReceiverCount}}{{end}}
 {{if .GridWidth}}- Grid width: {{.GridWidth}}{{end}}
 {{if .GridHeight}}- Grid height: {{.GridHeight}}{{end}}

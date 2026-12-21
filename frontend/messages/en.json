@@ -903,13 +903,23 @@
   "label_facade_courtyard": "Include courtyard facades",
   "label_allow_unconfirmed": "Run over unconfirmed points",
   "msg_allow_unconfirmed_help": "Generated facade points and sources traced from imagery are proposed until someone confirms them. A normative run refuses them unless you opt in; their count is then recorded with the result.",
-  "msg_proposed_sources": [
+  "msg_proposed_sources_model": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "{count} source traced from imagery is still proposed.",
-        "countPlural=other": "{count} sources traced from imagery are still proposed."
+        "countPlural=one": "The model holds {count} source traced from imagery that is still proposed.",
+        "countPlural=other": "The model holds {count} sources traced from imagery that are still proposed."
+      }
+    }
+  ],
+  "msg_proposed_sources_run": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "This run computes {count} source traced from imagery that is still proposed.",
+        "countPlural=other": "This run computes {count} sources traced from imagery that are still proposed."
       }
     }
   ],

@@ -179,6 +179,18 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- **A missing indicator reads as no level in the results table and cards.** A receiver row without
+  an indicator (no `LrNight`, say) read, sorted and averaged as 0 dB; it now reads "–", sorts last
+  and is left out of the cards' minimum, maximum, mean and count, as a silent receiver already was
+  (`frontend/src/results/level.ts`).
+- **The run dialog says whose proposed sources it counts.** "This run computes N sources traced
+  from imagery that are still proposed" once the source review has answered, and "The model holds
+  N …" until then; before, the run's count was worded as if it were the model's.
+- **Reports state how many sources a run left out** (sources of another standard), in the input
+  overview of `report.md`, `report.html` and `report.typ` and as `left_out_source_count` in
+  `report-context.json`; shown only above 0. A Schall 03 run without a yard now writes the count to
+  `run-summary.json` too; before, it was kept only inside the yard block.
+
 - **`POST /api/v1/runs` answers `202 Accepted` as soon as the run has started, and the run no
   longer lives inside the request.** The server mints the run id, starts `aconiq run` under a
   context the request does not own, and answers once the run's row is in the manifest, with a
@@ -236,6 +248,22 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** Schall 03: a receiver placed exactly on the corner where its facade
+  ends and the neighbour's party wall begins could be shielded by that party wall (a ray almost
+  along it was computed to cross it 1.5e-5 m from the receiver; up to −0.51 dB), and could hear the
+  neighbour's facade and the flanks by reflections with a last leg of about 1e-15 m (up to
+  +2.3 dB). A leg to the receiver no longer crosses a panel that touches the receiver and lies
+  entirely beside it along the leg, and a last bounce within 1 µm of the receiver is no path, as
+  between bounces. That also drops the reflection of a receiver within 1 µm of a reflecting wall
+  off that wall, on every architecture alike (arm64 kept part of it). Facade-mode and grid
+  receivers are unaffected. The engine's shared chunk cache moves to `engine-chunk-v15`.
+- **numeric** Terrain: a DTM cell holding +Inf or −Inf was read as a height, so an elevation it
+  weighed in came out ±Inf, or NaN from a +Inf and a −Inf neighbour. It is a gap now, like NaN
+  and the nodata value.
+- Contours: `contour.FromRaster` (the API's `/contours`, the WASM kernel's `contours` and
+  `aconiq export --format contour-*`) interpolated between a level and a silent cell (−999) as if
+  both were levels, so a contour next to a silent receiver landed in the wrong place. A silent
+  cell is now nodata to the tracer, as a building-masked cell is.
 - **numeric**, **breaking** Schall 03: an obstacle that ended just below the sight line was
   dropped, so D_z fell from 4.77 dB to 0 the moment an edge sank under the line. Nr. 6.5 gives z a
   negative sign there, and Gl. 21 now holds for z ≤ 0 with K_met = 1: 4.77 dB at the line, falling

@@ -1014,6 +1014,124 @@ func TestBuildRunReportWithoutAYardStatesNone(t *testing.T) {
 	}
 }
 
+// The sources a run left out as another standard's are stated beside its
+// source count, whether the summary counts them at its top level (an RLS-19
+// run's rail lines, a Schall 03 run's roads) or only in its yard block (a
+// Schall 03 yard summary written before the top-level key). The ids are in
+// run.log alone, so the report carries the count.
+func TestBuildRunReportStatesLeftOutSources(t *testing.T) {
+	t.Parallel()
+
+	yard := func(leftOut int) map[string]any {
+		return map[string]any{
+			"verification": "checked by hand calculation only", "combination": "L_r per Gl. 35/36",
+			"source_count": 1, "sources_by_kind": map[string]int{"gleisbremse": 1}, "movement_track_count": 1,
+			"left_out_source_count": leftOut, "corrections": []any{}, "notes": []any{},
+		}
+	}
+
+	for name, test := range map[string]struct {
+		summary map[string]any
+		want    string
+	}{
+		"top level":               {summary: map[string]any{"source_count": 1, "left_out_source_count": 22}, want: "22"},
+		"yard block only":         {summary: map[string]any{"source_count": 3, "schall03_rangier": yard(3)}, want: "3"},
+		"top level beside a yard": {summary: map[string]any{"source_count": 3, "left_out_source_count": 4, "schall03_rangier": yard(4)}, want: "4"},
+		"none":                    {summary: map[string]any{"source_count": 1}},
+		"yard that left none out": {summary: map[string]any{"source_count": 3, "schall03_rangier": yard(0)}},
+		"explicit top-level zero": {summary: map[string]any{"source_count": 1, "left_out_source_count": 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			bundleDir := t.TempDir()
+			runSummaryPath := filepath.Join(bundleDir, "run-summary.json")
+
+			err := writeJSONFile(runSummaryPath, test.summary)
+			if err != nil {
+				t.Fatalf("write run summary: %v", err)
+			}
+
+			report, err := BuildRunReport(BuildOptions{
+				BundleDir:      bundleDir,
+				Project:        project.Project{ProjectID: "proj-12", Name: "Mixed"},
+				Run:            project.Run{ID: "run-12", ScenarioID: "default", Status: "completed"},
+				RunSummaryPath: runSummaryPath,
+				GeneratedAt:    time.Unix(600, 0),
+			})
+			if err != nil {
+				t.Fatalf("build report: %v", err)
+			}
+
+			assertLeftOutSourceCount(t, report, test.want)
+		})
+	}
+}
+
+// assertLeftOutSourceCount checks the run-level left-out line of every
+// rendering, and its absence where want is "". The yard section, which states
+// its own count even at zero, is not what it reads: the line it looks for sits
+// right below the source count.
+func assertLeftOutSourceCount(t *testing.T, report GeneratedReport, want string) {
+	t.Helper()
+
+	payload, err := os.ReadFile(report.ContextPath)
+	if err != nil {
+		t.Fatalf("read report context: %v", err)
+	}
+
+	var context map[string]any
+
+	err = json.Unmarshal(payload, &context)
+	if err != nil {
+		t.Fatalf("decode context json: %v", err)
+	}
+
+	got, present := context["left_out_source_count"]
+	if want == "" && present || want != "" && got != want {
+		t.Errorf("report context left_out_source_count = %#v (present %v), want %q", got, present, want)
+	}
+
+	sourceLine := map[string]string{
+		report.MarkdownPath: "- Source count: ",
+		report.HTMLPath:     "<li>Source count: ",
+	}
+	leftOutLine := map[string]string{
+		report.MarkdownPath: "- Sources of other standards left out: " + want,
+		report.HTMLPath:     "<li>Sources of other standards left out: " + want + "</li>",
+	}
+
+	for path, prefix := range sourceLine {
+		rendered, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+
+		overview, _, _ := strings.Cut(string(rendered), "Standard ID + version/profile")
+		if !strings.Contains(overview, prefix) {
+			t.Fatalf("%s has no source count in its input overview:\n%s", filepath.Base(path), overview)
+		}
+
+		stated := strings.Contains(overview, "Sources of other standards left out")
+		if want == "" && stated || want != "" && !strings.Contains(overview, leftOutLine[path]) {
+			t.Errorf("%s input overview, want left-out count %q:\n%s", filepath.Base(path), want, overview)
+		}
+	}
+
+	typstSource, err := os.ReadFile(report.TypstPath)
+	if err != nil {
+		t.Fatalf("read typst: %v", err)
+	}
+
+	if !strings.Contains(string(typstSource), `[Sources of other standards left out: #report.LeftOutSourceCount]`) {
+		t.Errorf("typst template does not state the left-out count")
+	}
+
+	if !strings.Contains(string(typstSource), `"LeftOutSourceCount": "`+want+`"`) {
+		t.Errorf("typst values do not carry left-out count %q:\n%s", want, typstSource)
+	}
+}
+
 // A receiver with no contribution carries the -999 dB silence sentinel, not a
 // level: the stats are taken over the levels only, the silent receivers are
 // counted per indicator in every rendering, and an indicator silent at every

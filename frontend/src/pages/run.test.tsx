@@ -1881,9 +1881,39 @@ describe("RunPage proposed sources", () => {
     openRunDialog([standard("rls19-road", "normative")]);
 
     expect(startRunButton()).toBeDisabled();
+    // Until the run has answered, the count is the model's, and the message
+    // says so: it claims nothing about what the run computes.
     expect(
-      screen.getByText(m.msg_proposed_sources({ count: 1 })),
+      screen.getByText(m.msg_proposed_sources_model({ count: 1 })),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText(m.msg_proposed_sources_run({ count: 1 })),
+    ).toBeNull();
+  });
+
+  it("names the proposed sources the run computes as the run's, not the model's", async () => {
+    // Two proposed sources in the model; an RLS-19 run computes the road and
+    // leaves the rail line out. The count shown is the run's, and the message
+    // must not read as if the model held only that many.
+    state.reviewAnswer = answer({
+      proposed_count: 1,
+      left_out_ids: ["traced-rail"],
+    });
+    placeSources(
+      proposedSource("traced-road", { highway: "service" }),
+      proposedSource("traced-rail", { railway: "rail" }),
+    );
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    expect(
+      await screen.findByText(m.msg_proposed_sources_run({ count: 1 })),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(m.msg_proposed_sources_model({ count: 1 })),
+    ).toBeNull();
+    expect(
+      screen.queryByText(m.msg_proposed_sources_model({ count: 2 })),
+    ).toBeNull();
   });
 
   it("still holds an RLS-19 run over a proposed road until the user opts in", async () => {
@@ -1896,7 +1926,7 @@ describe("RunPage proposed sources", () => {
     });
     expect(startRunButton()).toBeDisabled();
     expect(
-      screen.getByText(m.msg_proposed_sources({ count: 1 })),
+      await screen.findByText(m.msg_proposed_sources_run({ count: 1 })),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText(m.label_allow_unconfirmed()));
@@ -1912,7 +1942,12 @@ describe("RunPage proposed sources", () => {
       expect(startRunButton()).toBeEnabled();
     });
     expect(state.reviewRequests.at(-1)?.standard_id).toBe("schall03");
-    expect(screen.queryByText(m.msg_proposed_sources({ count: 1 }))).toBeNull();
+    expect(
+      screen.queryByText(m.msg_proposed_sources_run({ count: 1 })),
+    ).toBeNull();
+    expect(
+      screen.queryByText(m.msg_proposed_sources_model({ count: 1 })),
+    ).toBeNull();
   });
 
   it("shows the run's refusal of a source marked as both road and rail, and holds the run", async () => {

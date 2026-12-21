@@ -15,6 +15,11 @@
  * sum reads any value at or below `acoustics.SilenceThresholdDB` as silence,
  * so that a sentinel attenuated on its way through a path is still silence.
  * This module is the one place the frontend spells that number.
+ *
+ * A record that does not carry an indicator at all reads the same way: no
+ * level, not 0 dB. The results table prints it as the missing-value dash,
+ * sorts it last and leaves it out of the summary cards, exactly as it does a
+ * silent value, so the two can never be told apart by a different rule.
  */
 
 /**

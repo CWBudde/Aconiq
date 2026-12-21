@@ -171,7 +171,8 @@ func FindBarrierCrossings(source, receiver geo.Point2D, barriers []BarrierSegmen
 // which must be empty, sorted by their distance along the path. The panels of
 // the receiver's own facade are open to the leg that ends at the receiver and
 // to no other: an earlier one runs through the house. A panel through the
-// receiver itself is met at the end of the ray, where only that leg runs.
+// receiver itself is met at the end of the ray, where only that leg runs; and
+// where it goes on behind the receiver, it is met nowhere else (goesOnBehind).
 func (l *pathLeg) appendCrossings(crossings []BarrierCrossing, barriers []BarrierSegment) []BarrierCrossing {
 	for i := range barriers {
 		b := &barriers[i]
@@ -180,7 +181,7 @@ func (l *pathLeg) appendCrossings(crossings []BarrierCrossing, barriers []Barrie
 		}
 
 		pt, _, ok := geo.SegmentIntersection(l.source, l.receiver, b.A, b.B)
-		if !ok || b.touchesReceiver && geo.Distance(pt, l.receiver) <= receiverTouchToleranceM {
+		if !ok || b.touchesReceiver && (geo.Distance(pt, l.receiver) <= receiverTouchToleranceM || l.endsPath() && l.goesOnBehind(b)) {
 			continue
 		}
 
@@ -212,6 +213,43 @@ func (l *pathLeg) appendCrossings(crossings []BarrierCrossing, barriers []Barrie
 	})
 
 	return dedupeCoincidentCrossings(crossings)
+}
+
+// goesOnBehind reports whether panel b, which passes through the receiver
+// (touchesReceiver), lies wholly at or beyond it as the leg runs: both its ends
+// no more than receiverTouchToleranceM short of the receiver along the leg. The
+// leg must end at the receiver: an earlier one runs to the receiver's image,
+// which the panel does not pass through.
+//
+// Such a panel meets the leg only at its end. Every point of the leg is short
+// of the receiver along it by as far as it is from it, and every point of the
+// panel is at most receiverTouchToleranceM short of it, so a point of both lies
+// within that of the receiver: the touch, which is no crossing. A panel that
+// reaches back towards the source is not one of these, and is crossed where the
+// leg meets it.
+//
+// Solved in floating point, the touch can still come out further off, where the
+// leg runs along the panel: at a party-wall corner, from a source straight in
+// front, along the party wall into the receiver, the two lines are all but
+// parallel and the solve lands up to 1.5e-5 m short of the receiver. That
+// crossing is a rounding error, and by it the party wall behind the receiver
+// shielded it from the loudest sources (PLAN.md Priority 2). No tolerance is
+// widened for it: a panel that reaches back towards the source is crossed
+// wherever the solve puts the crossing, as before.
+func (l *pathLeg) goesOnBehind(b *BarrierSegment) bool {
+	lengthM := geo.Distance(l.source, l.receiver)
+	if !(lengthM > 0) {
+		return false
+	}
+
+	dx, dy := (l.receiver.X-l.source.X)/lengthM, (l.receiver.Y-l.source.Y)/lengthM
+	beyond := func(p geo.Point2D) bool {
+		// Each product is rounded on its own, so that every architecture
+		// answers alike.
+		return float64((p.X-l.receiver.X)*dx)+float64((p.Y-l.receiver.Y)*dy) >= -receiverTouchToleranceM
+	}
+
+	return beyond(b.A) && beyond(b.B)
 }
 
 // dedupeCoincidentCrossings drops a crossing that repeats an already-kept

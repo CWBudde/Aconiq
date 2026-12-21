@@ -29,18 +29,29 @@ describe("summariseIndicators", () => {
     ]);
   });
 
-  it("reads a missing indicator as 0 rather than skipping the record", () => {
-    // The same `?? 0` the table cells and the sort comparator apply. A record
-    // with no `Lnight` pulls the minimum to 0 and the mean down with it — the
-    // gap is visible in the card, not averaged away.
+  it("leaves a record missing an indicator out, as it does a silent one", () => {
+    // A missing value is no level, exactly as silence is (`isComputedLevel`).
+    // Read as 0 it would pull the minimum to 0 dB and halve the mean — a
+    // level nobody computed, in a card that reads as if one had been.
     const records = [
       record({ Lden: 62.4, Lnight: 55.1 }),
       record({ Lden: 71.8 }),
     ];
 
-    expect(summariseIndicators(records, ["Lnight"])).toEqual([
-      { ind: "Lnight", min: 0, max: 55.1, mean: 55.1 / 2 },
+    expect(summariseIndicators(records, ["Lden", "Lnight"])).toEqual([
+      { ind: "Lden", min: 62.4, max: 71.8, mean: (62.4 + 71.8) / 2 },
+      { ind: "Lnight", min: 55.1, max: 55.1, mean: 55.1 },
     ]);
+  });
+
+  it("gives an indicator missing from every record no figures at all", () => {
+    // The same NaN card an indicator silent everywhere gets, not a zero card.
+    const records = [record({ Lden: 62.4 }), record({ Lden: 71.8, s: -999 })];
+
+    const [summary] = summariseIndicators(records, ["s"]);
+    expect(summary?.min).toBeNaN();
+    expect(summary?.max).toBeNaN();
+    expect(summary?.mean).toBeNaN();
   });
 
   it("leaves a silent receiver out of min, max and mean", () => {

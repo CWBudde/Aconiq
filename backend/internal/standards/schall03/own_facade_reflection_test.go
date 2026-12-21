@@ -3,7 +3,6 @@ package schall03_test
 import (
 	"fmt"
 	"math"
-	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -44,19 +43,20 @@ import (
 //	0.05 m in front, facade as one wall               +2.518 dB
 //	0.05 m in front, footprint only                   +0.000 dB (no opt-in: nothing reflects)
 //	0 m (the Nr. 2.2.10 position), footprint only     −1.681 dB: the path touches the own facade at its end
-//	0 m, facade as walls + footprint                  −1.674 dB on amd64, −0.204 dB on arm64
-//	0 m, facade as one wall                           +0.000 dB on amd64, +1.047 dB on arm64
+//	0 m, facade as walls + footprint                  −1.674 dB (−0.204 dB on arm64 until 2026-12-21)
+//	0 m, facade as one wall                           +0.000 dB (+1.047 dB on arm64 until 2026-12-21)
 //	canyon: 5 of 6 paths touch the own facade, 3 end on it; removing it −2.591 dB
 //	coplanar neighbour wall, 0.10 m from the party wall  +0.050 dB on amd64, +0.029 dB on arm64
 //	coplanar neighbour building                       +0.051 dB on amd64, +0.030 dB on arm64
 //
-// The two architectures part where a reflection point falls exactly on a
-// receiver or on a wall end, and Go's fused multiply-add on arm64 rounds the
-// solved point differently from amd64. On the facade the last leg of the
-// own-facade image has zero length, FresnelCheck refuses dOR <= 0, and whether
-// dOR comes out 0 or ~1e-15 m decides whether the image is counted: amd64 drops
-// almost all of it, arm64 keeps part. That is a defect of its own (§1.9); the
-// on-facade wall values are pinned per architecture, CI checking both. A linked
+// The two architectures part where a reflection point falls exactly on a wall
+// end, and Go's fused multiply-add on arm64 rounds the solved point differently
+// from amd64. On the facade the last leg of the own-facade image has zero
+// length, and whether it came out 0 or ~1e-15 m decided whether FresnelCheck,
+// which refuses only dOR <= 0, counted the image: amd64 dropped almost all of
+// it, arm64 kept part. Since 2026-12-21 the path search drops a last bounce
+// within coincidentBounceM of the receiver, as it drops two bounces that close
+// together (reflection_search.go), and arm64 gives what amd64 gave. A linked
 // receiver has no such leg, because its own walls are never mirrored in: its
 // values are the same on both, but for the coplanar neighbour wall 5 cm in
 // front, whose end the reflection points still fall on.
@@ -247,27 +247,13 @@ func TestOwnFacade_Schall03_OnTheFacade(t *testing.T) {
 	assertPinned(t, "footprint alone, receiver on its edge, over free field",
 		facadeLevel(t, receiver, track, nil, footprint)-free, -1.681, pinnedToleranceDB)
 
-	// With the walls, the own-facade image's last leg has zero length and
-	// rounding decides whether it is counted (see the file comment), so the
-	// two values are pinned per architecture.
-	withWalls := facadeLevel(t, receiver, track, walls, footprint) - free
-	oneWall := facadeLevel(t, receiver, track, []schall03.ReflectingWall{walls[0]}, nil) - free
-
-	var wantWithWalls, wantOneWall float64
-
-	switch runtime.GOARCH {
-	case "amd64":
-		wantWithWalls, wantOneWall = -1.674, 0
-	case "arm64":
-		wantWithWalls, wantOneWall = -0.204, 1.047
-	default:
-		t.Logf("walls and footprint: %+.4f dB, one wall: %+.4f dB; not pinned on %s", withWalls, oneWall, runtime.GOARCH)
-
-		return
-	}
-
-	assertPinned(t, "walls and footprint, receiver on the facade, over free field", withWalls, wantWithWalls, pinnedToleranceDB)
-	assertPinned(t, "own facade as one wall, receiver on it, over free field", oneWall, wantOneWall, pinnedToleranceDB)
+	// With the walls, the own-facade image's last leg has no length, and the
+	// image is no path on any architecture (see the file comment). Until
+	// 2026-12-21 arm64 counted part of it: −0.204 dB and +1.047 dB.
+	assertPinned(t, "walls and footprint, receiver on the facade, over free field",
+		facadeLevel(t, receiver, track, walls, footprint)-free, -1.674, pinnedToleranceDB)
+	assertPinned(t, "own facade as one wall, receiver on it, over free field",
+		facadeLevel(t, receiver, track, []schall03.ReflectingWall{walls[0]}, nil)-free, 0, pinnedToleranceDB)
 }
 
 // A canyon: the own facade on y = 20, an opposite wall on y = −20, the track

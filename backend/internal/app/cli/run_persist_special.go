@@ -45,8 +45,8 @@ func persistRLS19RoadRunOutputs(
 			// Parkplatz-only run would otherwise show source_count 0 on success.
 			summary["parking_source_count"] = counts.parking
 			// The rail sources the run left out (roadrail.RLS19LeftOut), the
-			// key a Schall 03 yard run counts its left-out roads under. Only
-			// when there are any, so a model without them summarises as before.
+			// key a Schall 03 run counts its left-out roads under. Only when
+			// there are any, so a model without them summarises as before.
 			if counts.leftOut > 0 {
 				summary[leftOutSourceCountKey] = counts.leftOut
 			}
@@ -117,6 +117,13 @@ func persistSchall03RunOutputs(
 			// reads Beiblatt 1/2 and the Anlage-2 tables directly.
 			if engine != schall03.EngineNormative {
 				summary["data_pack_version"] = schall03.BuiltinDataPackVersion
+			}
+
+			// The roads and other standards' sources the run left out, under
+			// the key an RLS-19 run counts its left-out rail lines by. Only
+			// when there are any, so a model without them summarises as before.
+			if result.LeftOutSourceCount > 0 {
+				summary[leftOutSourceCountKey] = result.LeftOutSourceCount
 			}
 
 			// Only a run over a yard writes it, so a Strecke-only summary

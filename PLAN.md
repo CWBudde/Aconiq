@@ -661,17 +661,13 @@ stay live:
   is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
   #154, Schall 03 #157).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v14`).
+  `chunkCacheFormatVersion` (`engine-chunk-v15`).
 
-### 1.10 GeoTIFF terrain and export
+### 1.10 GeoTIFF terrain and export — closed
 
 **Live constraint:** a test that writes a GeoTIFF states whether its tie point is a pixel's corner
-(`PixelIsArea`, also meant by a file without the key) or its centre (`PixelIsPoint`).
-
-- [ ] **An infinite DTM cell still reads as a height.** `isGap` counts NaN and the nodata value,
-      not ±Inf: `EachCell` yields it, `ElevationAt` interpolates it wherever it carries weight, and
-      a +Inf and a −Inf neighbour that both carry weight give `(NaN, true)`. Whether ±Inf is a gap
-      is the owner's decision.
+(`PixelIsArea`, also meant by a file without the key) or its centre (`PixelIsPoint`). An
+infinite cell is a gap like NaN (owner, 2026-12-21).
 
 ## Priority 2 — Make the CLI run the normative code
 
@@ -783,23 +779,17 @@ byte at both refusal sites. Four things it leaves live:
       summary and the report). Flächenschallquellen are not: Gl. 5 aggregation exists as a library
       function, but no area is put into the scene, subdivided to S ≤ d²/4 or held to the 0.1 dB
       halving test. Not in the first release (owner, 2026-12-19).
-- [ ] **A contour is traced through silent cells.** `contour.FromRaster` (behind
-      `GET /api/v1/runs/{id}/contours` and the kernel's `contours`) interpolates between a level and
-      a −999 cell as if both were levels, so a contour next to a silent receiver lands in the wrong
-      place. The map and table read silence as "no level" through `frontend/src/results/level.ts`
-      (`SILENCE_THRESHOLD_DB`, mirroring `acoustics.SilenceThresholdDB`); the tracer does not.
-- [ ] **A missing indicator reads as 0 dB in the results table and cards.** A row without the
-      indicator sorts and averages as 0 (`?? 0`, pinned by tests), while a silent one now reads
-      "–" and sorts last. Whether a missing value should read as "no level" too is the owner's
-      decision.
-- [ ] **The report does not show the sources a run left out.** The run summary carries
-      `left_out_source_count` (written only above 0) and `run.log` the ids, but
-      `report-context.json` and the rendered reports read neither. A Schall 03 run without a yard
-      writes no count at all: its `left_out_source_count` lives in the `schall03_rangier` block.
-- [ ] **The run dialog's proposed-source message understates the model.** It reads "N sources traced
-      from imagery are still proposed" with the count the run computes (`POST /api/v1/sources/review`),
-      so where a run leaves proposed sources out, the model holds more than it says. Rewording needs
-      `frontend/messages/*.json`.
+- [ ] **The run dialog says nothing when a run leaves every proposed source out.** It names the
+      proposed sources the run computes ("This run computes N …"), and the model's count while the
+      review is pending; a run that leaves all of them out (a normative Schall 03 run over a
+      proposed road, say) shows no message, though the model still holds them. Naming them needs a
+      left-out-proposed count in the `POST /api/v1/sources/review` / `reviewSources` answer.
+- [ ] **A contour is still traced through NaN cells.** Silent cells (≤ −900 dB) are nodata to
+      `contour.FromRaster`; a NaN is left out of the dB range but not skipped by marching squares,
+      while the frontend reads any non-finite value as no level.
+- [ ] **A Schall 03 yard run carries its left-out count twice in `run-summary.json`.** The top-level
+      `left_out_source_count` is now written for every Schall 03 run and the report reads it; the
+      copy in the `schall03_rangier` block (`RangierSummary.LeftOutSourceCount`) is redundant.
 - [ ] **`just wasm-build` fails on its second run in a checkout.** It copies `wasm_exec.js` from
       GOROOT, which is read-only, and the next `cp` cannot overwrite the copy in
       `frontend/public/`. `cp -f` or `install -m 644` would do.
@@ -819,16 +809,6 @@ byte at both refusal sites. Four things it leaves live:
       Schall 03 moves such a receiver onto the wall its key names (the owner's rule of 2026-12-19); RLS-19 does not,
       and a path that meets the facade's plane beyond its end may cross the flank or the neighbour
       as it did in Schall 03. Unverified: needs the Schall 03 grazing scene run through RLS-19.
-- [ ] **A linked Schall 03 receiver exactly on a party-wall corner can be shielded by the neighbour.**
-      At the vertex where a facade ends and the neighbour's party wall and facade begin, a source
-      straight in front sends a ray almost along the party wall; its computed crossing lands about
-      1.5e-5 m from the receiver, beyond `receiverTouchToleranceM` (1e-6 m), so the party wall shields
-      the loudest sources: up to −0.51 dB in 41 of 1,030 rotation/origin cases. A first-order
-      reflection off the neighbour's facade can also reach it with a last leg of 1e-13 m, which
-      `FresnelCheck` (refuses only ≤ 0) counts. Facade mode never places a point on a corner; a hand-
-      placed one can. The cure is in the path search: ignore a crossing of a panel that touches the
-      receiver where the leg runs along it, and drop a last bounce within `coincidentBounceM` of the
-      receiver, as between bounces.
 - [ ] **A Schall 03 pocket round a very large obstacle falls back to one corner.** Memory is linear
       in the corners and in the search states reached. Each search round one obstacle on one path
       has a fixed work budget (`pocketBudget`, 2^29 units: every panel or corner test, grid cell a

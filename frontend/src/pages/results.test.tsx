@@ -166,7 +166,8 @@ function run(id: string, overrides: Partial<RunSummary> = {}): RunSummary {
 
 /**
  * Three receivers, two indicators, and `R10` deliberately missing `Lnight`:
- * that gap is what pins the `?? 0` fallback in both the table and the sort.
+ * that gap pins a missing value as no level — a dash, sorted last, left out of
+ * the card — in the table, the sort and the summary alike.
  * The ids are chosen so lexicographic order (R1, R10, R2) differs from the
  * numeric order a reader might expect — the page sorts strings here.
  */
@@ -1179,19 +1180,56 @@ describe("ResultsPage receiver sorting", () => {
     expect(rowIds()).toEqual(["R2", "R1", "R10"]);
   });
 
-  it("sorts a record missing an indicator as if it read 0 dB", () => {
+  it("sorts a record missing an indicator after every level, in both directions", () => {
     renderResults();
 
-    // `R10` has no `Lnight`; `sortedRecords` substitutes 0, so ascending puts
-    // it below every measured receiver instead of at the end or out of the way.
+    // `R10` has no `Lnight`. A missing value is no level, as silence is: it
+    // goes last whichever way the column runs, never ahead of the levels as
+    // a 0 dB nobody computed.
     fireEvent.click(sortHeader(`Lnight (${unitFor(table.units, "Lnight")})`));
 
-    expect(rowIds()).toEqual(["R10", "R2", "R1"]);
+    expect(rowIds()).toEqual(["R2", "R1", "R10"]);
 
     fireEvent.click(sortHeader(`Lnight (${unitFor(table.units, "Lnight")})`));
 
-    // Descending it is last, again as a 0 — never flagged as absent.
     expect(rowIds()).toEqual(["R1", "R2", "R10"]);
+  });
+
+  it("prints a missing indicator as the missing-value dash", () => {
+    renderResults();
+
+    const r10 = within(screen.getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .find(
+        (row) => within(row).getAllByRole("cell")[0]?.textContent === "R10",
+      );
+    expect(r10).toBeDefined();
+    const cells = within(r10 as HTMLElement).getAllByRole("cell");
+
+    // Columns: id, x, y, height, Lden, Lnight.
+    expect(cells[4]?.textContent).toBe(formatNumber(71.8));
+    expect(cells[5]?.textContent).toBe(MISSING_VALUE);
+  });
+
+  it("keeps a record missing an indicator out of that indicator's card", () => {
+    const { container } = renderResults();
+
+    // Lden over all three receivers; Lnight over the two that carry it,
+    // with no 0 dB minimum and no mean halved by a value nobody computed.
+    const lden = unitFor(table.units, "Lden");
+    const lnight = unitFor(table.units, "Lnight");
+    const figures = [...container.querySelectorAll("dd")].map(
+      (dd) => dd.textContent,
+    );
+    expect(figures).toEqual([
+      formatLevel(58.2, lden),
+      formatLevel(71.8, lden),
+      formatLevel((62.4 + 58.2 + 71.8) / 3, lden),
+      formatLevel(51.9, lnight),
+      formatLevel(55.1, lnight),
+      formatLevel((55.1 + 51.9) / 2, lnight),
+    ]);
   });
 
   it("resets to ascending when the sort moves to another column", () => {

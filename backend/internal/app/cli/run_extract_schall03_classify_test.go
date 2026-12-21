@@ -161,6 +161,20 @@ func TestRunSchall03LeavesRoadsOutOfAMixedModel(t *testing.T) {
 	if strings.Contains(string(logPayload), "road-21") {
 		t.Fatalf("run.log lists more than 20 left-out roads:\n%s", logPayload)
 	}
+
+	// A Strecke-only run writes no yard block, so the summary counts the
+	// roads at its top level, and the report states them.
+	summary := readRunSummaryMap(t, latestRunDir(t, projectDir))
+	if got := summary["left_out_source_count"]; got != 22.0 {
+		t.Errorf("left_out_source_count = %v, want 22", got)
+	}
+
+	mustRunCLI(t, "--project", projectDir, "export")
+
+	report := readText(t, filepath.Join(latestExportBundleDir(t, projectDir), "report.md"))
+	if !strings.Contains(report, "- Sources of other standards left out: 22") {
+		t.Errorf("report.md does not state the left-out roads:\n%s", report)
+	}
 }
 
 // A rail run over a model without roads logs no left-out line.
@@ -178,5 +192,9 @@ func TestRunSchall03LogsNoLeftOutSourcesWhenThereAreNone(t *testing.T) {
 
 	if strings.Contains(string(logPayload), "schall03_left_out_sources") {
 		t.Fatalf("run.log reports left-out roads where there are none:\n%s", logPayload)
+	}
+
+	if got, ok := readRunSummaryMap(t, latestRunDir(t, projectDir))["left_out_source_count"]; ok {
+		t.Fatalf("run summary counts %v left-out sources where there are none", got)
 	}
 }

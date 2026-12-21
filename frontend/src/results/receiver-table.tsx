@@ -203,20 +203,14 @@ function SortIcon({
 const FIXED_COLUMNS = new Set(["id", "x", "y", "height_m"]);
 
 /**
- * A value the table holds that is not a level: the silence sentinel a
- * standard writes where nothing reaches the receiver (see `level.ts`). A
- * missing value is not silence — it still reads as 0, below.
- */
-function isSilent(value: number | undefined): boolean {
-  return value !== undefined && !isComputedLevel(value);
-}
-
-/**
- * One indicator cell. A silent receiver prints the missing-value dash every
- * formatter prints for a value it cannot show, rather than "-999,0".
+ * One indicator cell. A value that is no level — the silence sentinel a
+ * standard writes where nothing reaches the receiver, or an indicator the
+ * record does not carry (see `level.ts`) — prints the missing-value dash every
+ * formatter prints for a value it cannot show, rather than "-999,0" or a 0 dB
+ * nobody computed.
  */
 function cellValue(value: number | undefined): string {
-  return isSilent(value) ? MISSING_VALUE : formatNumber(value ?? 0);
+  return isComputedLevel(value) ? formatNumber(value) : MISSING_VALUE;
 }
 
 // The level formatter wants a unit; a table that names none falls back to
@@ -284,14 +278,15 @@ export function ReceiversTab({
   const sortedRecords = useMemo(() => {
     const copy = [...filteredRecords];
     copy.sort((a, b) => {
-      // A silent receiver has no level to be ordered by. It goes after every
-      // level in either direction rather than being sorted as -999, which
-      // would put it ahead of every real level in an ascending sort.
+      // A silent receiver, or one missing the indicator, has no level to be
+      // ordered by. It goes after every level in either direction rather than
+      // being sorted as -999 or as 0, either of which would put it ahead of
+      // every real level in an ascending sort.
       if (!FIXED_COLUMNS.has(sortCol)) {
-        const aSilent = isSilent(a.values[sortCol]);
-        const bSilent = isSilent(b.values[sortCol]);
-        if (aSilent !== bSilent) return aSilent ? 1 : -1;
-        if (aSilent) return 0;
+        const aNone = !isComputedLevel(a.values[sortCol]);
+        const bNone = !isComputedLevel(b.values[sortCol]);
+        if (aNone !== bNone) return aNone ? 1 : -1;
+        if (aNone) return 0;
       }
       let av: string | number;
       let bv: string | number;
@@ -308,8 +303,9 @@ export function ReceiversTab({
         av = a.height_m;
         bv = b.height_m;
       } else {
-        av = a.values[sortCol] ?? 0;
-        bv = b.values[sortCol] ?? 0;
+        // Both are levels: the guard above has ordered every other case.
+        av = a.values[sortCol] as number;
+        bv = b.values[sortCol] as number;
       }
       if (typeof av === "string" && typeof bv === "string") {
         return sortDir === "asc"

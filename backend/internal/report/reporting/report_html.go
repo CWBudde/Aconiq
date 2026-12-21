@@ -80,7 +80,8 @@ const htmlTemplate = `<!doctype html>
     <li>Started: {{.StartedAt}}</li>
     <li>Finished: {{.FinishedAt}}</li>
     {{if .SourceCount}}<li>Source count: {{.SourceCount}}</li>{{end}}
-    {{if .ParkingSourceCount}}<li>Parking source count: {{.ParkingSourceCount}}</li>{{end}}
+    {{if .ParkingSourceCount}}<li>Parking source count: {{.ParkingSourceCount}}</li>{{end}}{{if .LeftOutSourceCount}}
+    <li>Sources of other standards left out: {{.LeftOutSourceCount}}</li>{{end}}
     {{if .ReceiverCount}}<li>Receiver count: {{.ReceiverCount}}</li>{{end}}
     {{if .GridWidth}}<li>Grid width: {{.GridWidth}}</li>{{end}}
     {{if .GridHeight}}<li>Grid height: {{.GridHeight}}</li>{{end}}
