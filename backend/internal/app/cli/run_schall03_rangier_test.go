@@ -395,11 +395,21 @@ func TestRunSchall03WritesTheYardSharesAndSummary(t *testing.T) {
 	}
 
 	for key, want := range map[string]float64{
-		"source_count": 4, "movement_track_count": 1, "left_out_source_count": 1, "no_contribution_db": -999,
+		"source_count": 4, "movement_track_count": 1, "no_contribution_db": -999,
 	} {
 		if yard[key] != want {
 			t.Errorf("%s = %v, want %v", key, yard[key], want)
 		}
+	}
+
+	// The road left out is counted once, at the top level, as on a run
+	// without a yard; the yard block does not repeat it.
+	if got := summary["left_out_source_count"]; got != 1.0 {
+		t.Errorf("left_out_source_count = %v, want 1", got)
+	}
+
+	if got, ok := yard["left_out_source_count"]; ok {
+		t.Errorf("schall03_rangier repeats the left-out count: %v", got)
 	}
 
 	kinds, _ := yard["sources_by_kind"].(map[string]any)
@@ -497,11 +507,12 @@ func TestRunSchall03StreckeOnlyWritesNoYard(t *testing.T) {
 
 // The report of a yard run shows the shares beside L_r, how they combine, the
 // counts, the K_L each source is computed with, the notes, and that the chain
-// is checked by hand calculation only.
+// is checked by hand calculation only. The road the run left out is stated
+// once, beside the source count, not again in the yard section.
 func TestExportReportsAYardRun(t *testing.T) {
 	t.Parallel()
 
-	projectDir := initRangierProject(t, rangierStreckeFeature, rangierYardFeatures, rangierReceiverFeatures)
+	projectDir := initRangierProject(t, rangierStreckeFeature, rangierYardFeatures, rangierRoadFeature, rangierReceiverFeatures)
 	mustRunCLI(t, "--project", projectDir, "run", "--standard", "schall03", "--receiver-mode", "custom")
 	mustRunCLI(t, "--project", projectDir, "export")
 
@@ -530,6 +541,16 @@ func TestExportReportsAYardRun(t *testing.T) {
 	for _, name := range []string{"report.html", "report.typ", "report-context.json"} {
 		if text := readText(t, filepath.Join(bundleDir, name)); !strings.Contains(text, "checked by hand calculation only") {
 			t.Errorf("%s does not state how the yard chain is checked", name)
+		}
+	}
+
+	if !strings.Contains(report, "- Sources of other standards left out: 1\n") {
+		t.Errorf("report.md does not state the left-out road:\n%s", report)
+	}
+
+	for _, name := range []string{"report.md", "report.html", "report.typ"} {
+		if n := strings.Count(readText(t, filepath.Join(bundleDir, name)), "Sources of other standards left out"); n != 1 {
+			t.Errorf("%s states the left-out count %d times, want once", name, n)
 		}
 	}
 }

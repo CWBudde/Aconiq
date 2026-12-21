@@ -111,7 +111,6 @@ No receiver statistics were available.
 {{end}}- Rangier sources: {{.Rangier.SourceCount}}
 {{range .Rangier.SourcesByKind}}  - {{.Kind}}: {{.Count}}
 {{end}}- Yard movement tracks: {{.Rangier.MovementTrackCount}}
-- Sources of other standards left out: {{.Rangier.LeftOutSourceCount}}
 {{if .Rangier.Corrections}}
 | Source | Kind | Tabelle 11 row | K_L (dB) | K_LA (dB) |
 | --- | --- | ---: | ---: | ---: |

@@ -163,7 +163,6 @@ const htmlTemplate = `<!doctype html>
     {{if .Rangier.Shares}}<li>Shares beside L_r: {{.Rangier.Shares}}</li>{{end}}
     <li>Rangier sources: {{.Rangier.SourceCount}}{{if .Rangier.SourcesByKind}}<ul>{{range .Rangier.SourcesByKind}}<li>{{.Kind}}: {{.Count}}</li>{{end}}</ul>{{end}}</li>
     <li>Yard movement tracks: {{.Rangier.MovementTrackCount}}</li>
-    <li>Sources of other standards left out: {{.Rangier.LeftOutSourceCount}}</li>
   </ul>
   {{if .Rangier.Corrections}}
   <table>

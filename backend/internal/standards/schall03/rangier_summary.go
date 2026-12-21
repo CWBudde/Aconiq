@@ -47,10 +47,6 @@ func (s RangierSource) AppliedCorrection() RangierCorrection {
 
 // RangierSummary is what a run over a Rangier- oder Umschlagbahnhof writes
 // about its yard into its run summary and report.
-//
-// LeftOutSourceCount is the caller's: the sources of other standards the run
-// left out of the model before the scene was built, which the scene cannot
-// know.
 type RangierSummary struct {
 	Verification string `json:"verification"`
 	Combination  string `json:"combination"`
@@ -63,7 +59,6 @@ type RangierSummary struct {
 	SourceCount        int                       `json:"source_count"`
 	SourcesByKind      map[RangierSourceKind]int `json:"sources_by_kind"`
 	MovementTrackCount int                       `json:"movement_track_count"`
-	LeftOutSourceCount int                       `json:"left_out_source_count"`
 
 	// Corrections are per source, in source order: the correction depends on
 	// the brake and the Rangiertechnik, not on the kind alone.

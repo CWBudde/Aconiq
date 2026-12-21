@@ -162,8 +162,10 @@ func applyRunSummary(ctx *reportContext, summary runSummaryEnvelope) {
 // leftOutSourceCount is the run-level count of the sources of other standards
 // a run left out, or "" when it left none out. The summary's top-level key
 // wins; a Schall 03 yard summary that predates it counts them in its yard
-// block alone. A zero is stated nowhere above the yard section, as a run that
-// left nothing out writes no top-level key.
+// block alone, and is read from there so that its report still states them.
+// The count is stated once, beside the source count, and nowhere at zero, as
+// a run that left nothing out writes no top-level key; the yard section does
+// not repeat it.
 func leftOutSourceCount(summary runSummaryEnvelope) string {
 	count := 0
 
@@ -171,7 +173,7 @@ func leftOutSourceCount(summary runSummaryEnvelope) string {
 	case summary.LeftOutSourceCount != nil:
 		count = *summary.LeftOutSourceCount
 	case summary.Schall03Rangier != nil:
-		count = summary.Schall03Rangier.LeftOutSourceCount
+		count = summary.Schall03Rangier.LegacyLeftOutSourceCount
 	}
 
 	if count <= 0 {

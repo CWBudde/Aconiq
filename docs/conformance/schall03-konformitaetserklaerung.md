@@ -238,12 +238,14 @@ code no `aconiq run` invocation could reach. See PLAN.md Priority 2.
   is written as -999 dB, the sentinel the totals use for silence. The raster
   keeps the two totals, and `provenance.json` names the six-column
   `indicator_order`. `run-summary.json` carries a `schall03_rangier` block: the
-  Rangier sources by kind, the yard movement tracks, the sources of other
-  standards left out, the Tabelle 11 row, K_L and K_LA each Rangier source is
+  Rangier sources by kind, the yard movement tracks, the Tabelle 11 row, K_L
+  and K_LA each Rangier source is
   computed with (per source, because the row depends on the brake and the
   Rangiertechnik), the notes, and the statement that the yard chain is
-  checked by hand calculation only. The report shows the shares beside L_r and
-  all of that in a section of its own. A Strecke-only run writes neither the
+  checked by hand calculation only. How many sources of other standards the
+  run left out is the summary's top-level `left_out_source_count`, as on every
+  Schall 03 run. The report shows the shares beside L_r and all of that in a
+  section of its own. A Strecke-only run writes neither the
   shares nor the block, and its receiver table, raster and output hash are
   unchanged. The yard chain is checked by hand calculation only (see
   Evidence).
