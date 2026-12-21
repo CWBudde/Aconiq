@@ -176,8 +176,8 @@ func TestReviewSourcesAnswersAnEmptyLeftOutList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(out), `"left_out_ids":[]`) {
-		t.Errorf("answer %s carries no empty left_out_ids", out)
+	if !strings.Contains(string(out), `"left_out_ids":[]`) || !strings.Contains(string(out), `"left_out_proposed_count":0`) {
+		t.Errorf("answer %s carries no empty left_out_ids, or no zero left_out_proposed_count", out)
 	}
 }
 
@@ -220,6 +220,12 @@ func TestReviewSourcesDoesNotGateAProposedSourceTheRunLeavesOut(t *testing.T) {
 
 	if !slices.Equal(resp.LeftOutIDs, []string{"traced-rail"}) || resp.ProposedCount != 0 || len(resp.Metadata) != 0 {
 		t.Errorf("reviewSources = %+v, want the rail line left out, and nothing proposed or recorded", resp)
+	}
+
+	// The model still holds it, and the answer says so: the run dialog names
+	// the proposed sources a run leaves out.
+	if resp.LeftOutProposedCount != 1 {
+		t.Errorf("left_out_proposed_count = %d, want 1: the traced rail line", resp.LeftOutProposedCount)
 	}
 
 	_, err = reviewModel(t, `{"type":"FeatureCollection","features":[`+features+`,
@@ -280,8 +286,9 @@ func TestReviewSourcesLeavesRoadsOutOfANormativeSchall03Run(t *testing.T) {
 			t.Fatalf("%s: a proposed road the run leaves out was gated: %v", name, err)
 		}
 
-		if !slices.Equal(resp.LeftOutIDs, []string{"traced-road"}) || resp.ProposedCount != 0 || len(resp.Metadata) != 0 {
-			t.Errorf("%s: reviewSources = %+v, want the road left out, and nothing proposed or recorded", name, resp)
+		if !slices.Equal(resp.LeftOutIDs, []string{"traced-road"}) || resp.ProposedCount != 0 ||
+			resp.LeftOutProposedCount != 1 || len(resp.Metadata) != 0 {
+			t.Errorf("%s: reviewSources = %+v, want the proposed road left out, and nothing proposed or recorded", name, resp)
 		}
 	}
 

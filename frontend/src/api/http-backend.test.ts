@@ -353,6 +353,7 @@ describe("httpBackend.reviewSources", () => {
       excluded_ids: [],
       left_out_ids: ["traced-road"],
       proposed_count: 0,
+      left_out_proposed_count: 1,
       rejected_count: 0,
       metadata: {},
     };

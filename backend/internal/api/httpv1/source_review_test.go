@@ -101,14 +101,15 @@ func TestReviewSourcesEndpointAnswersAnRLS19Run(t *testing.T) {
 	t.Parallel()
 
 	resp := decodeReview(t, postReviewSources(t, true, reviewBody("rls19-road", "", reviewConfirmedRoad, reviewProposedRail)))
-	if !slices.Equal(resp.LeftOutIDs, []string{"traced-rail"}) || resp.ProposedCount != 0 || len(resp.ExcludedIDs) != 0 {
-		t.Errorf("review = %+v, want the rail line left out and nothing proposed", resp)
+	if !slices.Equal(resp.LeftOutIDs, []string{"traced-rail"}) || resp.ProposedCount != 0 || len(resp.ExcludedIDs) != 0 ||
+		resp.LeftOutProposedCount != 1 {
+		t.Errorf("review = %+v, want the proposed rail line left out and counted apart, and nothing proposed", resp)
 	}
 
 	resp = decodeReview(t, postReviewSources(t, true,
 		reviewBody("rls19-road", `,"allow_unconfirmed":true`, reviewConfirmedRoad, reviewProposedRail, reviewProposedRoad)))
-	if resp.ProposedCount != 1 || resp.Metadata["source_proposed_count"] != "1" {
-		t.Errorf("review = %+v, want the one proposed road counted", resp)
+	if resp.ProposedCount != 1 || resp.LeftOutProposedCount != 1 || resp.Metadata["source_proposed_count"] != "1" {
+		t.Errorf("review = %+v, want the one proposed road counted, and the proposed rail line apart", resp)
 	}
 
 	requireReviewRefusal(t, postReviewSources(t, true, reviewBody("rls19-road", "", reviewProposedRail, reviewProposedRoad)),
@@ -206,7 +207,7 @@ func TestReviewSourcesDTOsMatchTheSourcereviewContract(t *testing.T) {
 	}
 
 	resp := sourcereview.Response{
-		ExcludedIDs: []string{"gone"}, LeftOutIDs: []string{"rail"}, ProposedCount: 2, RejectedCount: 1,
+		ExcludedIDs: []string{"gone"}, LeftOutIDs: []string{"rail"}, ProposedCount: 2, LeftOutProposedCount: 1, RejectedCount: 1,
 		Metadata: map[string]string{"source_proposed_count": "2"},
 	}
 
@@ -244,7 +245,7 @@ func TestOpenAPIDocumentsReviewSources(t *testing.T) {
 
 	for name, members := range map[string][]string{
 		"ReviewSourcesRequest":  {"allow_unconfirmed", "crs", "model", "params", "standard_id"},
-		"ReviewSourcesResponse": {"excluded_ids", "left_out_ids", "metadata", "proposed_count", "rejected_count"},
+		"ReviewSourcesResponse": {"excluded_ids", "left_out_ids", "left_out_proposed_count", "metadata", "proposed_count", "rejected_count"},
 	} {
 		schema, ok := schemas[name].(map[string]any)
 		if !ok {

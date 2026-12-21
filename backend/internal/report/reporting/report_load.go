@@ -44,7 +44,8 @@ type runSummaryEnvelope struct {
 
 	// LeftOutSourceCount is the sources of other standards the run left out
 	// of the model; absent when it left none out, and on a Schall 03 yard
-	// summary written before the key, which counts them in its yard block.
+	// summary written before the key, which counts them in its yard block
+	// (rangierSummaryEnvelope.LegacyLeftOutSourceCount).
 	LeftOutSourceCount *int
 
 	// Schall03Rangier is what a Schall 03 run over a Rangier- oder
@@ -63,8 +64,15 @@ type rangierSummaryEnvelope struct {
 	SourceCount        int            `json:"source_count"`
 	SourcesByKind      map[string]int `json:"sources_by_kind"`
 	MovementTrackCount int            `json:"movement_track_count"`
-	LeftOutSourceCount int            `json:"left_out_source_count"`
-	Corrections        []struct {
+
+	// LegacyLeftOutSourceCount is the count a yard block carried before the
+	// run summary counted the left-out sources at its top level; a summary
+	// written since leaves it out. leftOutSourceCount reads it only where
+	// the top-level key is missing, so a report regenerated from such a run
+	// still states it.
+	LegacyLeftOutSourceCount int `json:"left_out_source_count"`
+
+	Corrections []struct {
 		SourceID     string  `json:"source_id"`
 		Kind         string  `json:"kind"`
 		Tabelle11Row int     `json:"tabelle11_row"`

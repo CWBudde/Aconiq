@@ -3,6 +3,7 @@ package road
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -178,8 +179,27 @@ type estimateKernel struct {
 	cfg       PropagationConfig
 }
 
+// newEstimateKernel is the kernel over scene. It holds each receiver at the
+// point the run computes it at: a receiver linked to its facade but a little
+// way behind it stands on it (reflectorField.onOwnFacade), as
+// receiverLevelsOnContext puts it there. The caller's slice is not written to.
 func newEstimateKernel(scene *Scene, receivers []geo.PointReceiver, cfg PropagationConfig) *estimateKernel {
-	return &estimateKernel{scene: scene, receivers: receivers, cfg: cfg}
+	computed, cloned := receivers, false
+
+	for i, r := range receivers {
+		p := scene.reflectors.onOwnFacade(r.Point, r.OwnFacade)
+		if p == r.Point {
+			continue
+		}
+
+		if !cloned {
+			computed, cloned = slices.Clone(receivers), true
+		}
+
+		computed[i].Point = p
+	}
+
+	return &estimateKernel{scene: scene, receivers: computed, cfg: cfg}
 }
 
 // Units is how many Teilstücke the walk visits for the receiver — the length

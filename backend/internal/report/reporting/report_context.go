@@ -142,7 +142,6 @@ type rangierView struct {
 	SourceCount        int                     `json:"source_count"`
 	SourcesByKind      []kindCountView         `json:"sources_by_kind"`
 	MovementTrackCount int                     `json:"movement_track_count"`
-	LeftOutSourceCount int                     `json:"left_out_source_count"`
 	Corrections        []rangierCorrectionView `json:"corrections"`
 	Notes              []rangierNoteView       `json:"notes"`
 }
@@ -170,7 +169,6 @@ func buildRangierView(summary rangierSummaryEnvelope) *rangierView {
 		SourceCount:        summary.SourceCount,
 		SourcesByKind:      kindCountsFromMap(summary.SourcesByKind),
 		MovementTrackCount: summary.MovementTrackCount,
-		LeftOutSourceCount: summary.LeftOutSourceCount,
 		Corrections:        make([]rangierCorrectionView, 0, len(summary.Corrections)),
 		Notes:              make([]rangierNoteView, 0, len(summary.Notes)),
 	}

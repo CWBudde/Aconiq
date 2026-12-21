@@ -37,13 +37,17 @@ type Request struct {
 // left_out_source_count; under a schall03 run whose engine resolves to the
 // normative chain the roads, plants and flight tracks it names as
 // schall03_left_out_sources. Empty under any other run. A proposed source
-// among them is not in ProposedCount: the run never computes it.
+// among them is not in ProposedCount: the run never computes it. It is in
+// LeftOutProposedCount, which the run records nowhere — the model still holds
+// those sources, and the run dialog names them, which it cannot do from the
+// ids alone.
 type Response struct {
-	ExcludedIDs   []string          `json:"excluded_ids"`
-	LeftOutIDs    []string          `json:"left_out_ids"`
-	ProposedCount int               `json:"proposed_count"`
-	RejectedCount int               `json:"rejected_count"`
-	Metadata      map[string]string `json:"metadata"`
+	ExcludedIDs          []string          `json:"excluded_ids"`
+	LeftOutIDs           []string          `json:"left_out_ids"`
+	ProposedCount        int               `json:"proposed_count"`
+	LeftOutProposedCount int               `json:"left_out_proposed_count"`
+	RejectedCount        int               `json:"rejected_count"`
+	Metadata             map[string]string `json:"metadata"`
 }
 
 // Resolve resolves the standard a Request names: the kernel's own list on one
@@ -95,11 +99,12 @@ func Answer(req Request, resolve Resolve) (Response, error) {
 	}
 
 	resp := Response{
-		ExcludedIDs:   append([]string{}, review.Excluded...),
-		LeftOutIDs:    append([]string{}, review.LeftOut...),
-		ProposedCount: review.Proposed,
-		RejectedCount: len(review.Excluded),
-		Metadata:      map[string]string{},
+		ExcludedIDs:          append([]string{}, review.Excluded...),
+		LeftOutIDs:           append([]string{}, review.LeftOut...),
+		ProposedCount:        review.Proposed,
+		LeftOutProposedCount: review.LeftOutProposed,
+		RejectedCount:        len(review.Excluded),
+		Metadata:             map[string]string{},
 	}
 
 	if resp.ProposedCount > 0 {

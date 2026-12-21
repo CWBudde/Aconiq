@@ -877,7 +877,9 @@ func TestUnconfirmedSourceNoteStatesOnlyItsCounts(t *testing.T) {
 
 // A Schall 03 run over a Rangier- oder Umschlagbahnhof states its yard in
 // every rendering: how L_r is formed from the shares, the counts, the K_L each
-// source is computed with, the notes, and how the chain is checked.
+// source is computed with, the notes, and how the chain is checked. The
+// sources it left out are the run's, counted at the summary's top level and
+// stated once, beside the source count, not again in the yard section.
 func TestBuildRunReportStatesASchall03Yard(t *testing.T) {
 	t.Parallel()
 
@@ -885,17 +887,17 @@ func TestBuildRunReportStatesASchall03Yard(t *testing.T) {
 	runSummaryPath := filepath.Join(bundleDir, "run-summary.json")
 
 	err := writeJSONFile(runSummaryPath, map[string]any{
-		"source_count":   6,
-		"receiver_count": 2,
+		"source_count":          6,
+		"receiver_count":        2,
+		"left_out_source_count": 3,
 		"schall03_rangier": map[string]any{
-			"verification":          "checked by hand calculation only",
-			"combination":           "L_r per Gl. 35/36, K_S = 0 dB on the Strecke share only",
-			"share_indicators":      []string{"LpAeqDayStrecke", "LpAeqNightStrecke", "LpAeqDayRangier", "LpAeqNightRangier"},
-			"no_contribution_db":    -999,
-			"source_count":          2,
-			"sources_by_kind":       map[string]int{"gleisbremse": 1, "kurvenfahrgeraeusch": 1},
-			"movement_track_count":  1,
-			"left_out_source_count": 3,
+			"verification":         "checked by hand calculation only",
+			"combination":          "L_r per Gl. 35/36, K_S = 0 dB on the Strecke share only",
+			"share_indicators":     []string{"LpAeqDayStrecke", "LpAeqNightStrecke", "LpAeqDayRangier", "LpAeqNightRangier"},
+			"no_contribution_db":   -999,
+			"source_count":         2,
+			"sources_by_kind":      map[string]int{"gleisbremse": 1, "kurvenfahrgeraeusch": 1},
+			"movement_track_count": 1,
 			"corrections": []map[string]any{
 				{"source_id": "curve", "kind": "kurvenfahrgeraeusch", "tabelle11_row": 4, "k_l_db": 6, "k_la_db": -3},
 				{"source_id": "brake", "kind": "gleisbremse", "k_l_db": 0, "k_la_db": 0},
@@ -957,6 +959,8 @@ func TestBuildRunReportStatesASchall03Yard(t *testing.T) {
 		}
 	}
 
+	assertLeftOutSourceCount(t, report, "3")
+
 	payload, err := os.ReadFile(report.ContextPath)
 	if err != nil {
 		t.Fatalf("read report context: %v", err)
@@ -1015,31 +1019,43 @@ func TestBuildRunReportWithoutAYardStatesNone(t *testing.T) {
 }
 
 // The sources a run left out as another standard's are stated beside its
-// source count, whether the summary counts them at its top level (an RLS-19
-// run's rail lines, a Schall 03 run's roads) or only in its yard block (a
-// Schall 03 yard summary written before the top-level key). The ids are in
+// source count, once. A summary counts them at its top level (an RLS-19 run's
+// rail lines, a Schall 03 run's roads, with or without a yard); a Schall 03
+// yard summary written before that key counts them in its yard block alone,
+// and one written while both were written counts them in both. The ids are in
 // run.log alone, so the report carries the count.
 func TestBuildRunReportStatesLeftOutSources(t *testing.T) {
 	t.Parallel()
 
-	yard := func(leftOut int) map[string]any {
+	// yard is a yard block as a run summary writes it now, without a count of
+	// its own; legacyYard as one written before the count moved to the top
+	// level.
+	yard := func() map[string]any {
 		return map[string]any{
 			"verification": "checked by hand calculation only", "combination": "L_r per Gl. 35/36",
 			"source_count": 1, "sources_by_kind": map[string]int{"gleisbremse": 1}, "movement_track_count": 1,
-			"left_out_source_count": leftOut, "corrections": []any{}, "notes": []any{},
+			"corrections": []any{}, "notes": []any{},
 		}
+	}
+	legacyYard := func(leftOut int) map[string]any {
+		block := yard()
+		block["left_out_source_count"] = leftOut
+
+		return block
 	}
 
 	for name, test := range map[string]struct {
 		summary map[string]any
 		want    string
 	}{
-		"top level":               {summary: map[string]any{"source_count": 1, "left_out_source_count": 22}, want: "22"},
-		"yard block only":         {summary: map[string]any{"source_count": 3, "schall03_rangier": yard(3)}, want: "3"},
-		"top level beside a yard": {summary: map[string]any{"source_count": 3, "left_out_source_count": 4, "schall03_rangier": yard(4)}, want: "4"},
-		"none":                    {summary: map[string]any{"source_count": 1}},
-		"yard that left none out": {summary: map[string]any{"source_count": 3, "schall03_rangier": yard(0)}},
-		"explicit top-level zero": {summary: map[string]any{"source_count": 1, "left_out_source_count": 0}},
+		"top level":                      {summary: map[string]any{"source_count": 1, "left_out_source_count": 22}, want: "22"},
+		"top level beside a yard":        {summary: map[string]any{"source_count": 3, "left_out_source_count": 4, "schall03_rangier": yard()}, want: "4"},
+		"yard that left none out":        {summary: map[string]any{"source_count": 3, "schall03_rangier": yard()}},
+		"legacy yard block only":         {summary: map[string]any{"source_count": 3, "schall03_rangier": legacyYard(3)}, want: "3"},
+		"top level beside a legacy yard": {summary: map[string]any{"source_count": 3, "left_out_source_count": 4, "schall03_rangier": legacyYard(4)}, want: "4"},
+		"legacy yard that left none out": {summary: map[string]any{"source_count": 3, "schall03_rangier": legacyYard(0)}},
+		"none":                           {summary: map[string]any{"source_count": 1}},
+		"explicit top-level zero":        {summary: map[string]any{"source_count": 1, "left_out_source_count": 0}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1069,9 +1085,9 @@ func TestBuildRunReportStatesLeftOutSources(t *testing.T) {
 }
 
 // assertLeftOutSourceCount checks the run-level left-out line of every
-// rendering, and its absence where want is "". The yard section, which states
-// its own count even at zero, is not what it reads: the line it looks for sits
-// right below the source count.
+// rendering, and its absence where want is "": it sits right below the source
+// count, and no rendering states the count anywhere else, the yard section
+// included.
 func assertLeftOutSourceCount(t *testing.T, report GeneratedReport, want string) {
 	t.Helper()
 
@@ -1116,6 +1132,10 @@ func assertLeftOutSourceCount(t *testing.T, report GeneratedReport, want string)
 		if want == "" && stated || want != "" && !strings.Contains(overview, leftOutLine[path]) {
 			t.Errorf("%s input overview, want left-out count %q:\n%s", filepath.Base(path), want, overview)
 		}
+
+		if n := strings.Count(string(rendered), "Sources of other standards left out"); n > 1 {
+			t.Errorf("%s states the left-out count %d times, want once at most:\n%s", filepath.Base(path), n, rendered)
+		}
 	}
 
 	typstSource, err := os.ReadFile(report.TypstPath)
@@ -1125,6 +1145,10 @@ func assertLeftOutSourceCount(t *testing.T, report GeneratedReport, want string)
 
 	if !strings.Contains(string(typstSource), `[Sources of other standards left out: #report.LeftOutSourceCount]`) {
 		t.Errorf("typst template does not state the left-out count")
+	}
+
+	if n := strings.Count(string(typstSource), "Sources of other standards left out"); n != 1 {
+		t.Errorf("typst template states the left-out count %d times, want once", n)
 	}
 
 	if !strings.Contains(string(typstSource), `"LeftOutSourceCount": "`+want+`"`) {

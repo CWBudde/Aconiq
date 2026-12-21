@@ -502,6 +502,12 @@ func (s *Scene) receiverLevelsOnContext(
 ) (PeriodLevels, error) {
 	done := ctx.Done()
 
+	// A receiver linked to its facade but a little way behind it is computed
+	// on it. Every entry to the walk comes through here, so the run, a single
+	// receiver and the parallel drivers all compute the same point; the
+	// estimate moves its receivers once, in newEstimateKernel.
+	receiver = s.reflectors.onOwnFacade(receiver, cfg.OwnFacade)
+
 	// Absolute receiver Z = terrain elevation + height above ground.
 	receiverZ := cfg.ReceiverTerrainZ + cfg.ReceiverHeightM
 

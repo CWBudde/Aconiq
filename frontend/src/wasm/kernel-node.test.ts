@@ -649,6 +649,7 @@ describe.skipIf(skipReason !== null)("Node WASM kernel loader", () => {
       excluded_ids: ["gone"],
       left_out_ids: [],
       proposed_count: 1,
+      left_out_proposed_count: 0,
       rejected_count: 1,
       metadata: {
         source_proposed_count: "1",

@@ -58,6 +58,7 @@ const countProposedSources = vi.hoisted(
         proposed_count: model.features.filter(
           (feature) => feature.properties["review_status"] === "proposed",
         ).length,
+        left_out_proposed_count: 0,
         rejected_count: 0,
         metadata: {},
       });
@@ -1841,6 +1842,7 @@ describe("RunPage proposed sources", () => {
         excluded_ids: [],
         left_out_ids: [],
         proposed_count: 0,
+        left_out_proposed_count: 0,
         rejected_count: 0,
         metadata: {},
         ...overrides,
@@ -1898,6 +1900,7 @@ describe("RunPage proposed sources", () => {
     state.reviewAnswer = answer({
       proposed_count: 1,
       left_out_ids: ["traced-rail"],
+      left_out_proposed_count: 1,
     });
     placeSources(
       proposedSource("traced-road", { highway: "service" }),
@@ -1914,6 +1917,11 @@ describe("RunPage proposed sources", () => {
     expect(
       screen.queryByText(m.msg_proposed_sources_model({ count: 2 })),
     ).toBeNull();
+    // The one it leaves out is named too, in a sentence of its own: the model
+    // still holds it.
+    expect(
+      screen.getByText(m.msg_proposed_sources_left_out({ count: 1 })),
+    ).toBeInTheDocument();
   });
 
   it("still holds an RLS-19 run over a proposed road until the user opts in", async () => {
@@ -1933,8 +1941,11 @@ describe("RunPage proposed sources", () => {
     expect(startRunButton()).toBeEnabled();
   });
 
-  it("starts a normative Schall 03 run over a proposed road it leaves out", async () => {
-    state.reviewAnswer = answer({ left_out_ids: ["traced-road"] });
+  it("starts a normative Schall 03 run over a proposed road it leaves out, and says it leaves it out", async () => {
+    state.reviewAnswer = answer({
+      left_out_ids: ["traced-road"],
+      left_out_proposed_count: 1,
+    });
     placeSources(proposedSource("traced-road", { highway: "service" }));
     openRunDialog([standard("schall03", "normative")]);
 
@@ -1942,11 +1953,54 @@ describe("RunPage proposed sources", () => {
       expect(startRunButton()).toBeEnabled();
     });
     expect(state.reviewRequests.at(-1)?.standard_id).toBe("schall03");
+    // The run computes no proposed source, but the model still holds one:
+    // the dialog names it as left out rather than say nothing.
+    expect(
+      await screen.findByText(m.msg_proposed_sources_left_out({ count: 1 })),
+    ).toBeInTheDocument();
     expect(
       screen.queryByText(m.msg_proposed_sources_run({ count: 1 })),
     ).toBeNull();
     expect(
       screen.queryByText(m.msg_proposed_sources_model({ count: 1 })),
+    ).toBeNull();
+    expect(screen.queryByLabelText(m.label_allow_unconfirmed())).toBeNull();
+  });
+
+  it("names no left-out source while the answer is out", () => {
+    state.reviewAnswer = () => new Promise(() => undefined);
+    placeSources(proposedSource("traced-road", { highway: "service" }));
+    openRunDialog([standard("schall03", "normative")]);
+
+    // Until the run has answered, nobody knows what it leaves out.
+    expect(
+      screen.getByText(m.msg_proposed_sources_model({ count: 1 })),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(m.msg_proposed_sources_left_out({ count: 1 })),
+    ).toBeNull();
+  });
+
+  it("names no left-out source when none the run leaves out is proposed", async () => {
+    // A rail line nobody traced from imagery, left out of an RLS-19 run.
+    state.reviewAnswer = answer({ left_out_ids: ["rail"] });
+    placeSources({
+      id: "rail",
+      kind: "source",
+      sourceType: "point",
+      geometry: { type: "Point", coordinates: [10.001, 51.001] },
+      properties: { railway: "rail" },
+    });
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    await waitFor(() => {
+      expect(state.reviewRequests.length).toBeGreaterThan(0);
+    });
+    await waitFor(() => {
+      expect(startRunButton()).toBeEnabled();
+    });
+    expect(
+      screen.queryByText(m.msg_proposed_sources_left_out({ count: 1 })),
     ).toBeNull();
   });
 

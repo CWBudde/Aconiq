@@ -639,7 +639,9 @@ sample goes through `terrainInComputeCRS`.
 
 A receiver's facade link now reaches the compute (`geo.PointReceiver.OwnFacade`): RLS-19 leaves out
 the paths whose last reflection is on the own facade, Schall 03 every path touching it (#151), and
-in neither does that facade shield the point, should it lie slightly behind it. Both also leave out,
+in neither does that facade shield the point, should it lie slightly behind it; a point up to
+0.05 m behind it and between its ends is computed on it, in both (RLS-19 since 2026-12-21, the
+owner's choice of Schall 03's rule). Both also leave out,
 at a linked receiver only, a path whose last reflection is on the inner side of any building's wall
 or whose last leg runs through the own building, and a Schall 03 panel through the point itself, the
 flank at a corner, shields nothing. A lone house and the middle of a closed row read free field, end
@@ -661,7 +663,7 @@ stay live:
   is shielded by all its walls, the own facade included. Both modules shield every leg (RLS-19
   #154, Schall 03 #157).
   The shared chunk cache key names no code, so a fix that moves levels for the same inputs bumps
-  `chunkCacheFormatVersion` (`engine-chunk-v15`).
+  `chunkCacheFormatVersion` (`engine-chunk-v16`).
 
 ### 1.10 GeoTIFF terrain and export — closed
 
@@ -779,20 +781,11 @@ byte at both refusal sites. Four things it leaves live:
       summary and the report). Flächenschallquellen are not: Gl. 5 aggregation exists as a library
       function, but no area is put into the scene, subdivided to S ≤ d²/4 or held to the 0.1 dB
       halving test. Not in the first release (owner, 2026-12-19).
-- [ ] **The run dialog says nothing when a run leaves every proposed source out.** It names the
-      proposed sources the run computes ("This run computes N …"), and the model's count while the
-      review is pending; a run that leaves all of them out (a normative Schall 03 run over a
-      proposed road, say) shows no message, though the model still holds them. Naming them needs a
-      left-out-proposed count in the `POST /api/v1/sources/review` / `reviewSources` answer.
-- [ ] **A contour is still traced through NaN cells.** Silent cells (≤ −900 dB) are nodata to
-      `contour.FromRaster`; a NaN is left out of the dB range but not skipped by marching squares,
-      while the frontend reads any non-finite value as no level.
-- [ ] **A Schall 03 yard run carries its left-out count twice in `run-summary.json`.** The top-level
-      `left_out_source_count` is now written for every Schall 03 run and the report reads it; the
-      copy in the `schall03_rangier` block (`RangierSummary.LeftOutSourceCount`) is redundant.
-- [ ] **`just wasm-build` fails on its second run in a checkout.** It copies `wasm_exec.js` from
-      GOROOT, which is read-only, and the next `cp` cannot overwrite the copy in
-      `frontend/public/`. `cp -f` or `install -m 644` would do.
+- [ ] **A result raster's payload is read without refusing a non-finite value.** `Raster.Set` and
+      `SaveRaster` refuse NaN and ±Inf, but `results.DecodeRaster` / `LoadRaster` (a browser run's
+      `.bin`, a file on disk) and `Fill` take them. The contour tracer now reads such a cell as
+      nodata, which made a +Inf cell stop hanging it; any other reader of a decoded raster still
+      sees the value.
 - [ ] **Schall 03's level can jump where an edge rises through the sight line beside lower
       obstacles.** Obstacles below the line count (Nr. 6.5, z < 0) only while no edge on the path
       breaks it, so that obstructed paths keep their bits. Where one edge breaks the line and others
@@ -805,10 +798,6 @@ byte at both refusal sites. Four things it leaves live:
       line still screens by up to |A_gr| just before its D_z reaches 0 and it stops counting
       (z = −2λ/C₂), and by nothing after. Paths with a water share only (owner, 2026-12-21:
       accepted for now, deviation 8 "Das bleibt offen"). Any fix reads beyond Gl. 19.
-- [ ] **RLS-19 may shield a linked receiver a few centimetres behind its facade from grazing sound.**
-      Schall 03 moves such a receiver onto the wall its key names (the owner's rule of 2026-12-19); RLS-19 does not,
-      and a path that meets the facade's plane beyond its end may cross the flank or the neighbour
-      as it did in Schall 03. Unverified: needs the Schall 03 grazing scene run through RLS-19.
 - [ ] **A Schall 03 pocket round a very large obstacle falls back to one corner.** Memory is linear
       in the corners and in the search states reached. Each search round one obstacle on one path
       has a fixed work budget (`pocketBudget`, 2^29 units: every panel or corner test, grid cell a

@@ -42,6 +42,11 @@ type Result struct {
 	// this far with any. A proposed source the standard leaves out is not
 	// counted: the run never computes it.
 	Proposed int
+
+	// LeftOutProposed counts those: the proposed sources among LeftOut. The
+	// run neither computes nor gates them, but the model still holds them, and
+	// the run dialog says so.
+	LeftOutProposed int
 }
 
 // LeaveOut is a standard's rule for the sources its run leaves out as another
@@ -104,7 +109,9 @@ func Review(model modelgeojson.Model, standard framework.ResolvedProfile, allowU
 	}
 
 	for _, id := range proposed {
-		if _, isLeftOut := leftOut[id]; !isLeftOut {
+		if _, isLeftOut := leftOut[id]; isLeftOut {
+			result.LeftOutProposed++
+		} else {
 			result.Proposed++
 		}
 	}

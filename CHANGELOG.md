@@ -179,6 +179,15 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- **The run dialog names the proposed sources a run leaves out.** A run that leaves proposed
+  sources out as another standard's (a normative Schall 03 run over a proposed road, say) said
+  nothing about them; it now says how many, beside "This run computes N …" where the run computes
+  others. `POST /api/v1/sources/review` and the WASM kernel's `reviewSources` answer the count as
+  `left_out_proposed_count`, from `sourcereview.Answer`.
+- **breaking** A Schall 03 yard run's `run-summary.json` carries its left-out count once, as the
+  top-level `left_out_source_count`; the `schall03_rangier` block no longer repeats it. Reports
+  state it once, beside the source count, and still read it from the block of a run written
+  before.
 - **A missing indicator reads as no level in the results table and cards.** A receiver row without
   an indicator (no `LrNight`, say) read, sorted and averaged as 0 dB; it now reads "–", sorts last
   and is left out of the cards' minimum, maximum, mean and count, as a silent receiver already was
@@ -248,6 +257,19 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric**, **breaking** RLS-19: a receiver linked to its facade and standing up to 0.05 m
+  behind it, as a hand-placed point or rounded coordinates leave one, was shielded from sound
+  grazing along the facade: a ray that met the facade's plane only beyond its end crossed the flank
+  or the neighbour across the party wall (−20.3 to −25.7 dB in a synthetic scene, −22.0 and
+  −24.8 dB at a party wall). Such a point, between the facade's ends, is now computed on the facade,
+  as Schall 03 does; a point past an end stays where it is, and the receiver table keeps the point
+  as given. Facade-mode points (0.05 m in front), grid receivers and unlinked points are
+  unaffected. The engine's shared chunk cache moves to `engine-chunk-v16`.
+- Contours: a raster cell holding NaN, +Inf or −Inf is nodata to `contour.FromRaster` and the
+  contour exports. A NaN cell was traced through, giving segments with NaN coordinates, and a +Inf
+  cell set the top of the level range, so tracing never ended.
+- `just wasm-build` failed on its second run in a checkout: the copy of GOROOT's read-only
+  `wasm_exec.js` could not be overwritten. It is installed with mode 644 now.
 - **numeric**, **breaking** Schall 03: a receiver placed exactly on the corner where its facade
   ends and the neighbour's party wall begins could be shielded by that party wall (a ray almost
   along it was computed to cross it 1.5e-5 m from the receiver; up to −0.51 dB), and could hear the
@@ -393,7 +415,9 @@ with results produced after them.
 
     The way over the roofs alone gives 30.96 dB at the yard window. The other CI-safe cases with a
     barrier or a building move by no more than 0.02 dB.
+
   - The engine's shared chunk cache moves to `engine-chunk-v9`.
+
 - **numeric**, **breaking** A SoundPLAN import stores a terrain. It used to note which file holds the
   elevations and leave them there, so a run put the ground at 0 while the tracks kept their height
   above sea level. `aconiq import --from-soundplan` now triangulates the elevations, with contour and
@@ -455,7 +479,7 @@ with results produced after them.
   receiver moved by less than 0.01 dB. Archived runs with such a terrain do not reproduce, though
   the terrain file and its hash are the same. A terrain already imported is read the new way without
   a new import, unless it is one of the files refused below. The bounds that `aconiq import
-  --terrain`, `POST /api/v1/import/terrain` and the WASM kernel's `loadTerrain` report move by the
+--terrain`, `POST /api/v1/import/terrain` and the WASM kernel's `loadTerrain` report move by the
   same half cell, as do the points of a SoundPLAN export's `terrain.txt`. `PixelIsPoint` terrains,
   and runs without a terrain, compute bit for bit as before, except where a point lies exactly on
   the terrain's outer edge: it now counts as covered on every edge, where rounding used to decide. A
@@ -544,7 +568,7 @@ with results produced after them.
 
 - Parallel compute no longer starves its own worker pool on a small receiver grid.
   `partition.Size` floored the chunk size at `MinChunk` (64) unconditionally, so it also decided
-  the chunk *count*: a 130-receiver grid over twelve workers came out as three chunks, three
+  the chunk _count_: a 130-receiver grid over twelve workers came out as three chunks, three
   goroutines ran, nine idled, and the wall clock was one goroutine walking 64 receivers in
   series. The floor is now clamped against `total/workers`, so every worker gets a chunk whenever
   there are receivers enough to give it one. Chunk sizes on large runs are unchanged, and no
@@ -691,7 +715,7 @@ with results produced after them.
   opt-in bearer token (`aconiq serve --api-token`, env `ACONIQ_API_TOKEN`) sits on top for machines
   where other local processes are not trusted.
 - Every API request body is bounded, per endpoint. The terrain upload's `ParseMultipartForm` was
-  being handed the 50 MB *body* cap as its *maxMemory* argument, so a 50 MB upload was buffered
+  being handed the 50 MB _body_ cap as its _maxMemory_ argument, so a 50 MB upload was buffered
   whole in RAM; it now gets a real memory share, with the body capped separately.
 - Arbitrary file read over HTTP is closed. Two handlers built paths from manifest values without
   containment, so a shared project whose manifest set `log_path: "../../../../etc/passwd"` served

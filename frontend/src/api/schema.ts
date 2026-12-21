@@ -409,7 +409,7 @@ export interface paths {
         put?: never;
         /**
          * Settle which of a run's sources it would compute
-         * @description Answers which of the model's sources a run of `standard_id` with `params` computes, as `aconiq run` settles it on the model it loads (P18 E2): the `rejected` sources it leaves out (`excluded_ids`), the sources it leaves out as another standard's (`left_out_ids` — under `rls19-road` the rail sources, under a `schall03` run whose `schall03_engine` resolves to the normative chain the roads, plants and flight tracks), and how many `proposed` sources it computes (`proposed_count`); a proposed source it leaves out is neither counted nor gated. A normative run over a proposed source it computes is refused unless `allow_unconfirmed` is set, and a source the run can neither compute nor leave out — one marked as both road and rail under `rls19-road` — is refused ahead of that, in the run's words. The run dialog asks it with `allow_unconfirmed` set, so it gates the run on the count. It reads the standard from the server's registry and nothing from the project, and writes nothing. The browser's WebAssembly kernel answers from the same Go code (`aconiq.reviewSources`).
+         * @description Answers which of the model's sources a run of `standard_id` with `params` computes, as `aconiq run` settles it on the model it loads (P18 E2): the `rejected` sources it leaves out (`excluded_ids`), the sources it leaves out as another standard's (`left_out_ids` — under `rls19-road` the rail sources, under a `schall03` run whose `schall03_engine` resolves to the normative chain the roads, plants and flight tracks), and how many `proposed` sources it computes (`proposed_count`); a proposed source it leaves out is neither counted there nor gated, and is counted apart (`left_out_proposed_count`), since the model still holds it. A normative run over a proposed source it computes is refused unless `allow_unconfirmed` is set, and a source the run can neither compute nor leave out — one marked as both road and rail under `rls19-road` — is refused ahead of that, in the run's words. The run dialog asks it with `allow_unconfirmed` set, so it gates the run on the count. It reads the standard from the server's registry and nothing from the project, and writes nothing. The browser's WebAssembly kernel answers from the same Go code (`aconiq.reviewSources`).
          */
         post: operations["reviewSources"];
         delete?: never;
@@ -895,6 +895,8 @@ export interface components {
             excluded_ids: string[];
             /** @description The sources the run leaves out as another standard's, apart from the rejected ones. */
             left_out_ids: string[];
+            /** @description The `proposed` sources among `left_out_ids`: the run neither computes nor gates them, and records them nowhere, but the model still holds them. */
+            left_out_proposed_count: number;
             /** @description The `source_*_count` and `allow_unconfirmed` keys the run records. */
             metadata: {
                 [key: string]: string;

@@ -1,6 +1,8 @@
 package contour
 
 import (
+	"encoding/binary"
+	"math"
 	"reflect"
 	"testing"
 
@@ -107,6 +109,93 @@ func TestFromRasterTreatsASilentCellAsNoData(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// rampWithNonFiniteHole is rampWithHole with a non-finite value in the hole.
+// Raster.Set refuses one, so it goes in the way a payload from disk or from the
+// browser does: through results.DecodeRaster, which does not inspect values.
+func rampWithNonFiniteHole(t *testing.T, hole float64) *results.Raster {
+	t.Helper()
+
+	// Every other cell is a multiple of 0.25 dB, so the marker finds the hole.
+	const marker = 58.125
+
+	base := rampWithHole(t, marker)
+	values := base.Values()
+	payload := make([]byte, len(values)*8)
+	found := 0
+
+	for i, value := range values {
+		if value == marker {
+			value = hole
+			found++
+		}
+
+		binary.LittleEndian.PutUint64(payload[i*8:], math.Float64bits(value))
+	}
+
+	if found != 1 {
+		t.Fatalf("expected exactly one hole cell, found %d", found)
+	}
+
+	raster, err := results.DecodeRaster(base.Metadata(), payload)
+	if err != nil {
+		t.Fatalf("decode raster: %v", err)
+	}
+
+	return raster
+}
+
+// The frontend reads any non-finite value as no level (frontend/src/results/
+// level.ts), and a NaN or ±Inf cell can reach the tracer: results.DecodeRaster
+// reads the payload the browser or the disk hands it without judging values.
+// Such a cell is nodata to the tracer as well — no line is interpolated
+// towards it, and the finite cells around it keep their contours bit for bit.
+// Before the fix a NaN was kept out of the level range but not out of marching
+// squares, and +Inf entered the range as its maximum, so the level loop never
+// ended.
+func TestFromRasterTreatsANonFiniteCellAsNoData(t *testing.T) {
+	t.Parallel()
+
+	masked := contoursOf(t, rampWithHole(t, silenceTestNoData))
+
+	cases := map[string]float64{
+		"NaN":  math.NaN(),
+		"+Inf": math.Inf(1),
+		"-Inf": math.Inf(-1),
+	}
+
+	for name, hole := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := contoursOf(t, rampWithNonFiniteHole(t, hole))
+			if !reflect.DeepEqual(got, masked) {
+				t.Fatalf("a %s cell traced differently from a nodata cell:\n got  %+v\n want %+v", name, got, masked)
+			}
+		})
+	}
+}
+
+// GenerateContours, the export path, reads a non-finite cell the same way.
+func TestGenerateContoursTreatsANonFiniteCellAsNoData(t *testing.T) {
+	t.Parallel()
+
+	gt := GeoTransform{OriginX: 100, OriginY: 400, PixelSizeX: 10, PixelSizeY: -10}
+
+	masked, err := GenerateContours(rampWithHole(t, silenceTestNoData), gt, Options{Interval: 5})
+	if err != nil {
+		t.Fatalf("nodata: %v", err)
+	}
+
+	got, err := GenerateContours(rampWithNonFiniteHole(t, math.NaN()), gt, Options{Interval: 5})
+	if err != nil {
+		t.Fatalf("NaN: %v", err)
+	}
+
+	if !reflect.DeepEqual(got, masked) {
+		t.Fatalf("a NaN cell traced differently from a nodata cell:\n got  %+v\n want %+v", got, masked)
 	}
 }
 
