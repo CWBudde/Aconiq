@@ -174,7 +174,7 @@ func (g *gridModel) ElevationAt(x, y float64) (float64, bool) {
 
 // EachCell calls fn with the centre and the stored value of every cell of the
 // grid behind model, row by row from the north-west corner, skipping the gaps
-// isGap names: NaN, and the declared nodata value.
+// isGap names: NaN, ±Inf, and the declared nodata value.
 // It stops at, and returns, the first error fn returns.
 //
 // It answers the stored values, not ElevationAt at the centres: bilinear
@@ -215,11 +215,11 @@ func (g *gridModel) at(x, y int) float64 {
 // neighbour answers the cell at (col, row) as one of the four ElevationAt
 // interpolates between, and false when it is a gap (isGap) and weighs in.
 //
-// A weightless neighbour is not read. A gap there, or a value that is not
-// finite, comes back as 0, which its zero weight turns into a zero term rather
-// than a NaN. Any other value comes back as it is: times its zero weight it is
-// a zero term already, and one whose sign the sum has always seen, so a
-// terrain without gaps keeps the bits of its elevations.
+// A weightless neighbour is not read. A gap there comes back as 0, which its
+// zero weight turns into a zero term rather than a NaN. Any other value comes
+// back as it is: times its zero weight it is a zero term already, and one whose
+// sign the sum has always seen, so a terrain without gaps keeps the bits of its
+// elevations.
 func (g *gridModel) neighbour(col, row int, weightless bool) (float64, bool) {
 	v := g.at(col, row)
 	gap := g.isGap(v)
@@ -228,21 +228,18 @@ func (g *gridModel) neighbour(col, row int, weightless bool) (float64, bool) {
 		return v, !gap
 	}
 
-	if gap || !isFinite(v) {
+	if gap {
 		return 0, true
 	}
 
 	return v, true
 }
 
-// isGap reports whether a stored value is no height: a NaN, whatever the file's
-// tags say, or the GDAL_NODATA value the file declares. It is the one test
-// ElevationAt and EachCell both apply.
-//
-// An infinite value is not a gap: EachCell yields it, and ElevationAt
-// interpolates it wherever it weighs in.
+// isGap reports whether a stored value is no height: a value that is not
+// finite (NaN or ±Inf), whatever the file's tags say, or the GDAL_NODATA value
+// the file declares. It is the one test ElevationAt and EachCell both apply.
 func (g *gridModel) isGap(v float64) bool {
-	return math.IsNaN(v) || g.hasNoData && v == g.noData
+	return !isFinite(v) || g.hasNoData && v == g.noData
 }
 
 func clampInt(v, hi int) int {
