@@ -15,7 +15,8 @@
 // modernc.org/sqlite through database/sql, which would link libc and an SQL
 // engine into a WebAssembly binary to reach one file of geometry. This package
 // depends on internal/results — which has no non-stdlib dependencies at
-// all — and on internal/geo for the reprojection, and on nothing else. Keep it
+// all — on internal/geo for the reprojection, and on internal/acoustics (which
+// imports only math) for the silence threshold, and on nothing else. Keep it
 // that way: an import added here is an import added to the browser bundle.
 //
 // The writers stay in internal/report/export, which is where writing files
@@ -29,6 +30,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	"github.com/aconiq/backend/internal/results"
 )
 
@@ -103,6 +105,15 @@ func contourBandName(meta results.RasterMetadata, band int) string {
 }
 
 // extractBandGrid reads one band into a 2D grid and reports its valid data range.
+//
+// A silent cell is written into the grid as nodata, so from here on the tracer
+// cannot tell it from a building-masked cell: it stays out of the level range
+// and marching squares skips every cell it is a corner of. A standard writes
+// acoustics.SilenceDB (-999 dB) where a receiver has no contribution, and read
+// as a number that pulled every contour beside it towards -999 dB and, through
+// the auto-detected range, added a level every Interval from there upwards.
+// The rule is the energetic sum's (acoustics.SilenceThresholdDB, inclusive), as
+// it is for the map and the table in frontend/src/results/level.ts.
 func extractBandGrid(raster *results.Raster, meta results.RasterMetadata, band int) ([][]float64, float64, float64, error) {
 	grid := make([][]float64, meta.Height)
 	dataMin := math.Inf(1)
@@ -115,6 +126,10 @@ func extractBandGrid(raster *results.Raster, meta results.RasterMetadata, band i
 			val, err := raster.At(x, y, band)
 			if err != nil {
 				return nil, 0, 0, fmt.Errorf("read raster band %d at (%d, %d): %w", band, x, y, err)
+			}
+
+			if val <= acoustics.SilenceThresholdDB {
+				val = meta.NoData
 			}
 
 			grid[y][x] = val
