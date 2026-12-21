@@ -32,16 +32,16 @@ export interface IndicatorSummary {
  * Summarise each indicator across every record, in the order the indicators
  * are given.
  *
- * A record missing an indicator reads as 0 rather than being skipped, which is
- * the same `?? 0` the table cells and the sort comparator apply — the three
- * have to agree, or a card describes a column the user cannot see.
- *
- * A silent receiver — the -999 dB sentinel a standard writes where nothing
- * reaches it, see `level.ts` — is left out: it is not a level, and counted it
+ * A value that is no level is left out, by the one rule in `level.ts` the
+ * table cells and the sort comparator apply too — the three have to agree, or
+ * a card describes a column the user cannot see. That is a silent receiver,
+ * the -999 dB sentinel a standard writes where nothing reaches it: counted, it
  * would be every such column's minimum and drag the mean hundreds of decibels
- * down. A missing indicator is not silence and still reads as 0, above. An
- * indicator silent at every receiver has no figures at all: its min, max and
- * mean are NaN, which the level formatter prints as the missing-value dash.
+ * down. It is equally a record that does not carry the indicator: read as 0,
+ * it would be a 0 dB minimum nobody computed and a mean pulled down with it.
+ * An indicator with no level at any receiver has no figures at all: its min,
+ * max and mean are NaN, which the level formatter prints as the missing-value
+ * dash.
  *
  * An empty table gives every indicator a zeroed card rather than no card, so
  * the row of cards keeps its shape while a filter is being typed.
@@ -64,9 +64,8 @@ export function summariseIndicators(
 
   for (const record of records) {
     for (const a of acc) {
-      const raw = record.values[a.ind];
-      if (raw !== undefined && !isComputedLevel(raw)) continue;
-      const value = raw ?? 0;
+      const value = record.values[a.ind];
+      if (!isComputedLevel(value)) continue;
       if (value < a.min) a.min = value;
       if (value > a.max) a.max = value;
       a.sum += value;
