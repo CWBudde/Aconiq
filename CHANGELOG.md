@@ -19,6 +19,10 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Added
 
+- `aconiq serve --allowed-hosts` accepts further host names or IP addresses in the `Host` header, so
+  `--listen 0.0.0.0:8080` can be reached from other machines. Repeat the flag per host; wildcards,
+  URLs and ports are refused. Without it nothing changes. A listed host is not a CORS origin; use
+  `--cors-origins` for that.
 - `POST /api/v1/sources/review` answers which sources a run computes, which it leaves out and how
   many unconfirmed ones it would gate, from the same Go code as the WASM kernel's
   `reviewSources` (`sourcereview.Answer`). The run dialog asks it, in API and browser mode, so its
@@ -179,6 +183,12 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- A run's `provenance.json` lists the project's terrain in `input_hashes`, with the SHA-256 of the
+  bytes the run computed over, and reports show it under "Input files". Replacing the DTM used to
+  change levels under unchanged input hashes. Runs without a terrain record what they did before; no
+  level changes.
+- A report opened in a new tab from the export page runs in a sandboxed frame, so its content cannot
+  reach the app's storage or API token.
 - **The run dialog names the proposed sources a run leaves out.** A run that leaves proposed
   sources out as another standard's (a normative Schall 03 run over a proposed road, say) said
   nothing about them; it now says how many, beside "This run computes N …" where the run computes
@@ -254,8 +264,10 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Fixed
 
-Entries marked **numeric** change computed levels. Results produced before them are not comparable
-with results produced after them.
+- With `aconiq serve --api-token`, the export page's HTML report preview and "Open in browser" work.
+  The report is fetched with the token and shown from a blob URL; the token never appears in a URL.
+  Entries marked **numeric** change computed levels. Results produced before them are not comparable
+  with results produced after them.
 
 - **numeric**, **breaking** RLS-19: a receiver linked to its facade and standing up to 0.05 m
   behind it, as a hand-placed point or rounded coordinates leave one, was shielded from sound
@@ -750,7 +762,8 @@ with results produced after them.
 - The local HTTP API is unauthenticated by default. The browser-borne vectors are closed (see
   `Security` above), but any process on the same machine can reach it unless you start it with
   `--api-token`. `--listen 0.0.0.0:8080` now serves loopback only, because a wildcard bind names no
-  host to add to the allowlist — bind the address you mean instead.
+  host to add to the allowlist — bind the address you mean instead, or list the hosts with
+  `--allowed-hosts`.
 - `cnossos-*`, `bub-*` and `buf-aircraft` are scaffolds: no directive coefficients, invented base
   levels, no octave bands. They require `--experimental` and their output carries no accuracy
   claim.

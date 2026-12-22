@@ -145,7 +145,7 @@ levels breaking, so these belong together, ideally before or with the first tag:
   over the network (P8, Phase F).
 - The shape of a run-log event on `/api/v1/events` — a cursor over the lines, or none (P8,
   Phase F).
-- `--allowed-hosts` for a real-interface bind, and a token escape hatch for SSE (P6).
+- Whether a browser-mode run records input hashes (P5).
 - A glyph source for contour labels that `OFFLINE_STYLE` can live with (deferred tracks).
 
 **Inside the code**
@@ -1039,11 +1039,12 @@ first tag.
       `git describe` string rather than something a reader can resolve to a download.
 - [ ] **Enable Issues on the repository.** The templates are committed; the setting is a GitHub
       admin action nobody in the repository can perform.
-- [ ] **A run's provenance does not record its terrain.** `run_pipeline.go` hashes the model and
-      any `--input` paths into `InputPaths`, but not `.noise/model/terrain.tif`, which
-      `loadRunTerrain` reads and which moves levels wherever a module uses the DTM. Swapping the
-      DTM therefore changes results under unchanged input hashes. Hashing it changes
-      `provenance.json`, so it is a release decision under the versioning rule above.
+- [ ] **The model's input hash is not taken of the bytes the run loaded.** `loadValidatedModel`
+      reads the model and `CreateRun` reads the file again to hash it, so a model replaced between
+      the two is recorded under the wrong hash. The terrain's hash is taken of the loaded bytes
+      (2026-12-22); `CreateRunSpec.InputHashes` takes the model's the same way.
+- [ ] **Decide whether a browser-mode run records input hashes.** It writes no `provenance.json`, and
+      its run summary names neither a model nor a terrain hash.
 
 ## Priority 6 — Security hardening
 
@@ -1090,13 +1091,14 @@ target would only find unfixable library panics was simply false.
       `FileReader.readFeature` and `PropReader.ReadBinary` each size a `make` from an unvalidated
       file field. All three are worked around on our side; they are still library bugs, and the
       workaround is code this repo would rather not own.
-- [ ] **A token and `EventSource` do not compose.** A browser cannot set headers on an SSE
-      connection, so `/api/v1/events` is unreachable when `--api-token` is set; the same applies to
-      the bare URL handed to the DOM by `getArtifactContentURL`. Nothing uses either today, so
-      nothing is broken — but a query-parameter or cookie escape hatch is needed before they are.
-- [ ] **`--listen 0.0.0.0:8080` now serves loopback only.** A wildcard bind names no host to add to
-      the allowlist. This is deliberate and documented in `serve --help`, but if binding a real
-      interface is wanted, it needs an explicit `--allowed-hosts` flag.
+- [ ] **`aconiq serve` announces a URL it refuses.** With a wildcard bind it prints
+      `http://0.0.0.0:8080`, and answers that `Host` with 403.
+- [ ] **The API serves an HTML artifact without a policy.** The export page shows a report only in a
+      sandboxed frame; opened at the API's own address it runs with the API's origin.
+      `Content-Security-Policy: sandbox allow-scripts` and `nosniff` would cover that.
+
+Live constraint: **no artifact URL goes to the DOM.** A navigation or an iframe cannot carry the API
+token, so the frontend fetches (`Backend.getArtifactBlob`) and shows a blob, sandboxed.
 
 ## Priority 7 — Architecture: make standards actually pluggable
 
