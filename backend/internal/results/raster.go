@@ -150,7 +150,13 @@ func (m *RasterMetadata) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+var errNonFiniteValue = errors.New("raster value must be finite")
+
 // Raster stores banded grid values in row-major order.
+//
+// Every cell is finite. NewRaster starts them all at nodata, Set and Fill refuse
+// a NaN or an infinity, and decode reads a stored one as nodata, so no reader
+// has to guard against one.
 type Raster struct {
 	meta RasterMetadata
 	data []float64
@@ -225,10 +231,18 @@ func (r *Raster) CellCount() int {
 	return len(r.data)
 }
 
-func (r *Raster) Fill(value float64) {
+// Fill writes value into every cell of every band. It refuses what Set refuses,
+// and leaves the raster unchanged when it does.
+func (r *Raster) Fill(value float64) error {
+	if !isFinite(value) {
+		return errNonFiniteValue
+	}
+
 	for i := range r.data {
 		r.data[i] = value
 	}
+
+	return nil
 }
 
 func (r *Raster) At(x, y, band int) (float64, error) {
@@ -246,8 +260,8 @@ func (r *Raster) Set(x, y, band int, value float64) error {
 		return err
 	}
 
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return errors.New("raster value must be finite")
+	if !isFinite(value) {
+		return errNonFiniteValue
 	}
 
 	r.data[idx] = value

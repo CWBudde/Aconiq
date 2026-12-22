@@ -115,15 +115,13 @@ func contourBandName(meta results.RasterMetadata, band int) string {
 // The rule is the energetic sum's (acoustics.SilenceThresholdDB, inclusive), as
 // it is for the map and the table in frontend/src/results/level.ts.
 //
-// A non-finite cell is nodata for the same reason, and by the same rule the
-// frontend applies: NaN and ±Inf are no level. Raster.Set refuses one, but
-// results.DecodeRaster reads a payload from disk or from the browser without
-// judging its values. Left in the grid, a NaN failed every comparison in
-// marching squares — the nodata test included — and traced segments with NaN
-// coordinates, and +Inf became the top of the level range, so the level loop
-// in GenerateContours never ended. meta.NoData itself is finite:
-// results.NewRaster refuses a raster whose nodata is not, so the equality test
-// in appendCellSegments holds for every cell written here.
+// No cell is non-finite, and this function relies on it: a NaN would fail every
+// comparison in marching squares, the nodata test included, and a +Inf would
+// become the top of the level range, so the level loop in GenerateContours would
+// never end. results.Raster guarantees it — Set and Fill refuse such a value,
+// and DecodeRaster and LoadRaster read a stored one as nodata. meta.NoData is
+// finite too, because results.NewRaster refuses one that is not, so the equality
+// test in appendCellSegments holds for every cell written here.
 func extractBandGrid(raster *results.Raster, meta results.RasterMetadata, band int) ([][]float64, float64, float64, error) {
 	grid := make([][]float64, meta.Height)
 	dataMin := math.Inf(1)
@@ -138,7 +136,7 @@ func extractBandGrid(raster *results.Raster, meta results.RasterMetadata, band i
 				return nil, 0, 0, fmt.Errorf("read raster band %d at (%d, %d): %w", band, x, y, err)
 			}
 
-			if val <= acoustics.SilenceThresholdDB || math.IsNaN(val) || math.IsInf(val, 0) {
+			if val <= acoustics.SilenceThresholdDB {
 				val = meta.NoData
 			}
 
