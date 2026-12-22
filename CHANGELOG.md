@@ -187,8 +187,8 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   bytes the run computed over, and reports show it under "Input files". Replacing the DTM used to
   change levels under unchanged input hashes. Runs without a terrain record what they did before; no
   level changes.
-- A report opened in a new tab from the export page runs in a sandboxed frame, so its content cannot
-  reach the app's storage or API token.
+- A report opened in a new tab from the export page runs no scripts, so its content cannot reach the
+  app's storage or API token. It still prints in full.
 - **The run dialog names the proposed sources a run leaves out.** A run that leaves proposed
   sources out as another standard's (a normative Schall 03 run over a proposed road, say) said
   nothing about them; it now says how many, beside "This run computes N …" where the run computes

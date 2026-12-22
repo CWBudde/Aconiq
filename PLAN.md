@@ -106,9 +106,6 @@ that later work must keep. It is not open work and waits on nothing.
 levels breaking, so these belong together, ideally before or with the first tag:
 
 - Cut the first release (P5). A maintainer decision by design.
-- Compensate `EnergySum` and take `math.Exp` with it; re-cuts five goldens by 1–2 ulps (P7).
-- Derive the eight hand-maintained provenance key lists from the descriptor; moves digests (P7).
-- Converge or declare the two energy-sum outliers, `bimschv16` and `schall03` (P7).
 - Whether arm64 release binaries keep fusing multiply-adds: unfused costs up to 5 % and does not
   reach amd64's bits either (P8, Phase F).
 
@@ -119,7 +116,6 @@ levels breaking, so these belong together, ideally before or with the first tag:
   GeoJSON import (P10).
 - The 16. BImSchV scope: sections, annexes, and whether to go beyond explicit receivers (P11).
 - Whether real CNOSSOS / BUB / BUF implementations are on the roadmap at all (research backlog).
-- Validate the project CRS at `init`: would refuse projects that run today (P7).
 - NTv2 (BeTA2007) datum shifts: only if cadastral interoperability is ever claimed (research).
 
 **Editorial and domain choices**
@@ -128,7 +124,6 @@ levels breaking, so these belong together, ideally before or with the first tag:
   licensed fixture, this is what makes Priority 3's comparison measure the normative chain.
 - LGLN LoD2 building height for screening: ridge, eaves or mean roof height (deferred tracks).
 - Whether further OSM-derived per-source defaults are deterministic enough to enable (deferred).
-- Localise the `Headline()` report row, and against which message source (P4).
 - DOCX or Typst/PDF only, the Gutachten template requirements, and a template versioning policy
   (P12).
 - The 16. BImSchV combined assessment rules for road plus rail (research).
@@ -150,8 +145,6 @@ levels breaking, so these belong together, ideally before or with the first tag:
 
 **Inside the code**
 
-- Whether `atomicfile` and the streaming writers' temp-and-rename should fsync (P7).
-- Whether the three remaining persist/hash special cases stay bespoke (P7).
 - Making `distance_scaled` the default: only once its Faustregel precondition is checked (Phase F).
 
 **Research-backlog policies** — each needs a decision before code can follow it:
@@ -786,6 +779,10 @@ byte at both refusal sites. Four things it leaves live:
       damaged `.bin` becomes the top of the auto-detected range, and `level += Interval` stops
       advancing at large magnitudes. Read from the code, not reproduced. A cap on the level count or
       a plausible maximum is a decision.
+      A tiny interval does the same without a damaged file: `?interval=1e-300` on
+      `GET /runs/{id}/contours` never ends and takes the server's memory.
+      Owner decision (2026-12-22): refuse in `contour.GenerateContours` when range and interval give
+      more than 1,000 levels, on all targets.
 - [ ] **Schall 03's level can jump where an edge rises through the sight line beside lower
       obstacles.** Obstacles below the line count (Nr. 6.5, z < 0) only while no edge on the path
       breaks it, so that obstructed paths keep their bits. Where one edge breaks the line and others
@@ -996,6 +993,8 @@ Three things fell out of the work:
 
 ---
 
+      Owner decision (2026-12-22): wait for the German report templates (Priority 12).
+
 # Gate 2 — Trustworthy product
 
 ## Priority 5 — Provenance integrity and release engineering
@@ -1091,14 +1090,18 @@ target would only find unfixable library panics was simply false.
       `FileReader.readFeature` and `PropReader.ReadBinary` each size a `make` from an unvalidated
       file field. All three are worked around on our side; they are still library bugs, and the
       workaround is code this repo would rather not own.
+- [ ] **The frontend's queries wait for a network the local API does not need.** React Query's default
+      `networkMode` pauses every query and mutation while the browser reports offline. Only the
+      artifact query overrides it; the client's defaults should.
 - [ ] **`aconiq serve` announces a URL it refuses.** With a wildcard bind it prints
       `http://0.0.0.0:8080`, and answers that `Host` with 403.
-- [ ] **The API serves an HTML artifact without a policy.** The export page shows a report only in a
-      sandboxed frame; opened at the API's own address it runs with the API's origin.
+- [ ] **The API serves an HTML artifact without a policy.** The export page contains a report
+      itself; opened at the API's own address it runs with the API's origin.
       `Content-Security-Policy: sandbox allow-scripts` and `nosniff` would cover that.
 
 Live constraint: **no artifact URL goes to the DOM.** A navigation or an iframe cannot carry the API
-token, so the frontend fetches (`Backend.getArtifactBlob`) and shows a blob, sandboxed.
+token, so the frontend fetches (`Backend.getArtifactBlob`) and shows a blob: in a sandboxed frame on
+the page, or in its own tab behind a policy that runs no scripts.
 
 ## Priority 7 — Architecture: make standards actually pluggable
 
@@ -1161,12 +1164,22 @@ editing several of its files rather than one package of its own.
         Keep the blast radius to these five. The other ~20 `math.Pow(10, …)` sites
         (`schall03/compute.go`, `iso9613/propagation.go`, `rls19/road/emission.go`) each belong to
         a module with its own goldens, and `schall03` is normative tier.
+        Owner decision (2026-12-22): take both changes together, if the measurement shows no receiver
+        moving after rounding to 0.1 dB; otherwise ask again. More than five goldens will move: the RLS-19
+        city levels too, and probably every END-family digest, because `Exp` also moves a one-term sum.
   - [ ] **Decide the two outliers, or declare them.** `bimschv16.energySumDB` has no NaN/Inf guard
         and no silence threshold; `schall03.EnergeticSumLevels` works in `-Inf` internally and
         returns NaN on a `+Inf` term rather than skipping it. Both now carry a comment saying why
         they differ. Converging either changes numbers, so neither belonged in a refactor. "One
         sentinel" is a two-module question now, not a nine-module one.
-  - [ ] **One `Level` type** is still untouched.
+        Owner decision (2026-12-22): declare both, and return a single 16. BImSchV level unchanged. Its
+        one production caller only ever passes one, and the result is rounded up against a limit, so a
+        round trip through energy could make a false exceedance.
+- [x] **Closed without work: one `Level` type, and the last persist/hash generics.** (2026-12-22,
+      owner decision) A `Level` type was never defined; it would touch some 206 places and fix no
+      known bug. `persistDummyRunOutputs`, `persistBEBExposureRunOutputs` and
+      `hashBEBExposureOutputs` each write a shape of their own and stay bespoke; look at the dummy
+      one again only if the engine work needs it.
 - [x] **The four Schall 03 normative propagation kernels are one.** `subsegmentContrib`
       (`compute.go`) is the single implementation of Gl. 6, 8–16, parameterised by `dRho`
       (0 direct, the Gl. 28 wall absorption loss reflected), a `rayOrigin` (the real subsegment
@@ -1201,10 +1214,17 @@ editing several of its files rather than one package of its own.
       the move** — a diff there is the refactor changing output, not a snapshot needing an update.
       The acceptance fixtures do not cover this: they import the standards packages directly and
       never reach the CLI run path.
+      Owner decision (2026-12-22): the contract goes into a new `internal/standards/modules`, not into
+      `framework`: it needs `facadeset`, which imports `framework`, and `wasmkernel` links
+      `framework`. Today a standard is bound in up to five tables; one registration replaces them.
 - [ ] **Move the run pipeline out of `app/cli`** into `internal/engine` (or `internal/app/run`) as
       `Run(ctx, store, req) (RunResult, error)`. Today `api/httpv1` reaches it by fork/exec'ing its
       own binary (`handler.go:408-478`, parsing exit code 2 back into a typed error) — fork/exec
       used as dependency inversion. Delete `newCLIProcessRunExecutor` once this lands.
+      Owner decision (2026-12-22): the pipeline moves to `internal/app/run`, but **API runs stay in a
+      child process**, with a typed JSON request and error instead of flags and stderr parsing. A panic
+      or an out-of-memory in one run must not end the server, and a run that ignores cancellation must
+      stay killable. `newCLIProcessRunExecutor` is therefore rewritten, not deleted.
 - [x] **The in-process manifest read-modify-write is serialised.** (2026-09-19, #74)
       Two constraints are live. **The `Handler` mutex must stay a pointer**: `mux.HandleFunc` takes
       a method value, which copies the `Handler` once per route, so a `sync.Mutex` value becomes
@@ -1230,6 +1250,12 @@ editing several of its files rather than one package of its own.
       makes the "identical output regardless of worker count" guarantee vacuous for everything a
       user would actually run. Parameterise on a
       `Kernel func(ctx, []Receiver) ([]ReceiverResult, error)`.
+      Corrected (2026-12-22): RLS-19 already runs in parallel through its own pool, pinned by
+      `TestOneWorkerAndNWorkersHashAlike`; the other real standards are serial. The engine's cache key
+      holds no terrain, barriers or parameters, so none of them may use its chunk cache as it is.
+      Owner decision (2026-12-22): one shared ordered pool for ISO 9613, Schall 03 and the END family,
+      all CPUs by default once a test shows identical results for 1 and N workers, no chunk cache.
+      `engine` stays for `dummy-freefield` and `bench`.
 - [x] **The shared chunk cache key names the resolved standard.** (2026-09-20, #75)
       `RunConfig.StandardKey` carries id, version and profile — three fields, because a joined
       string needs an escaping rule the first time an id contains the separator — and
@@ -1284,13 +1310,6 @@ editing several of its files rather than one package of its own.
         callee's error unchanged**, under a `wrapcheck` suppression each: wrapping would double
         `compute receiver outputs:` and put a first prefix on two messages that had none.
         This entry claimed `compute.go` and `emission.go`; `export.go` was byte-identical too.
-  - [ ] Finish the persist/hash generics. **The "11 `persist*RunOutputs` and 10 `hash*Outputs`
-        clones" this entry used to describe are gone** — `persistReceiverRunOutputs[Output any]`
-        and `hashReceiverOutputs[Output, Indicators any]` exist, and five per-standard functions are
-        now thin adapters building a `receiverPersistPlan[T]` rather than clones. What is left
-        outside them is three: `persistDummyRunOutputs`, `persistBEBExposureRunOutputs` and
-        `hashBEBExposureOutputs`, each of which writes a different shape and may well be right as
-        it stands. Decide that before generalising further.
   - [x] **`AirAbsorption` and `ClampDistance` have one home too.** (2026-09-19, #73)
         Two constraints are live. **The parenthesisation is test-pinned now**, by
         `TestAirAbsorptionDividesBeforeMultiplying`: `a * (d / 1000)` and `(a * d) / 1000` differ
@@ -1322,6 +1341,8 @@ editing several of its files rather than one package of its own.
         parameter schema by discipline alone. **This is not a refactor** — converging them changes
         _which_ `key_parameter.*` entries land in `provenance.json`, so it moves the digests and is
         a release decision under Priority 5's versioning rule.
+        Owner decision (2026-12-22): derive them for every module, the two BUB aliases that stamp none
+        included; `beb-exposure` keeps its list, which would otherwise gain 44 upstream parameters.
   - [x] ~~Merge `extractCnossosAircraftSources` / `extractBUFAircraftSources`.~~ One
         `buildAircraftSource` serves both, and since the alias above the BUF path reuses the
         result rather than mapping it across — `toBUFAircraftSource` is gone. **This item's
@@ -1339,6 +1360,8 @@ editing several of its files rather than one package of its own.
       where the failure occurs. There are 690 inline `errors.New` strings in non-test code and zero
       package-level sentinels; add typed/sentinel errors for the recurring conditions and classify
       at the source. This is what makes the exit-code taxonomy testable (Priority 3).
+      Owner decision (2026-12-22): first typed errors with no visible change, then wrong exit codes and
+      HTTP statuses corrected in one separate PR with a changelog entry, before the first tag.
 - [x] **The export panics on a user-supplied CRS are errors.** (2026-09-19, #74)
       Three constraints are live. **The refusal sits at the export boundary, not at `init`**: what
       a project may contain is unchanged, so `init --crs EPSG:102100` and `run` still succeed and
@@ -1381,6 +1404,7 @@ editing several of its files rather than one package of its own.
       **An empty CRS stays legal and stays `0`** — it means no projection was declared — and so
       does a `WKT:` identifier. And **`app/cli` holds the reason on the context rather than
       raising it in the constructor**, because only the GeoPackage formats read an EPSG code.
+      Owner decision (2026-12-22): refuse text that is no CRS, warn on a valid code outside the 13.
 - [x] **Every whole-buffer artifact writer replaces rather than overwrites.** (2026-10-05, #92)
       `terrain.tif` (both writers), the engine's chunk cache, `run-state.json` and
       `run-output.json`, both `run.log` rewrites, the run result JSON and rasters, and the bundle
@@ -1400,6 +1424,8 @@ editing several of its files rather than one package of its own.
       `atomicfile.WriteFile`; they need a streaming temp-and-rename helper, for which
       `io/lglnimport/fetch.go` is the precedent (and the only writer that already syncs). Decide
       the fsync question for both helpers at the same time.
+      Owner decision (2026-12-22): fsync the manifest, the model and the terrain only; what a run can
+      recompute is not synced.
 - [x] **The god files are split.** (2026-10-05, #92) `handler.go`, `openapi.go`, `report.go`,
       `compare.go`, `compare_raster.go`, `export.go`, `run_options.go` and `run_persist.go` (987 to
       1 446 lines) were split by route area, per-format writer and standard family, as pure moves:
