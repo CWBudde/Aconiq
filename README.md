@@ -178,6 +178,17 @@ GET  /api/v1/openapi.json
 
 Errors use a single JSON envelope (`code`, `message`, `details`, `hint`).
 
+A request is answered only if its `Host` header names a loopback address, the host part of
+`--listen`, or a host listed with `--allowed-hosts`; anything else gets a 403 `forbidden_host`. A
+wildcard bind names no host, so list the names and addresses clients use, without a port:
+
+```bash
+aconiq serve --listen 0.0.0.0:8080 --allowed-hosts noise.internal --allowed-hosts 192.168.1.10
+```
+
+A listed host is not a CORS origin: a page served from it on another port or scheme than the API's
+also needs `--cors-origins`. The API has no authentication unless `--api-token` is set.
+
 ## MCP Server
 
 `aconiq mcp` serves one project to an AI agent over the

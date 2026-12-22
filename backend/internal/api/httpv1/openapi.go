@@ -52,8 +52,8 @@ func openapiInfo() map[string]any {
 		"version": "v1",
 		"description": "Local-first API used by the Aconiq frontend and local integrations.\n\n" +
 			"Every request is checked before it is routed. Its `Host` header must name a loopback " +
-			"address or the host part of `aconiq serve --listen`; anything else is refused with " +
-			"`forbidden_host`, which is what closes DNS rebinding. Every state-changing method must " +
+			"address, the host part of `aconiq serve --listen` or a host listed with " +
+			"`--allowed-hosts`; anything else is refused with `forbidden_host`, which is what closes DNS rebinding. Every state-changing method must " +
 			"carry a non-empty `" + ClientHeaderName + "` header — a header a CORS simple request " +
 			"cannot set, so requiring it forces a preflight — and must send its body as the media " +
 			"type the endpoint parses. Bearer authentication is optional and off unless the server " +

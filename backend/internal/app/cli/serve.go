@@ -25,6 +25,7 @@ func newServeCommand() *cobra.Command {
 		listenAddr      string
 		shutdownTimeout time.Duration
 		corsOrigins     []string
+		allowedHosts    []string
 		apiToken        string
 	)
 
@@ -37,10 +38,17 @@ CORS is enabled by default for localhost and 127.0.0.1 origins (any port),
 covering the Vite dev server (typically :5173) and other local tooling.
 Use --cors-origins to allow additional origins, or leave it empty for local-only use.
 
-The server accepts a request only if its Host header names a loopback address or
-the host part of --listen. That is what closes DNS rebinding, which an origin
-check cannot see. A wildcard bind (--listen 0.0.0.0:8080) names no host, so only
-loopback stays reachable; bind the address you want to serve instead.
+The server accepts a request only if its Host header names a loopback address,
+the host part of --listen or a host listed with --allowed-hosts. That is what
+closes DNS rebinding, which an origin check cannot see. A wildcard bind
+(--listen 0.0.0.0:8080) names no host, so only loopback stays reachable; bind
+the address you want to serve instead, or list each name and address clients
+use:
+
+  aconiq serve --listen 0.0.0.0:8080 --allowed-hosts noise.internal --allowed-hosts 192.168.1.10
+
+A host listed there is not a CORS origin. A page served from it on another port
+or scheme than the API's needs its origin in --cors-origins as well.
 
 State-changing requests must also carry a non-empty X-Aconiq-Client header and
 send their body as application/json (multipart/form-data for a terrain upload).`,
@@ -49,6 +57,7 @@ send their body as application/json (multipart/form-data for a terrain upload).`
 				listenAddr:      listenAddr,
 				shutdownTimeout: shutdownTimeout,
 				corsOrigins:     corsOrigins,
+				allowedHosts:    allowedHosts,
 				apiToken:        resolveAPIToken(apiToken),
 			})
 		},
@@ -58,6 +67,9 @@ send their body as application/json (multipart/form-data for a terrain upload).`
 	cmd.Flags().DurationVar(&shutdownTimeout, "shutdown-timeout", 5*time.Second, "Graceful shutdown timeout")
 	cmd.Flags().StringArrayVar(&corsOrigins, "cors-origins", nil,
 		"Additional allowed CORS origins (localhost/127.0.0.1 are always allowed). Example: https://myapp.example.com")
+	cmd.Flags().StringArrayVar(&allowedHosts, "allowed-hosts", nil,
+		"Additional host name or IP address accepted in the Host header, without a port; repeat the flag for more. "+
+			"Wildcards are refused. Example: noise.internal")
 	cmd.Flags().StringVar(&apiToken, "api-token", "",
 		"Require this bearer token on every API request (env: "+apiAuthEnvVar+"). "+
 			"Off by default: the Host allowlist, the media-type check and the required "+
@@ -86,6 +98,7 @@ type serveConfig struct {
 	listenAddr      string
 	shutdownTimeout time.Duration
 	corsOrigins     []string
+	allowedHosts    []string
 	apiToken        string
 }
 
@@ -93,6 +106,11 @@ func runServe(cmd *cobra.Command, cfg serveConfig) error {
 	state, ok := stateFromCommand(cmd)
 	if !ok {
 		return domainerrors.New(domainerrors.KindInternal, "cli.serve", "command state unavailable", nil)
+	}
+
+	allowedHosts, err := httpv1.ParseAllowedHosts(cfg.allowedHosts)
+	if err != nil {
+		return domainerrors.New(domainerrors.KindUserInput, "cli.serve", "--allowed-hosts: "+err.Error(), nil)
 	}
 
 	store, err := projectfs.New(state.Config.ProjectPath)
@@ -121,10 +139,11 @@ func runServe(cmd *cobra.Command, cfg serveConfig) error {
 	}
 
 	handler := httpv1.NewServeHandler(store, nowUTC, registry, httpv1.ServeOptions{
-		CORSOrigins: cfg.corsOrigins,
-		ListenAddr:  cfg.listenAddr,
-		APIToken:    cfg.apiToken,
-		Logger:      state.Logger,
+		CORSOrigins:  cfg.corsOrigins,
+		ListenAddr:   cfg.listenAddr,
+		AllowedHosts: allowedHosts,
+		APIToken:     cfg.apiToken,
+		Logger:       state.Logger,
 	})
 
 	server := &http.Server{
@@ -139,7 +158,7 @@ func runServe(cmd *cobra.Command, cfg serveConfig) error {
 		// ReadTimeout still bounds how long a client may take to send its
 		// request, and IdleTimeout still reaps kept-alive connections, so the
 		// slow-client exposure this leaves is only on the response side of a
-		// loopback-only server that already refuses non-loopback Hosts.
+		// server that is loopback-only by default and refuses unlisted Hosts.
 		WriteTimeout: 0,
 		IdleTimeout:  60 * time.Second,
 	}
@@ -158,6 +177,7 @@ func runServe(cmd *cobra.Command, cfg serveConfig) error {
 		"address", cfg.listenAddr,
 		"project", store.Root(),
 		"cors_origins", strings.Join(cfg.corsOrigins, ","),
+		"allowed_hosts", strings.Join(allowedHosts, ","),
 		"api_token_required", cfg.apiToken != "",
 	)
 	// A closed stdout does not stop a server that is already listening; the

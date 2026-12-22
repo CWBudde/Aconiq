@@ -41,8 +41,9 @@ Aconiq is a CLI-first, offline-first application. The primary attack surface is:
 
 - Local file parsing (GeoJSON, GeoPackage, CityGML, GeoTIFF, CSV, FlatGeobuf, SoundPLAN project
   bundles). These are untrusted third-party files by assumption.
-- The local HTTP API when `aconiq serve` is running (localhost-only by default), including the
-  browser UI that talks to it.
+- The local HTTP API when `aconiq serve` is running (localhost-only by default; `--listen` and
+  `--allowed-hosts` open it to other hosts, without authentication unless `--api-token` is set),
+  including the browser UI that talks to it.
 - Dependencies (Go modules).
 
 Known and already-tracked weaknesses in these areas are recorded as open work in `PLAN.md`. A report
