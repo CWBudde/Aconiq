@@ -1,6 +1,7 @@
 package results
 
 import (
+	"encoding/binary"
 	"math"
 	"os"
 	"path/filepath"
@@ -300,5 +301,127 @@ func TestSetReceiverLeavesAMaskedCellAtNoData(t *testing.T) {
 	// A layout with no mask masks nothing, and an index past it is not masked.
 	if (GridLayout{}).IsNoData(0) || layout.IsNoData(99) || layout.IsNoData(-1) {
 		t.Error("IsNoData answered true outside the mask")
+	}
+}
+
+// nonFinitePayload is a 2x2 two-band payload with a non-finite cell of each
+// kind in both bands, and the cells a reader must see for nodata -9999. The
+// finite cells carry bits a careless rewrite would lose: a negative zero, a
+// subnormal, a value with no short decimal and the nodata value itself.
+func nonFinitePayload() ([]byte, []float64) {
+	const nodata = -9999.0
+
+	negativeZero := math.Copysign(0, -1)
+
+	stored := []float64{
+		math.NaN(), 55.1, math.Inf(1), negativeZero,
+		math.Inf(-1), math.SmallestNonzeroFloat64, nodata,
+		// A NaN with a payload and the sign bit set, not Go's canonical one.
+		math.Float64frombits(0xfff8000000000123),
+	}
+	want := []float64{
+		nodata, 55.1, nodata, negativeZero,
+		nodata, math.SmallestNonzeroFloat64, nodata, nodata,
+	}
+
+	payload := make([]byte, len(stored)*8)
+	for i, value := range stored {
+		binary.LittleEndian.PutUint64(payload[i*8:], math.Float64bits(value))
+	}
+
+	return payload, want
+}
+
+func assertSameBits(t *testing.T, got, want []float64) {
+	t.Helper()
+
+	if len(got) != len(want) {
+		t.Fatalf("got %d cells, want %d", len(got), len(want))
+	}
+
+	for i := range want {
+		if math.Float64bits(got[i]) != math.Float64bits(want[i]) {
+			t.Errorf("cell %d = %v (%#x), want %v (%#x)",
+				i, got[i], math.Float64bits(got[i]), want[i], math.Float64bits(want[i]))
+		}
+	}
+}
+
+// NaN and ±Inf are no level, so a stored one reads as nodata, in every band,
+// and the raster that comes back is one SaveRaster accepts.
+func TestDecodeRasterReadsNonFiniteCellsAsNoData(t *testing.T) {
+	t.Parallel()
+
+	payload, want := nonFinitePayload()
+
+	raster, err := DecodeRaster(RasterMetadata{Width: 2, Height: 2, Bands: 2, NoData: -9999}, payload)
+	if err != nil {
+		t.Fatalf("decode raster: %v", err)
+	}
+
+	assertSameBits(t, raster.Values(), want)
+
+	paths, err := SaveRaster(filepath.Join(t.TempDir(), "again"), raster)
+	if err != nil {
+		t.Fatalf("save the decoded raster: %v", err)
+	}
+
+	loaded, err := LoadRaster(paths.MetadataPath)
+	if err != nil {
+		t.Fatalf("load the saved raster: %v", err)
+	}
+
+	assertSameBits(t, loaded.Values(), want)
+}
+
+func TestLoadRasterReadsNonFiniteCellsAsNoData(t *testing.T) {
+	t.Parallel()
+
+	raster, err := NewRaster(RasterMetadata{Width: 2, Height: 2, Bands: 2, NoData: -9999})
+	if err != nil {
+		t.Fatalf("new raster: %v", err)
+	}
+
+	paths, err := SaveRaster(filepath.Join(t.TempDir(), "grid"), raster)
+	if err != nil {
+		t.Fatalf("save raster: %v", err)
+	}
+
+	payload, want := nonFinitePayload()
+
+	err = os.WriteFile(paths.DataPath, payload, 0o600)
+	if err != nil {
+		t.Fatalf("overwrite payload: %v", err)
+	}
+
+	loaded, err := LoadRaster(paths.MetadataPath)
+	if err != nil {
+		t.Fatalf("load raster: %v", err)
+	}
+
+	assertSameBits(t, loaded.Values(), want)
+}
+
+// Fill refuses what Set refuses, and leaves the raster as it was.
+func TestFillRefusesNonFiniteValues(t *testing.T) {
+	t.Parallel()
+
+	raster, err := NewRaster(RasterMetadata{Width: 2, Height: 1, Bands: 1, NoData: -9999})
+	if err != nil {
+		t.Fatalf("new raster: %v", err)
+	}
+
+	err = raster.Fill(55)
+	if err != nil {
+		t.Fatalf("fill: %v", err)
+	}
+
+	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		err := raster.Fill(value)
+		if err == nil {
+			t.Errorf("Fill(%v) was accepted", value)
+		}
+
+		assertSameBits(t, raster.Values(), []float64{55, 55})
 	}
 }

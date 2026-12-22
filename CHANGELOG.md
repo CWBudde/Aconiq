@@ -265,6 +265,9 @@ with results produced after them.
   as Schall 03 does; a point past an end stays where it is, and the receiver table keeps the point
   as given. Facade-mode points (0.05 m in front), grid receivers and unlinked points are
   unaffected. The engine's shared chunk cache moves to `engine-chunk-v16`.
+- A stored result raster (`.bin`) with NaN, +Inf or −Inf cells is read with those cells as nodata,
+  in every band, by `aconiq export`, the contours API and the browser kernel. Only the contour
+  tracer did so before; the GeoTIFF and COG writers saw the raw value.
 - Contours: a raster cell holding NaN, +Inf or −Inf is nodata to `contour.FromRaster` and the
   contour exports. A NaN cell was traced through, giving segments with NaN coordinates, and a +Inf
   cell set the top of the level range, so tracing never ended.

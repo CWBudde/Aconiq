@@ -38,7 +38,7 @@ Implemented in `backend/internal/results`:
 
 - Metadata: width, height, bands, nodata, units, band names, CRS, georeference
 - Indexing: `At(x,y,band)`, `Set(x,y,band,value)`, and `SetReceiver(layout,index,values...)` for a grid run's receivers
-- Utilities: `Fill`, `Values`, validation
+- Utilities: `Fill`, `Values`, validation. `Set` and `Fill` refuse a NaN or an infinity
 
 Persistence files:
 
@@ -52,6 +52,9 @@ in the sidecar's `encoding`. Values are in the raster's own index order:
 **band-major, then row, then column** — `(band*height + y)*width + x`. Every
 value is finite; `results.SaveRaster` refuses a NaN or an infinity rather than
 writing one, and `LoadRaster` checks the file is exactly `cell_count * 8` bytes.
+A payload that holds a NaN or an infinity anyway is not refused: `LoadRaster` and
+`DecodeRaster` read such a cell as the sidecar's `nodata`, in every band, so no
+reader of the raster sees a non-finite value.
 
 Row 0 is the **southernmost** row, because `geo.GridReceiverSet.Generate` walks
 Y ascending and the raster is laid out in the order its receivers were
