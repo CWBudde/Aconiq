@@ -781,11 +781,11 @@ byte at both refusal sites. Four things it leaves live:
       summary and the report). Flächenschallquellen are not: Gl. 5 aggregation exists as a library
       function, but no area is put into the scene, subdivided to S ≤ d²/4 or held to the 0.1 dB
       halving test. Not in the first release (owner, 2026-12-19).
-- [ ] **A result raster's payload is read without refusing a non-finite value.** `Raster.Set` and
-      `SaveRaster` refuse NaN and ±Inf, but `results.DecodeRaster` / `LoadRaster` (a browser run's
-      `.bin`, a file on disk) and `Fill` take them. The contour tracer now reads such a cell as
-      nodata, which made a +Inf cell stop hanging it; any other reader of a decoded raster still
-      sees the value.
+- [ ] **A finite but absurd raster cell still makes the contour level loop endless.** Non-finite
+      cells read as nodata in every reader (`results.DecodeRaster`), but a cell such as 1e300 in a
+      damaged `.bin` becomes the top of the auto-detected range, and `level += Interval` stops
+      advancing at large magnitudes. Read from the code, not reproduced. A cap on the level count or
+      a plausible maximum is a decision.
 - [ ] **Schall 03's level can jump where an edge rises through the sight line beside lower
       obstacles.** Obstacles below the line count (Nr. 6.5, z < 0) only while no edge on the path
       breaks it, so that obstructed paths keep their bits. Where one edge breaks the line and others
@@ -2320,11 +2320,10 @@ before the pages they protect are cut apart.
       and `--memprofile` write pprof profiles, on a failed or cancelled run too, and
       `just repro-linden DIR` reruns the scene from `SOURCE_PROJECT` or a fresh OSM import (which
       has no calc-area). Measure every change to the per-pair cost against it.
-- [ ] **Regenerate `city-levels-full.golden.json` on amd64.** RLS-19's leg shielding (#154) moved
-      the synthetic city's levels; `city-levels.golden.json` was rewritten from `go-ci`'s amd64 log,
-      but the full city's golden is opt-in (`ACONIQ_EXHAUSTIVE_REFLECTION_CHECK=1`), runs in no CI
-      job, and still holds the old levels. Rewrite it in the linux/amd64 container with
-      `ACONIQ_REWRITE_SOURCE_SIDE_GOLDENS=1 UPDATE_GOLDEN=1`; until then that test fails when run.
+- [x] **`city-levels-full.golden.json` holds the levels since #154.** (2026-12-22) The values are
+      the amd64 ones the weekly "RLS-19 exhaustive reflection check" printed. That workflow does run
+      the full city, so a change to RLS-19's levels has to rewrite this golden too: `go-ci` does not
+      compare it, and the weekly job was red from 14 December.
 - [x] **A grid run sends its receivers as a descriptor, not as JSON objects** (#106). The
       request carries `grid: {origin_x, origin_y, resolution_m, width, height, height_m}` and
       `rls19RoadGrid` answers with indicators only; the receiver-list path stays as the reference
