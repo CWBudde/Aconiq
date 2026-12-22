@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -834,8 +835,11 @@ func TestImportSoundPlanTerrainJSON(t *testing.T) {
 
 	wantText(t, stderr.String(), `"msg":"soundplan terrain"`, `"status":"kept"`, `"points":3`)
 
-	for _, private := range []string{"7770", "7810", "8886", "333.25", "335.5", "bounds", "height_m"} {
-		if strings.Contains(stdout.String(), private) || strings.Contains(stderr.String(), private) {
+	// Whole words only: a temporary folder, a run id or a timestamp can hold any
+	// four digits inside a longer run of them.
+	for _, private := range []string{"7770", "7810", "8886", `333\.25`, `335\.5`, "bounds", "height_m"} {
+		word := regexp.MustCompile(`\b` + private + `\b`)
+		if word.MatchString(stdout.String()) || word.MatchString(stderr.String()) {
 			t.Errorf("%q reached stdout or the log:\n%s\n%s", private, stdout.String(), stderr.String())
 		}
 	}

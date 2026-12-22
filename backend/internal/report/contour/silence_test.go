@@ -114,7 +114,7 @@ func TestFromRasterTreatsASilentCellAsNoData(t *testing.T) {
 
 // rampWithNonFiniteHole is rampWithHole with a non-finite value in the hole.
 // Raster.Set refuses one, so it goes in the way a payload from disk or from the
-// browser does: through results.DecodeRaster, which does not inspect values.
+// browser does: through results.DecodeRaster, which reads it as nodata.
 func rampWithNonFiniteHole(t *testing.T, hole float64) *results.Raster {
 	t.Helper()
 
@@ -148,13 +148,13 @@ func rampWithNonFiniteHole(t *testing.T, hole float64) *results.Raster {
 }
 
 // The frontend reads any non-finite value as no level (frontend/src/results/
-// level.ts), and a NaN or ±Inf cell can reach the tracer: results.DecodeRaster
-// reads the payload the browser or the disk hands it without judging values.
-// Such a cell is nodata to the tracer as well — no line is interpolated
-// towards it, and the finite cells around it keep their contours bit for bit.
-// Before the fix a NaN was kept out of the level range but not out of marching
-// squares, and +Inf entered the range as its maximum, so the level loop never
-// ended.
+// level.ts), and a payload from the browser or the disk can hold a NaN or ±Inf
+// cell. results.DecodeRaster reads it as nodata, and the tracer has no guard of
+// its own, so this pins the two together: no line is interpolated towards such a
+// cell, and the finite cells around it keep their contours bit for bit. A NaN
+// that reached the tracer would get past the nodata test in marching squares,
+// and a +Inf would become the top of the level range, so the level loop would
+// never end.
 func TestFromRasterTreatsANonFiniteCellAsNoData(t *testing.T) {
 	t.Parallel()
 

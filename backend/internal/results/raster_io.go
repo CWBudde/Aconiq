@@ -213,6 +213,12 @@ func DecodeRaster(meta RasterMetadata, payload []byte) (*Raster, error) {
 // The length is the only thing that says the payload matches the sidecar: the
 // file carries no header, so a truncated or over-long one read against the
 // declared shape reports cells from the wrong band, or past the end.
+//
+// A NaN or ±Inf cell is read as nodata: it is no level. SaveRaster never writes
+// one, but a payload from elsewhere can hold one, and refusing the whole raster
+// for it would cost the reader every other cell. The rule is applied here, below
+// both DecodeRaster and LoadRaster, so that every reader sees the same cell.
+// Every other value keeps its bits.
 func (r *Raster) decode(payload []byte) error {
 	expectedBytes := r.CellCount() * 8
 	if len(payload) != expectedBytes {
@@ -220,7 +226,12 @@ func (r *Raster) decode(payload []byte) error {
 	}
 
 	for i := range r.data {
-		r.data[i] = math.Float64frombits(binary.LittleEndian.Uint64(payload[i*8:]))
+		value := math.Float64frombits(binary.LittleEndian.Uint64(payload[i*8:]))
+		if !isFinite(value) {
+			value = r.meta.NoData
+		}
+
+		r.data[i] = value
 	}
 
 	return nil

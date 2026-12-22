@@ -505,7 +505,10 @@ func writeGridRaster(t *testing.T, basePath string, georef *results.Georeference
 		t.Fatalf("new raster: %v", err)
 	}
 
-	raster.Fill(55)
+	err = raster.Fill(55)
+	if err != nil {
+		t.Fatalf("fill raster: %v", err)
+	}
 
 	persistence, err := results.SaveRaster(basePath, raster)
 	if err != nil {
