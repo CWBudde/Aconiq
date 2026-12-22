@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useIsMutating,
+  useMutation,
+  useQuery,
+} from "@tanstack/react-query";
 import type { Query } from "@tanstack/react-query";
 import { backend, isRunCancelled } from "./backend";
 import type { ContourOptions, OsmImportRequest, RunSpec } from "./backend";
@@ -186,6 +191,25 @@ export function useArtifactBytes(artifactId: string | null) {
     staleTime: Infinity,
     gcTime: 5 * 60_000,
   });
+}
+
+/** `staleTime: Infinity` for the reason `useArtifactBytes` has it. */
+function artifactBlobQuery(artifactId: string) {
+  return queryOptions({
+    queryKey: queryKeys.artifacts.blob(artifactId),
+    queryFn: () => backend.getArtifactBlob(artifactId),
+    staleTime: Infinity,
+  });
+}
+
+/** An artifact as a file, to show from an object URL. */
+export function useArtifactBlob(artifactId: string) {
+  return useQuery(artifactBlobQuery(artifactId));
+}
+
+/** The same file from an event handler, out of the cache where it is held. */
+export function fetchArtifactBlob(artifactId: string): Promise<Blob> {
+  return queryClient.fetchQuery(artifactBlobQuery(artifactId));
 }
 
 /**
@@ -411,11 +435,14 @@ export function useDeleteRun() {
         queryClient.removeQueries({
           queryKey: queryKeys.artifacts.content(artifactId),
         });
-        // Both keys, because the raster is cached under `bytes` and would
+        // Every key, because the raster is cached under `bytes` and would
         // otherwise outlive the run it belongs to for the whole `gcTime` —
         // megabytes held for something that no longer exists.
         queryClient.removeQueries({
           queryKey: queryKeys.artifacts.bytes(artifactId),
+        });
+        queryClient.removeQueries({
+          queryKey: queryKeys.artifacts.blob(artifactId),
         });
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.runs.all });
@@ -447,10 +474,6 @@ export function useIsSavingModel(): boolean {
   return (
     useIsMutating({ mutationKey: MODEL_SAVE_MUTATION_KEY }, queryClient) > 0
   );
-}
-
-export function getArtifactContentURL(artifactId: string): string {
-  return backend.getArtifactURL(artifactId);
 }
 
 // The run dialog's time estimate. Its own module for its debounce and

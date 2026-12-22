@@ -605,6 +605,7 @@
   "status_loading_project": "Lade...",
   "status_loading_raster_metadata": "Raster-Metadaten laden…",
   "status_loading_receiver_table": "Tabelle der Immissionsorte wird geladen…",
+  "status_loading_report": "Bericht wird geladen…",
   "table_header_height_m": "Höhe (m)",
   "tool_draw_calc_area": "Berechnungsgebiet setzen",
   "label_calc_area": "Berechnungsgebiet",
@@ -688,6 +689,8 @@
   "status_generating": "Wird erzeugt…",
   "msg_no_html_report_yet": "Noch kein HTML-Bericht. Führen Sie den unten stehenden CLI-Befehl aus, um einen zu erzeugen.",
   "label_html_report_preview": "Vorschau des HTML-Berichts",
+  "msg_report_load_failed": "Der Bericht konnte nicht geladen werden.",
+  "msg_report_tab_blocked": "Der Browser hat den neuen Tab blockiert. Pop-ups für diese Seite erlauben und erneut versuchen.",
   "msg_and_more": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],

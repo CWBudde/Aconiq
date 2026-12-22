@@ -29,6 +29,7 @@ export const queryKeys = {
     // are megabytes, and sharing an entry with the parsed JSON would mean a
     // metadata read and a raster read overwriting each other's cached value.
     bytes: (id: string) => [...queryKeys.artifacts.all, id, "bytes"] as const,
+    blob: (id: string) => [...queryKeys.artifacts.all, id, "blob"] as const,
   },
   contours: {
     all: ["contours"] as const,

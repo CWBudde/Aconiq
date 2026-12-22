@@ -879,6 +879,7 @@ describe("useDeleteRun", () => {
     });
     queryClient.setQueryData(queryKeys.artifacts.content("art-1"), "receivers");
     queryClient.setQueryData(queryKeys.artifacts.content("art-2"), "raster");
+    queryClient.setQueryData(queryKeys.artifacts.blob("art-1"), "report");
     // Another run's artifact, which this deletion has no business touching.
     queryClient.setQueryData(queryKeys.artifacts.content("art-9"), "other run");
 
@@ -902,6 +903,9 @@ describe("useDeleteRun", () => {
     ).toBeUndefined();
     expect(
       queryClient.getQueryData(queryKeys.artifacts.content("art-2")),
+    ).toBeUndefined();
+    expect(
+      queryClient.getQueryData(queryKeys.artifacts.blob("art-1")),
     ).toBeUndefined();
     expect(queryClient.getQueryData(queryKeys.artifacts.content("art-9"))).toBe(
       "other run",

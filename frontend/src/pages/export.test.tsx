@@ -1,5 +1,19 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { ArtifactRef, RunSummary } from "@/api/client";
 import ExportPage from "./export";
@@ -30,6 +44,11 @@ const state = vi.hoisted(() => {
     createExportPending: boolean;
     createExportError: Error | null;
     createExportResult: { id: string };
+    /** What `useArtifactBlob` holds per artifact; an id without one is loading. */
+    blobs: Partial<Record<string, Blob>>;
+    blobError: Error | null;
+    /** What the open button's `fetchArtifactBlob` answers. */
+    fetchBlob: (id: string) => Promise<Blob>;
   } = {
     standards: [],
     canExport: false,
@@ -40,6 +59,9 @@ const state = vi.hoisted(() => {
     createExportPending: false,
     createExportError: null,
     createExportResult: { id: "run-1" },
+    blobs: {},
+    blobError: null,
+    fetchBlob: () => Promise.reject(new Error("not set")),
   };
   return value;
 });
@@ -85,12 +107,21 @@ vi.mock("@/api/hooks", () => ({
     isError: state.createExportError !== null,
     error: state.createExportError,
   }),
-  getArtifactContentURL: (id: string) => `/api/v1/artifacts/${id}/content`,
+  useArtifactBlob: (id: string) => ({
+    data: state.blobs[id],
+    error: state.blobError,
+  }),
+  fetchArtifactBlob: (id: string) => state.fetchBlob(id),
 }));
 
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
+
+const REPORT = new Blob(["<h1>Report</h1>"], { type: "text/html" });
+
+const createObjectURL = vi.fn<(blob: Blob | MediaSource) => string>();
+const revokeObjectURL = vi.fn<(url: string) => void>();
 
 const BUNDLE_CREATED_AT = "2026-03-04T12:05:00Z";
 const RUN_FINISHED_AT = "2026-03-04T11:00:30Z";
@@ -166,7 +197,7 @@ function renderPage(runs: RunSummary[], path?: string) {
     r.artifacts.some((a) => a.kind.startsWith("export.")),
   );
   const entry = path ?? (first ? `/export/${first.id}` : "/export");
-  render(
+  return render(
     <MemoryRouter initialEntries={[entry]}>
       <PathProbe />
       <Routes>
@@ -244,6 +275,17 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  let minted = 0;
+  createObjectURL.mockReset().mockImplementation(() => {
+    minted += 1;
+    return `blob:aconiq/${String(minted)}`;
+  });
+  revokeObjectURL.mockReset();
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
+  state.blobs = { "a-html": REPORT };
+  state.blobError = null;
+  state.fetchBlob = () => Promise.resolve(REPORT);
   state.canExport = false;
   state.runs = [];
   state.runsLoading = false;
@@ -545,32 +587,189 @@ describe("ExportPage detail panel", () => {
   });
 
   it("offers Open in browser only for the HTML report", () => {
-    const open = vi.fn();
-    vi.stubGlobal("open", open);
     renderPage([run("run-1", [bundle, htmlReport, markdownReport])]);
 
-    const buttons = screen.getAllByRole("button", {
-      name: m.action_open_in_browser(),
-    });
-    expect(buttons).toHaveLength(1);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: m.action_open_in_browser() }),
-    );
-    expect(open).toHaveBeenCalledWith(
-      "/api/v1/artifacts/a-html/content",
-      "_blank",
-    );
-    vi.unstubAllGlobals();
+    expect(
+      screen.getAllByRole("button", { name: m.action_open_in_browser() }),
+    ).toHaveLength(1);
   });
 
-  it("previews the HTML report in a sandboxed frame", () => {
+  it("previews the HTML report from a blob in a sandboxed frame", () => {
     renderPage([run("run-1", [bundle, htmlReport])]);
 
     const frame = screen.getByTitle(m.label_html_report_preview());
-    expect(frame).toHaveAttribute("src", "/api/v1/artifacts/a-html/content");
+    expect(frame).toHaveAttribute("src", "blob:aconiq/1");
+    expect(createObjectURL.mock.calls[0]?.[0]).toBe(REPORT);
+    // Exactly this: `allow-same-origin` would hand the report the app's origin.
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
     expect(screen.queryByText(m.msg_no_html_report_yet())).toBeNull();
+  });
+
+  it("revokes the preview's URL on unmount", () => {
+    const { unmount } = renderPage([run("run-1", [htmlReport])]);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    unmount();
+
+    expect(revokeObjectURL.mock.calls).toEqual([["blob:aconiq/1"]]);
+  });
+
+  it("trades the preview's URL for a new one when the run changes", () => {
+    state.blobs["a-html-2"] = new Blob(["<h1>Two</h1>"]);
+    renderPage([
+      run("run-1", [htmlReport]),
+      run("run-2", [
+        artifact("a-html-2", "export.report_html", "exports/run-2/report.html"),
+      ]),
+    ]);
+
+    fireEvent.click(listItem("run-2"));
+
+    expect(createObjectURL).toHaveBeenLastCalledWith(state.blobs["a-html-2"]);
+    expect(screen.getByTitle(m.label_html_report_preview())).toHaveAttribute(
+      "src",
+      "blob:aconiq/2",
+    );
+    expect(revokeObjectURL.mock.calls).toEqual([["blob:aconiq/1"]]);
+  });
+
+  it("says the report is loading, without a frame", () => {
+    state.blobs = {};
+    renderPage([run("run-1", [htmlReport])]);
+
+    expect(screen.getByText(m.status_loading_report())).toBeInTheDocument();
+    expect(screen.queryByTitle(m.label_html_report_preview())).toBeNull();
+  });
+
+  it("says why the report could not be loaded", () => {
+    state.blobs = {};
+    state.blobError = new Error("artifact not found");
+    renderPage([run("run-1", [htmlReport])]);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(m.msg_report_load_failed());
+    expect(alert).toHaveTextContent("artifact not found");
+    expect(screen.queryByTitle(m.label_html_report_preview())).toBeNull();
+  });
+
+  describe("Open in browser", () => {
+    /** The parts of the opened window the page touches. */
+    function fakeTab() {
+      return {
+        document: document.implementation.createHTMLDocument(),
+        opener: window as Window | null,
+        closed: false,
+        close: vi.fn(),
+      };
+    }
+
+    function clickOpen() {
+      fireEvent.click(
+        screen.getByRole("button", { name: m.action_open_in_browser() }),
+      );
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("opens the tab within the click, before the report has arrived", () => {
+      const tab = fakeTab();
+      const open = vi.fn(() => tab);
+      vi.stubGlobal("open", open);
+      state.fetchBlob = () => new Promise<Blob>(() => undefined);
+      renderPage([run("run-1", [htmlReport])]);
+
+      clickOpen();
+
+      // Synchronously: after an await the popup blocker would eat it. And
+      // never the artifact's address, which cannot carry the token.
+      expect(open.mock.calls).toEqual([["", "_blank"]]);
+      expect(tab.opener).toBeNull();
+      expect(tab.document.body.textContent).toBe(m.status_loading_report());
+      expect(
+        screen.getByRole("button", { name: m.action_open_in_browser() }),
+      ).toBeDisabled();
+    });
+
+    it("shows the report in a sandboxed frame inside the tab", async () => {
+      const tab = fakeTab();
+      vi.stubGlobal(
+        "open",
+        vi.fn(() => tab),
+      );
+      const { unmount } = renderPage([run("run-1", [htmlReport])]);
+
+      clickOpen();
+      await waitFor(() => {
+        expect(tab.document.querySelector("iframe")).not.toBeNull();
+      });
+
+      const frame = tab.document.querySelector("iframe") as HTMLIFrameElement;
+      expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+      // Its own URL, not the preview's (blob:aconiq/1).
+      expect(frame.getAttribute("src")).toBe("blob:aconiq/2");
+      expect(tab.document.title).toBe(m.export_artifact_label_html_report());
+      expect(tab.document.body.textContent).toBe("");
+
+      // Leaving the page must not pull the report from under the tab …
+      unmount();
+      expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:aconiq/2");
+      // … and once the frame holds it, the URL is done with.
+      frame.dispatchEvent(new Event("load"));
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:aconiq/2");
+    });
+
+    it("closes the tab and says why when the report cannot be fetched", async () => {
+      const tab = fakeTab();
+      vi.stubGlobal(
+        "open",
+        vi.fn(() => tab),
+      );
+      state.fetchBlob = () => Promise.reject(new Error("missing token"));
+      renderPage([run("run-1", [htmlReport])]);
+
+      clickOpen();
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(m.msg_report_load_failed());
+      expect(alert).toHaveTextContent("missing token");
+      expect(tab.close).toHaveBeenCalled();
+    });
+
+    it("mints no URL for a tab the user closed meanwhile", async () => {
+      const tab = fakeTab();
+      vi.stubGlobal(
+        "open",
+        vi.fn(() => tab),
+      );
+      renderPage([run("run-1", [htmlReport])]);
+
+      tab.closed = true;
+      clickOpen();
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: m.action_open_in_browser() }),
+        ).toBeEnabled();
+      });
+
+      expect(createObjectURL).toHaveBeenCalledTimes(1); // the preview's
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("says so when the browser blocked the tab", async () => {
+      vi.stubGlobal(
+        "open",
+        vi.fn(() => null),
+      );
+      renderPage([run("run-1", [htmlReport])]);
+
+      clickOpen();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        m.msg_report_tab_blocked(),
+      );
+    });
   });
 
   it("explains the missing preview when no HTML report was written", () => {

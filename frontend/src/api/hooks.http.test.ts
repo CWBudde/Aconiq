@@ -6,7 +6,8 @@ import { ERROR_CODE_MODEL_NOT_FOUND, ERROR_CODE_NOT_FOUND } from "./api-error";
 import { CLIENT_HEADER_NAME } from "./client";
 import type { RasterMetadata, ReceiverTable, RunSummary } from "./client";
 import {
-  getArtifactContentURL,
+  fetchArtifactBlob,
+  useArtifactBlob,
   useArtifactBytes,
   useArtifactContent,
   useCreateExport,
@@ -590,14 +591,22 @@ describe("useCreateExport", () => {
   });
 });
 
-describe("getArtifactContentURL", () => {
-  /**
-   * A URL, not a fetch: the export page hands it to a download link, so it has
-   * to carry the base URL and escape the id the same way every other call
-   * does.
-   */
-  it("builds an absolute content URL with the id escaped", () => {
-    expect(getArtifactContentURL("art/1")).toBe(
+describe("useArtifactBlob and fetchArtifactBlob", () => {
+  it("share one request, so opening a previewed report fetches nothing", async () => {
+    const fetchMock = stubFetch(
+      new Response("<h1>Report</h1>", {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+    );
+
+    const { result } = renderHook(() => useArtifactBlob("art/1"), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(await fetchArtifactBlob("art/1")).toBe(result.current.data);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(requestOf(fetchMock)[0]).toBe(
       apiURL("/api/v1/artifacts/art%2F1/content"),
     );
   });
