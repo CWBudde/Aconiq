@@ -660,6 +660,7 @@ describe("ExportPage detail panel", () => {
         opener: window as Window | null,
         closed: false,
         close: vi.fn(),
+        location: { replace: vi.fn<(url: string) => void>() },
       };
     }
 
@@ -692,32 +693,68 @@ describe("ExportPage detail panel", () => {
       ).toBeDisabled();
     });
 
-    it("shows the report in a sandboxed frame inside the tab", async () => {
+    it("navigates the tab to the report, behind a policy that runs no script", async () => {
       const tab = fakeTab();
       vi.stubGlobal(
         "open",
         vi.fn(() => tab),
       );
-      const { unmount } = renderPage([run("run-1", [htmlReport])]);
+      renderPage([run("run-1", [htmlReport])]);
 
       clickOpen();
+      // Its own URL, not the preview's (blob:aconiq/1).
       await waitFor(() => {
-        expect(tab.document.querySelector("iframe")).not.toBeNull();
+        expect(tab.location.replace.mock.calls).toEqual([["blob:aconiq/2"]]);
       });
 
-      const frame = tab.document.querySelector("iframe") as HTMLIFrameElement;
-      expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
-      // Its own URL, not the preview's (blob:aconiq/1).
-      expect(frame.getAttribute("src")).toBe("blob:aconiq/2");
-      expect(tab.document.title).toBe(m.export_artifact_label_html_report());
-      expect(tab.document.body.textContent).toBe("");
+      const shown = createObjectURL.mock.calls[1]?.[0] as Blob;
+      // Fixed here, so nothing but HTML can be made of it.
+      expect(shown.type).toBe("text/html;charset=utf-8");
+      const html = await shown.text();
+      // The policy covers only what is parsed after it, so it has to come
+      // before the report's first byte. e2e/report-tab.spec.ts holds the
+      // policy itself against a browser.
+      expect(html).toMatch(
+        /^<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; [^"]*">/,
+      );
+      expect(html.endsWith("><h1>Report</h1>")).toBe(true);
+    });
 
-      // Leaving the page must not pull the report from under the tab …
+    it("keeps a tab's URL for a reload until the tab is closed", async () => {
+      const tabs = [fakeTab(), fakeTab(), fakeTab()];
+      let opened = 0;
+      vi.stubGlobal(
+        "open",
+        vi.fn(() => tabs[opened++]),
+      );
+      const { unmount } = renderPage([run("run-1", [htmlReport])]);
+      const openNext = async (index: number) => {
+        clickOpen();
+        await waitFor(() => {
+          expect(tabs[index]?.location.replace).toHaveBeenCalled();
+        });
+        await waitFor(() => {
+          expect(
+            screen.getByRole("button", { name: m.action_open_in_browser() }),
+          ).toBeEnabled();
+        });
+      };
+
+      await openNext(0); // blob:aconiq/2
+      await openNext(1); // blob:aconiq/3
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+
+      // A closed tab's URL goes with the next click; an open tab's stays.
+      (tabs[0] as { closed: boolean }).closed = true;
+      await openNext(2);
+      expect(revokeObjectURL.mock.calls).toEqual([["blob:aconiq/2"]]);
+
+      // Leaving the page ends the preview's URL, not the tabs'.
       unmount();
-      expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:aconiq/2");
-      // … and once the frame holds it, the URL is done with.
-      frame.dispatchEvent(new Event("load"));
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:aconiq/2");
+      expect(revokeObjectURL.mock.calls).toEqual([
+        ["blob:aconiq/2"],
+        ["blob:aconiq/1"],
+      ]);
     });
 
     it("closes the tab and says why when the report cannot be fetched", async () => {

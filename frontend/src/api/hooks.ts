@@ -193,12 +193,19 @@ export function useArtifactBytes(artifactId: string | null) {
   });
 }
 
-/** `staleTime: Infinity` for the reason `useArtifactBytes` has it. */
+/**
+ * `staleTime: Infinity` for the reason `useArtifactBytes` has it.
+ *
+ * `networkMode: "always"` because the API normally runs on this machine, and
+ * browser mode asks no server at all. The default pauses the query while the
+ * browser reports no network, which reads as a report that never loads.
+ */
 function artifactBlobQuery(artifactId: string) {
   return queryOptions({
     queryKey: queryKeys.artifacts.blob(artifactId),
     queryFn: () => backend.getArtifactBlob(artifactId),
     staleTime: Infinity,
+    networkMode: "always",
   });
 }
 

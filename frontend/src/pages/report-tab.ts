@@ -1,22 +1,45 @@
 import { m } from "@/i18n/messages";
 
 /**
- * The one sandbox report HTML is ever shown in, in the page and in a tab of its
- * own. Without `allow-same-origin` the report has an opaque origin, so a script
- * in it reaches neither this app's storage nor its API token. A blob URL needs
- * that more than the API's address did: it carries this app's origin wherever
- * the API is served from.
+ * What a report shown as a page of its own is parsed behind.
+ *
+ * A blob URL carries this app's origin, so a script in the report would reach
+ * the app's storage and its API token. A frame with a sandbox would stop that,
+ * but a frame prints as one clipped page, and a `sandbox` directive is ignored
+ * in a `<meta>`. So the report is the page, and no script runs in it at all:
+ * `default-src 'none'` covers script elements, event handler attributes,
+ * `javascript:` URLs, frames, plugins and every request. The report template
+ * needs its inline styles and nothing else.
+ *
+ * A `<meta>` policy holds only for what is parsed after it. That is why this
+ * is put in front of the report's first byte rather than into its `<head>`: a
+ * handler on the report's own `<html>` tag would come before the latter.
  */
-export const REPORT_SANDBOX = "allow-scripts";
+const REPORT_PROLOGUE =
+  '<!doctype html><html><head><meta http-equiv="Content-Security-Policy" ' +
+  "content=\"default-src 'none'; style-src 'unsafe-inline'; " +
+  "base-uri 'none'; form-action 'none'\">";
+
+/**
+ * The open report tabs and the object URL each one shows. A URL is kept while
+ * its tab is open, so that the tab can be reloaded; those of closed tabs are
+ * revoked when the next report is opened.
+ */
+const openTabs = new Map<Window, string>();
+
+function revokeClosedTabs() {
+  for (const [tab, url] of openTabs) {
+    if (!tab.closed) continue;
+    URL.revokeObjectURL(url);
+    openTabs.delete(tab);
+  }
+}
 
 /**
  * Open a report in a tab of its own.
  *
  * The API's address cannot be opened directly — a navigation carries no
  * `Authorization` header — so the report is fetched and shown from a blob URL.
- * Navigating the tab to that blob would run the report as this app. The tab is
- * therefore an empty page the app fills itself, with the report in a sandboxed
- * frame inside it.
  *
  * The tab is opened before the first `await`, while the click still counts as
  * the user's; opened after the fetch, the popup blocker would stop it.
@@ -25,14 +48,14 @@ export async function openReportTab(
   title: string,
   fetchReport: () => Promise<Blob>,
 ): Promise<void> {
-  // Not `noopener`: that returns null, and the tab has to be filled from here.
+  revokeClosedTabs();
+
+  // Not `noopener`: that returns null, and the tab has to be navigated later.
   const tab = window.open("", "_blank");
   if (tab === null) throw new Error(m.msg_report_tab_blocked());
   tab.opener = null;
-
-  const page = tab.document;
-  page.title = title;
-  page.body.textContent = m.status_loading_report();
+  tab.document.title = title;
+  tab.document.body.textContent = m.status_loading_report();
 
   let report: Blob;
   try {
@@ -43,21 +66,11 @@ export async function openReportTab(
   }
   if (tab.closed) return;
 
-  const url = URL.createObjectURL(report);
-  const frame = page.createElement("iframe");
-  frame.setAttribute("sandbox", REPORT_SANDBOX);
-  frame.title = title;
-  frame.style.cssText =
-    "position:fixed;inset:0;width:100%;height:100%;border:0";
-  // Revoked once the frame holds the report, not when the page unmounts: the
-  // tab outlives the page that opened it.
-  frame.addEventListener(
-    "load",
-    () => {
-      URL.revokeObjectURL(url);
-    },
-    { once: true },
+  // The type is stated here rather than taken from the response: the policy
+  // is markup, and holds only if the page is read as HTML.
+  const url = URL.createObjectURL(
+    new Blob([REPORT_PROLOGUE, report], { type: "text/html;charset=utf-8" }),
   );
-  frame.src = url;
-  page.body.replaceChildren(frame);
+  openTabs.set(tab, url);
+  tab.location.replace(url);
 }

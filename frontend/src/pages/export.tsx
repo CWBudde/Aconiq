@@ -45,7 +45,7 @@ import {
   useArtifactBlob,
   useCreateExport,
 } from "@/api/hooks";
-import { REPORT_SANDBOX, openReportTab } from "./report-tab";
+import { openReportTab } from "./report-tab";
 import { useStandardLabel } from "@/run/use-standard-label";
 import { useRunFromRoute } from "@/run/use-run-from-route";
 import { backend } from "@/api/backend";
@@ -212,7 +212,7 @@ function ReportPreview({ artifactId }: { artifactId: string }) {
   return (
     <iframe
       ref={showReport}
-      sandbox={REPORT_SANDBOX}
+      sandbox="allow-scripts"
       width="100%"
       height="400"
       className="rounded-md border"

@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_CODE_MODEL_NOT_FOUND, ERROR_CODE_NOT_FOUND } from "./api-error";
@@ -609,5 +609,40 @@ describe("useArtifactBlob and fetchArtifactBlob", () => {
     expect(requestOf(fetchMock)[0]).toBe(
       apiURL("/api/v1/artifacts/art%2F1/content"),
     );
+  });
+
+  // The API is on this machine: "offline" says nothing about reaching it, and
+  // react-query's default would leave the report loading until a network is
+  // back.
+  describe("while the browser reports no network", () => {
+    beforeEach(() => {
+      onlineManager.setOnline(false);
+    });
+
+    afterEach(() => {
+      onlineManager.setOnline(true);
+    });
+
+    it("loads the preview", async () => {
+      stubFetch(new Response("<h1>Report</h1>"));
+
+      const { result } = renderHook(() => useArtifactBlob("offline-1"), {
+        wrapper,
+      });
+
+      await waitFor(() => {
+        expect(result.current.isSuccess).toBe(true);
+      });
+    });
+
+    it("loads the file for the tab", async () => {
+      const fetchMock = stubFetch(new Response("<h1>Report</h1>"));
+
+      void fetchArtifactBlob("offline-2");
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });
