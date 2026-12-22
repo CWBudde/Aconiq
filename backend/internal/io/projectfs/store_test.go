@@ -558,6 +558,46 @@ func TestCreateRunPersistsStandardDataOutsideInputHashes(t *testing.T) {
 	}
 }
 
+// A hash the caller took of the bytes it loaded is recorded as given: the file
+// may have been replaced since, and what it holds now is not what was read.
+func TestCreateRunRecordsTheCallersInputHashes(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+
+	store, err := New(root)
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+
+	_, err = store.Init("", "")
+	if err != nil {
+		t.Fatalf("init project: %v", err)
+	}
+
+	for _, name := range []string{"input.geojson", "dtm.tif"} {
+		err = os.WriteFile(filepath.Join(root, name), []byte("replaced since"), 0o600)
+		if err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	_, provenance, err := store.CreateRun(CreateRunSpec{
+		ScenarioID: "default",
+		Standard:   project.StandardRef{ID: "dummy-freefield", Version: "v0"},
+		// Listed as a path too, as an operator may do with --input.
+		InputPaths:  []string{"input.geojson", "dtm.tif"},
+		InputHashes: map[string]string{"dtm.tif": "aaaa"},
+	})
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+
+	if len(provenance.InputHashes) != 2 || provenance.InputHashes["dtm.tif"] != "aaaa" {
+		t.Fatalf("input hashes = %v, want both files and the caller's hash for dtm.tif", provenance.InputHashes)
+	}
+}
+
 func TestMergeRunProvenanceMetadataKeepsStandardData(t *testing.T) {
 	t.Parallel()
 

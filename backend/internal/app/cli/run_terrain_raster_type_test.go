@@ -138,7 +138,7 @@ func assertRunGroundIsTheSlope(t *testing.T, store projectfs.Store, cellM float6
 		t.Fatalf("load project: %v", err)
 	}
 
-	model, err := loadRunTerrain(store, proj, t.Logf)
+	model, _, err := loadRunTerrain(store, proj, t.Logf)
 	if err != nil || model == nil {
 		t.Fatalf("the run would load no terrain: %v", err)
 	}
