@@ -3,8 +3,8 @@
     "receiver": "r-0-0",
     "lr_day": "76.228480",
     "lr_night": "69.761843",
-    "lr_day_bits": "40530e9f6a0ed070",
-    "lr_night_bits": "405170c207f64978",
+    "lr_day_bits": "40530e9f6a0ed068",
+    "lr_night_bits": "405170c207f6496e",
     "segment_mode": "distance_scaled",
     "segment_length_m": "1",
     "city": "full"

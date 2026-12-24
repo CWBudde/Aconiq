@@ -2,11 +2,11 @@
   "standard": "bub-rail",
   "fixture": "phase11/rail_model.geojson",
   "files": {
-    "bub-rail.bin": "sha256:21bd1e3a2849833d5adc69a52e7971995d1ffc3784a9729ec70e0d4fa07f6d1a bytes=2080",
+    "bub-rail.bin": "sha256:4f9afdc77bcf3d81e512dd1e26293f161a638f89574e12ab9d76f9f28d25bf5a bytes=2080",
     "bub-rail.json": "sha256:b2361fee1a4c3d2ac76cc6d97b76aa179234f6b640fecc38f161dd2fe128a31a bytes=345",
-    "receivers.csv": "sha256:56dc778d4c0f2ab51c8624aa86ab6abe67b8a00254fc22534cc114014cf23cef bytes=12307",
-    "receivers.json": "sha256:a7ad4348184f1b62b0902c670faa784d1136d9e01e4462cf4e19c98a539b0cc1 bytes=21886",
-    "run-summary.json": "sha256:e44a0e8b5800894c7754f76a6aa485b1d15d7e5a61715a3a39a9d2901836b9fa bytes=355"
+    "receivers.csv": "sha256:3caf572e12b6ba6b2294f2214e5fe9e5cf1757e8959f4c46da426c109f29552a bytes=12307",
+    "receivers.json": "sha256:33d2c150a66413afe3aa0e60a2cfae25c5dbf5a73649f66d84cb5de7a0b2e6c6 bytes=21886",
+    "run-summary.json": "sha256:f55b665b35f2ee2e44efb6f0f7e62112d67c84fb8a5628c0ce67829679109560 bytes=355"
   },
   "run_summary": {
     "compute_crs": "EPSG:25832",
@@ -14,7 +14,7 @@
     "grid_height": 10,
     "grid_width": 13,
     "model_version": "baseline-preview-rail-v2",
-    "output_hash": "8d880bb90ee3e59c71e627f4a7bf5603b5c43ed3fd812f864bf9dd8c64d88db5",
+    "output_hash": "b63e3da6f0a4bcf396bad743c5a9d8c61ebdd423fae18c24844100c58cae05a8",
     "project_crs": "EPSG:25832",
     "receiver_count": 130,
     "receiver_mode": "auto-grid",

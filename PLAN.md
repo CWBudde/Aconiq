@@ -1117,62 +1117,32 @@ parsing, extraction and persistence are all `app/cli` files, and `framework` can
 without a cycle. `internal/app/cli` is 13 014 non-test LOC, and adding a standard still means
 editing several of its files rather than one package of its own.
 
-- [ ] **Finish the shared acoustics core.** `internal/acoustics` owns the END indicator model and,
-      since this pass, `EnergySum`: the seven byte-identical `energySumDB` copies
-      (`rls19/road`, `cnossos/road|rail|industry|aircraft`, `bub/road`, `buf/aircraft`) are one
-      function with one pair of sentinels, `SilenceDB` and `SilenceThresholdDB`. Every golden is
-      byte-identical, so the deduplication is provably not a behaviour change.
-      **Two claims this entry used to make were wrong.** `cnossos/road` _does_ skip
-      `level <= -900`; it was behaviourally identical to `rls19/road`, and the only variation across
-      the seven was whether the numbers were named constants or inline literals. And the two
-      sentinels do **not** both reach `results.ReceiverTable`: `finiteOrSilence` converts `-Inf` to
-      `-999` at schall03's own output boundary, so only `-999` ever lands in a receiver table.
-      What is genuinely left is smaller and sharper than "nine copies":
-  - [ ] **Compensate `EnergySum`, and re-cut five goldens deliberately.** The switch to
-        `numeric.CompensatedSum` is one line, and it is **not** free — which is the finding that
-        matters here, because Priority 1.3 observed compensation leaving every golden unchanged and
-        **that does not generalise to these call sites.** These reductions really do scale with
-        model size (`rls19/road/propagation.go` sums one contribution per source, per reflection
-        path and per line-source subsegment), so compensation recovers real low bits: measured at
-        **1-2 ulps, max 2.8e-14 dB**, moving `rls19-road`, `cnossos-road`, `cnossos-rail`,
-        `bub-road` and `bub-rail`. Receiver tables persist `float64` at full round-trip precision
-        and the run digests hash every byte, so a negligible delta is still a golden diff.
-        Until it is taken, `EnergySum` accumulates with a plain `+=` — byte for byte what the seven
-        copies did — and says so in its doc comment, with
-        `TestEnergySumLosesTermsAnUncompensatedSumMustLose` pinning the terms the naive sum drops so
-        the follow-up has a test to invert.
-        **Note what this costs under Priority 5's versioning rule**: `rls19-road` is normative-tier,
-        and a change to a normative module's computed levels is a breaking change there regardless
-        of direction or size. This is a release decision, not a cleanup.
-        **Take `math.Pow` with it, in the same commit.** `EnergySum` converts each level with
-        `math.Pow(10, level/10)`, and Go's `math.Pow` has no base-10 fast path — it is
-        Frexp/Modf/Log/Exp/Sqrt/Ldexp. `math.Exp(level * ln10Over10)` is one `Exp`. Measured with
-        `BenchmarkLevelToEnergy` over 2 000 terms: **193 µs → 18 µs native (10.7x)** and
-        **482 µs → 118 µs under js/wasm (4.1x)**. Note the browser ratio is the _smaller_ one, the
-        opposite of the intuition — native `math.Exp` has an assembly implementation that
-        `math.Pow` cannot reach, and `js/wasm` has neither. `Pow` is ~95% of `EnergySum`, and
-        `EnergySum` was 51.5% of the open-field profile before the pool landed, so this is worth
-        roughly **1.8x** on an open-field run on its own.
-        It differs by about one ulp, so it moves the same goldens compensation moves — which is
-        exactly why the two belong in one commit and one announced breaking change rather than two.
-        Predict and then verify: compensation _recovers_ low bits (~2.8e-14 dB) while `Exp`
-        _perturbs_ each term by ~4.8e-16 dB through `10·lg`, so the combined delta should stay in
-        the 1e-14 band and be dominated by compensation. A materially larger delta is a finding to
-        chase before re-cutting anything. Report it three ways — `Exp` alone, compensation alone,
-        both — with a column for how many receivers move _after_ 0.1 dB rounding, because that is
-        the column that says whether any assessed result changed.
-        Keep the blast radius to these five. The other ~20 `math.Pow(10, …)` sites
-        (`schall03/compute.go`, `iso9613/propagation.go`, `rls19/road/emission.go`) each belong to
-        a module with its own goldens, and `schall03` is normative tier.
-        Owner decision (2026-12-22): take both changes together, if the measurement shows no receiver
-        moving after rounding to 0.1 dB; otherwise ask again. More than five goldens will move: the RLS-19
-        city levels too, and probably every END-family digest, because `Exp` also moves a one-term sum.
+- [x] **The shared acoustics core is finished.** (2026-12-24, #176) `internal/acoustics` owns the END
+      indicator model and `EnergySum`, with one pair of sentinels, `SilenceDB` and
+      `SilenceThresholdDB`.
+  - [x] **`EnergySum` is compensated and converts levels with `math.Exp`.** (2026-12-24, #176) Four
+        variants were measured on some 195,000 levels (all fixtures, enlarged scenes, the RLS-19 city):
+
+        | Variant           | Levels moved | Largest move | Moved at 0.1 dB | Moved in whole dB, rounded up |
+        | ----------------- | ------------ | ------------ | --------------- | ----------------------------- |
+        | `Exp` alone       | 53,659       | 4.3e-14 dB   | 0               | 0                             |
+        | Compensated alone | 46,428       | 1.4e-13 dB   | 0               | 0                             |
+        | Both              | 65,006       | 1.4e-13 dB   | 0               | 0                             |
+
+        The largest move is ten times what this entry predicted, and it is the old sum's error: a plain
+        sum drifts with its term count, the compensated one stays near 5e-16 dB at 100,000 terms.
+        An open-field run takes about a quarter less CPU time, not the 1.8x this entry hoped for.
+        The other `math.Pow(10, …)` sites (`schall03`, `iso9613`, RLS-19's emission) are untouched; each
+        belongs to a module with its own goldens. **Without an amd64 machine** the goldens can be read
+        off a failing `go-ci` run, which prints them whole; the full city needs the exhaustive workflow.
+
   - [x] **The two outlier sums are declared exceptions.** (2026-12-24, #175) They are named in
         `docs/policies/determinism.md` and pinned by tests: `bimschv16.energySumDB` has no guards, and
         `schall03.EnergeticSumLevels` uses `-Inf` for silence and answers NaN for a `+Inf` term. A
         single 16. BImSchV level set is returned bit for bit.
         The false exceedance this guards against was not a live defect: on arm64 and wasm the old round
         trip pushed only 1, 2 and 4 dB up out of the whole levels from 0 to 120, and none near a limit.
+
 - [x] **Closed without work: one `Level` type, and the last persist/hash generics.** (2026-12-22,
       owner decision) A `Level` type was never defined; it would touch some 206 places and fix no
       known bug. `persistDummyRunOutputs`, `persistBEBExposureRunOutputs` and

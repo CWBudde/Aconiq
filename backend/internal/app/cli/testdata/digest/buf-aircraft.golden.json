@@ -2,11 +2,11 @@
   "standard": "buf-aircraft",
   "fixture": "phase15/aircraft_model.geojson",
   "files": {
-    "buf-aircraft.bin": "sha256:7c4b244834840eed22656ac31152cef463ab65e934e99d0e46dc4ad2beb7e89d bytes=6032",
+    "buf-aircraft.bin": "sha256:9f24d77f3f167f81460e99159df71f94f4251e5b6c108669d162980ec6b2cf64 bytes=6032",
     "buf-aircraft.json": "sha256:5a61caa470ab0c33847b73b37fff691d68af2db37b86142a592073922980019a bytes=351",
-    "receivers.csv": "sha256:019c4ce01b8d44a377c9560693a105dcca39c55aeb2a894d2e568ec3ed4cf31b bytes=35215",
-    "receivers.json": "sha256:201326dc0516f6b278da147efb070d279934df1f07688b7b3dd44aefdc08056e bytes=62825",
-    "run-summary.json": "sha256:9c8920e256c1506403ed30ee96791d812d1b0c697e4130fd069b9d760eec42e5 bytes=367"
+    "receivers.csv": "sha256:140c0d9c2ef0831bb46333dfbe3cfca71ddc4d311aedf631b8aa8f64fe90ff46 bytes=35215",
+    "receivers.json": "sha256:61ab4ff75b5c3a4d1b53b1a5c246a7e7dbcb3ca61ad98ff6a8c56f7c311e31ce bytes=62825",
+    "run-summary.json": "sha256:da0d53096d8776a92e4bf6621b55b0aea466ae2d50a1004443daa04f0902dfe9 bytes=367"
   },
   "run_summary": {
     "compute_crs": "EPSG:25832",
@@ -14,7 +14,7 @@
     "grid_height": 13,
     "grid_width": 29,
     "model_version": "baseline-preview-aircraft-mapping-v2",
-    "output_hash": "53a4ea07f0c68e8208ff3592e7377fbf7eb38152528104edeca8edf53ad62d6c",
+    "output_hash": "0f9701bf7bc4a9bee5f84166c55599ecee9daaa99aa56ef433e7100788a84288",
     "project_crs": "EPSG:25832",
     "receiver_count": 377,
     "receiver_mode": "auto-grid",
