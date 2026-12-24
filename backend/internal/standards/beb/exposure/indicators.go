@@ -26,6 +26,9 @@ func ProvenanceMetadata(params map[string]string) map[string]string {
 			IndicatorAffectedDwellingsLnight + "," + IndicatorAffectedPersonsLnight,
 	}
 
+	// Not framework.ParameterNames: the schema also declares the parameters of
+	// the upstream mapping standards, which belong to the levels the module
+	// consumes. provenance.json records them under "parameters".
 	return framework.StampKeyParameters(metadata, params, []string{
 		"upstream_mapping_standard",
 		"building_usage_type",

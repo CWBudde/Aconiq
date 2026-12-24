@@ -24,5 +24,5 @@ func ProvenanceMetadata(params map[string]string) map[string]string {
 		paramMeteorologyAssumption: MeteorologyDownwind,
 	}
 
-	return framework.StampKeyParameters(metadata, params, parameterNames())
+	return framework.StampKeyParameters(metadata, params, framework.ParameterNames(Descriptor()))
 }

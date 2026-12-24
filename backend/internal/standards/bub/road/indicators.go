@@ -37,34 +37,5 @@ func ProvenanceMetadata(params map[string]string) map[string]string {
 		"emission_model":         "vehicle-class-components-with-bub-mapping-context",
 	}
 
-	return framework.StampKeyParameters(metadata, params, []string{
-		"grid_resolution_m",
-		"grid_padding_m",
-		"receiver_height_m",
-		"road_surface_type",
-		"road_function_class",
-		"road_speed_kph",
-		"road_gradient_percent",
-		"road_junction_type",
-		"road_junction_distance_m",
-		"road_temperature_c",
-		"road_studded_tyre_share",
-		"traffic_day_light_vph",
-		"traffic_day_medium_vph",
-		"traffic_day_heavy_vph",
-		"traffic_day_ptw_vph",
-		"traffic_evening_light_vph",
-		"traffic_evening_medium_vph",
-		"traffic_evening_heavy_vph",
-		"traffic_evening_ptw_vph",
-		"traffic_night_light_vph",
-		"traffic_night_medium_vph",
-		"traffic_night_heavy_vph",
-		"traffic_night_ptw_vph",
-		"air_absorption_db_per_km",
-		"ground_attenuation_db",
-		"urban_canyon_db",
-		"intersection_density_per_km",
-		"min_distance_m",
-	})
+	return framework.StampKeyParameters(metadata, params, framework.ParameterNames(Descriptor()))
 }

@@ -37,24 +37,5 @@ func ProvenanceMetadata(params map[string]string) map[string]string {
 		"emission_model":         "rolling-traction-braking-infrastructure-components",
 	}
 
-	return framework.StampKeyParameters(metadata, params, []string{
-		"grid_resolution_m",
-		"grid_padding_m",
-		"receiver_height_m",
-		"rail_traction_type",
-		"rail_track_type",
-		"rail_track_roughness_class",
-		"rail_average_train_speed_kph",
-		"rail_braking_share",
-		"rail_curve_radius_m",
-		"rail_on_bridge",
-		"traffic_day_trains_per_hour",
-		"traffic_evening_trains_per_hour",
-		"traffic_night_trains_per_hour",
-		"air_absorption_db_per_km",
-		"ground_attenuation_db",
-		"bridge_correction_db",
-		"curve_squeal_db",
-		"min_distance_m",
-	})
+	return framework.StampKeyParameters(metadata, params, framework.ParameterNames(Descriptor()))
 }

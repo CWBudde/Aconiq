@@ -21,30 +21,5 @@ func ProvenanceMetadata(params map[string]string) map[string]string {
 		"emission_model":         "class-operation-procedure-thrust-components",
 	}
 
-	return framework.StampKeyParameters(metadata, params, []string{
-		"grid_resolution_m",
-		"grid_padding_m",
-		"receiver_height_m",
-		"airport_id",
-		"runway_id",
-		"aircraft_operation_type",
-		"aircraft_class",
-		"aircraft_procedure_type",
-		"aircraft_thrust_mode",
-		"reference_power_level_db",
-		"engine_state_factor",
-		"bank_angle_deg",
-		"lateral_offset_m",
-		"track_start_height_m",
-		"track_end_height_m",
-		"movement_day_per_hour",
-		"movement_evening_per_hour",
-		"movement_night_per_hour",
-		"air_absorption_db_per_km",
-		"ground_attenuation_db",
-		"lateral_directivity_db",
-		"approach_correction_db",
-		"climb_correction_db",
-		"min_slant_distance_m",
-	})
+	return framework.StampKeyParameters(metadata, params, framework.ParameterNames(Descriptor()))
 }

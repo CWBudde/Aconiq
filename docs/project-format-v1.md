@@ -64,7 +64,10 @@ Core entities in v1:
 
 ## CLI Behavior (Phase 8 baseline)
 
-- `aconiq init` creates `.noise` structure + v1 manifest.
+- `aconiq init` creates `.noise` structure + v1 manifest. `--crs` takes `EPSG:<code>` or
+  `WKT:<definition>` and is stored as given; anything else is refused and creates nothing. An EPSG
+  code Aconiq has no transform for is accepted with a warning that lists the supported codes. The
+  check is at `init` only: an existing project loads whatever CRS its manifest holds.
 - `aconiq status` displays run list, last status, and latest run log tail.
 - `aconiq run --standard dummy-freefield` executes an offline E2E run, persists results in `.noise/runs/<run-id>/results`, and records provenance.
 
@@ -74,7 +77,9 @@ Core entities in v1:
 
 - resolved standard identity (`context`, `id`, `version`, `profile`)
 - normalized run parameters
-- optional module-specific metadata (for example data-pack version or reporting precision)
+- optional module-specific metadata (for example data-pack version or reporting precision), with
+  the run parameters repeated as `key_parameter.<name>`: every parameter the standard's schema
+  declares, except that `schall03` and `beb-exposure` stamp a selection and `dummy-freefield` none
 - input file hashes (`input_hashes`): project-relative path to SHA-256, for the model, each
   `--input` file and, when the project has one, the terrain the run loaded
 - the standard-data digest (`standard_data`)

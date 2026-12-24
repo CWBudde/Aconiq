@@ -2,6 +2,7 @@ package framework
 
 import (
 	"maps"
+	"slices"
 	"testing"
 )
 
@@ -61,5 +62,27 @@ func TestStampKeyParametersToleratesAnEmptyKeyList(t *testing.T) {
 	got := StampKeyParameters(metadata, map[string]string{"a": "1"}, nil)
 	if len(got) != 1 {
 		t.Fatalf("expected the base map untouched, got %v", got)
+	}
+}
+
+func TestParameterNamesIsTheUnionOverProfilesInSchemaOrder(t *testing.T) {
+	t.Parallel()
+
+	profile := func(names ...string) Profile {
+		var schema ParameterSchema
+		for _, name := range names {
+			schema.Parameters = append(schema.Parameters, ParameterDefinition{Name: name})
+		}
+
+		return Profile{ParameterSchema: schema}
+	}
+
+	got := ParameterNames(StandardDescriptor{Versions: []Version{
+		{Profiles: []Profile{profile("b", "a"), profile("a", "c")}},
+		{Profiles: []Profile{profile("d", "b")}},
+	}})
+
+	if want := []string{"b", "a", "c", "d"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q want %q", got, want)
 	}
 }
