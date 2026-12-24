@@ -36,13 +36,11 @@
 // structs is declared per module.
 //
 // What is deliberately still outside it: the two summations whose semantics
-// genuinely differ, and which cannot be converged without changing numbers.
+// genuinely differ, declared as exceptions in docs/policies/determinism.md.
 // assessment/bimschv16 sums with no NaN/Inf guard and no silence threshold, and
 // sits in the assessment layer rather than in a standards module;
 // standards/schall03.EnergeticSumLevels works in -Inf internally and converts
-// to the sentinel at its own output boundary. Each decision is a behaviour
-// change, not a refactor — see PLAN.md Priority 7, "Extract a shared acoustics
-// core", which also tracks the remaining single-sentinel and Level-type work.
+// to the sentinel at its own output boundary.
 package acoustics
 
 import (

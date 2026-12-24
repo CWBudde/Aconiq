@@ -97,6 +97,38 @@ func TestEnergeticSumLevels(t *testing.T) {
 	}
 }
 
+func TestEnergeticSumLevelsNonFiniteTerms(t *testing.T) {
+	t.Parallel()
+
+	silent := math.Inf(-1)
+
+	for name, levels := range map[string][]float64{
+		"empty":    nil,
+		"one -Inf": {silent},
+		"all -Inf": {silent, silent, silent},
+	} {
+		if got := EnergeticSumLevels(levels...); !math.IsInf(got, -1) {
+			t.Errorf("%s: got %v, want -Inf", name, got)
+		}
+	}
+
+	for name, levels := range map[string][]float64{
+		"+Inf":           {math.Inf(1)},
+		"+Inf last":      {50, math.Inf(1)},
+		"+Inf and -Inf":  {silent, math.Inf(1)},
+		"NaN":            {math.NaN()},
+		"NaN mid-series": {50, math.NaN(), 50},
+	} {
+		if got := EnergeticSumLevels(levels...); !math.IsNaN(got) {
+			t.Errorf("%s: got %v, want NaN", name, got)
+		}
+	}
+
+	if got, want := EnergeticSumLevels(silent, 50, silent), EnergeticSumLevels(50); got != want {
+		t.Errorf("-Inf terms changed the sum: got %v, want %v", got, want)
+	}
+}
+
 func TestSumSpectra(t *testing.T) {
 	t.Parallel()
 

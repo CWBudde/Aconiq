@@ -171,6 +171,10 @@ func assessLevels(levels PeriodLevels, thresholds Thresholds) (*LevelAssessment,
 	}, nil
 }
 
+// combineLevels sums the given level sets energetically, skipping nil ones. A
+// single set is returned unchanged: the result is rounded up against a limit,
+// so the last-bit error of a round trip through energy could push a level that
+// sits on the limit above it.
 func combineLevels(inputs ...*PeriodLevels) *PeriodLevels {
 	dayTerms := make([]float64, 0, len(inputs))
 
@@ -184,8 +188,11 @@ func combineLevels(inputs ...*PeriodLevels) *PeriodLevels {
 		nightTerms = append(nightTerms, input.Night)
 	}
 
-	if len(dayTerms) == 0 {
+	switch len(dayTerms) {
+	case 0:
 		return nil
+	case 1:
+		return &PeriodLevels{Day: dayTerms[0], Night: nightTerms[0]}
 	}
 
 	return &PeriodLevels{
@@ -194,18 +201,11 @@ func combineLevels(inputs ...*PeriodLevels) *PeriodLevels {
 	}
 }
 
-// energySumDB adds dB levels energetically, deliberately without the guards
-// acoustics.EnergySum applies.
-//
-// It is not a copy of that helper and must not be replaced by one as it stands:
-// it has no NaN/Inf guard and no silence threshold, so a -999 sentinel reaching
-// it is summed as energy rather than dropped, and an empty input yields -Inf
-// rather than the sentinel. It also sits in the assessment layer, which
-// consumes levels a standards module already finished, so "what is silence
-// here" is a different question from the one the standards modules answer.
-// Converging it would change assessed Beurteilungspegel values; that decision
-// belongs to a behaviour change, not to a deduplication — see PLAN.md
-// Priority 7.
+// energySumDB adds dB levels energetically. It is a declared exception to
+// acoustics.EnergySum (docs/policies/determinism.md) and must not be replaced
+// by it: every term counts as energy, a -999 sentinel included, an empty input
+// yields -Inf, and NaN and +Inf propagate. The levels come finished from a
+// standards module, and assessLevels rejects any that are not finite.
 func energySumDB(levels []float64) float64 {
 	sum := 0.0
 	for _, level := range levels {
