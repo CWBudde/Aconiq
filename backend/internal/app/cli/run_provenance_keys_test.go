@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/qa/golden"
 	"github.com/aconiq/backend/internal/standards"
 	bebexposure "github.com/aconiq/backend/internal/standards/beb/exposure"
 	dummyfreefield "github.com/aconiq/backend/internal/standards/dummy/freefield"
@@ -162,6 +163,12 @@ func TestProvenanceStampsEveryDeclaredParameter(t *testing.T) {
 // what the golden carries.
 func TestDigestGoldensCarryTheStampedMetadata(t *testing.T) {
 	t.Parallel()
+
+	// TestRunResultsDigestsAreStable rewrites the files while this would read
+	// them.
+	if golden.UpdateEnabled() {
+		t.Skip("the digest goldens are being updated")
+	}
 
 	registry, err := standards.NewRegistry()
 	if err != nil {
