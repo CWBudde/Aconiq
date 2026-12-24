@@ -15,8 +15,10 @@ import (
 	"github.com/aconiq/backend/internal/jsonio"
 )
 
-func copyFileIfExists(srcPath string, dstPath string) (copied bool, err error) {
-	_, err = os.Stat(srcPath)
+// copyFileIfExists copies srcPath over dstPath and reports whether there was
+// anything to copy. A copy that fails part-way leaves dstPath as it was.
+func copyFileIfExists(srcPath string, dstPath string) (bool, error) {
+	_, err := os.Stat(srcPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return false, nil
@@ -36,17 +38,14 @@ func copyFileIfExists(srcPath string, dstPath string) (copied bool, err error) {
 	}
 	defer func() { _ = src.Close() }()
 
-	dst, err := os.Create(dstPath)
-	if err != nil {
-		return false, fmt.Errorf("create export bundle file %s: %w", dstPath, err)
-	}
-	defer func() {
-		if cerr := dst.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("close export bundle file %s: %w", dstPath, cerr)
+	err = atomicfile.WriteStream(dstPath, 0o666, func(dst io.Writer) error {
+		_, copyErr := io.Copy(dst, src)
+		if copyErr != nil {
+			return fmt.Errorf("copy contents: %w", copyErr)
 		}
-	}()
 
-	_, err = io.Copy(dst, src)
+		return nil
+	})
 	if err != nil {
 		return false, fmt.Errorf("copy %s to export bundle: %w", srcPath, err)
 	}

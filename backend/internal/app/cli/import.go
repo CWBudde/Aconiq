@@ -762,7 +762,7 @@ func mergeTrafficCSV(cmd *cobra.Command, state commandState, trafficPath string,
 
 	matched, unmatched := applyCSVRecords(fc, records)
 
-	err = writeJSONFile(normalizedPath, fc)
+	err = writeModelJSONFile(normalizedPath, fc)
 	if err != nil {
 		return err
 	}

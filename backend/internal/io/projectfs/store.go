@@ -120,7 +120,9 @@ func (s Store) Init(name string, crs string) (project.Project, error) {
 		return project.Project{}, err
 	}
 
-	err = os.MkdirAll(s.root, 0o750)
+	// The root and .noise/ are flushed like the manifest in them: a manifest on
+	// disk is lost all the same when the directory that names it is not.
+	err = atomicfile.MkdirAllSynced(s.controlDir(), 0o750)
 	if err != nil {
 		return project.Project{}, domainerrors.New(domainerrors.KindInternal, "projectfs.Init", "create project directory", err)
 	}
@@ -229,7 +231,8 @@ func (s Store) Load() (project.Project, error) {
 	return proj, nil
 }
 
-// Save writes the project manifest atomically.
+// Save writes the project manifest atomically, and flushes it to disk: no run can
+// recompute it.
 func (s Store) Save(proj project.Project) error {
 	proj.UpdatedAt = time.Now().UTC()
 
@@ -243,7 +246,7 @@ func (s Store) Save(proj project.Project) error {
 		return domainerrors.New(domainerrors.KindInternal, "projectfs.Save", "create manifest directory", err)
 	}
 
-	err = atomicfile.WriteFile(s.manifestPath(), serialized)
+	err = atomicfile.WriteFileSynced(s.manifestPath(), serialized)
 	if err != nil {
 		return domainerrors.New(domainerrors.KindInternal, "projectfs.Save", "replace project manifest", err)
 	}

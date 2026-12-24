@@ -297,12 +297,14 @@ func stageModelFiles(
 	for _, file := range []struct {
 		path  string
 		value any
+		stage func(path string, data []byte) (*atomicfile.Staged, error)
 	}{
-		{paths.Dump, model.ToDump()},
-		{paths.Validation, report},
-		{paths.Normalized, model.ToFeatureCollection()},
+		// Only the model itself is flushed to disk; the other two follow from it.
+		{paths.Dump, model.ToDump(), atomicfile.Stage},
+		{paths.Validation, report, atomicfile.Stage},
+		{paths.Normalized, model.ToFeatureCollection(), atomicfile.StageSynced},
 	} {
-		next, data, err := stageJSONFile(file.path, file.value)
+		next, data, err := stageJSONFile(file.path, file.value, file.stage)
 		if err != nil {
 			return staged, "", err
 		}
@@ -360,15 +362,19 @@ func checkExpectedHash(subject, path, expected string) error {
 }
 
 // stageJSONFile is writeJSONFile without the rename: the bytes are written
-// beside path and committed later, by the caller, under its lock. It returns
+// beside path through stage, and committed later, by the caller, under its lock. It returns
 // the bytes too, so the caller can hash exactly what it will commit.
-func stageJSONFile(path string, v any) (*atomicfile.Staged, []byte, error) {
+func stageJSONFile(
+	path string,
+	v any,
+	stage func(path string, data []byte) (*atomicfile.Staged, error),
+) (*atomicfile.Staged, []byte, error) {
 	data, err := jsonio.Marshal(v)
 	if err != nil {
 		return nil, nil, domainerrors.New(domainerrors.KindInternal, "projectfs.writeJSONFile", "encode json", err)
 	}
 
-	staged, err := atomicfile.Stage(path, data)
+	staged, err := stage(path, data)
 	if err != nil {
 		return nil, nil, domainerrors.New(domainerrors.KindInternal, "projectfs.writeJSONFile", "replace "+filepath.Base(path), err)
 	}

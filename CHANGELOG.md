@@ -280,10 +280,22 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Fixed
 
+Entries marked **numeric** change computed levels. Results produced before them are not comparable
+with results produced after them.
+
+- Contours: an interval too small for a raster's level range, or a damaged raster cell such as 1e300,
+  kept the export, the API request or the browser kernel busy until its memory was gone. A band that
+  would be traced at more than 1,000 levels is now refused on all three, with the range and the
+  interval in the message; the API answers 400.
+- An export that fails part-way no longer leaves a partial file or destroys the previous one. The
+  report PDF, the receiver-table CSV, the files copied into a bundle and the GeoPackage exports are
+  written to a temporary file that replaces the old one only once it is complete.
+- The project manifest, the model and the terrain are flushed to disk when they are saved, so a power
+  loss cannot leave them empty. Results, reports, exports and caches are not, because they can be
+  produced again; that now includes downloaded LGLN tiles, and a cached tile that turns out damaged is
+  downloaded once more.
 - With `aconiq serve --api-token`, the export page's HTML report preview and "Open in browser" work.
   The report is fetched with the token and shown from a blob URL; the token never appears in a URL.
-  Entries marked **numeric** change computed levels. Results produced before them are not comparable
-  with results produced after them.
 
 - **numeric**, **breaking** RLS-19: a receiver linked to its facade and standing up to 0.05 m
   behind it, as a hand-placed point or rounded coordinates leave one, was shielded from sound

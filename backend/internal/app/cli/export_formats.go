@@ -520,6 +520,24 @@ func (c *formatExportContext) exportModelGeoPackage(ctx context.Context) (string
 	return relativePath(c.bundleDir, modelGpkgPath), nil
 }
 
+// generateContours traces the raster at the requested interval. An interval too
+// small for the raster's range is the user's to change, so it is refused as
+// their input; every other failure is left for the caller to classify.
+func (c *formatExportContext) generateContours(raster *results.Raster, geoTransform exportfmt.GeoTransform) ([]exportfmt.ContourLine, error) {
+	contours, err := exportfmt.GenerateContours(raster, geoTransform, exportfmt.ContourOptions{
+		Interval: c.contourInterval,
+	})
+	if errors.Is(err, contour.ErrTooManyLevels) {
+		return nil, domainerrors.New(domainerrors.KindUserInput, "cli.export", err.Error(), nil)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("contour generation: %w", err)
+	}
+
+	return contours, nil
+}
+
 func (c *formatExportContext) exportContourGeoJSON(out map[string][]string) error {
 	raster, err := c.rasterForExport()
 	if err != nil {
@@ -535,11 +553,9 @@ func (c *formatExportContext) exportContourGeoJSON(out map[string][]string) erro
 		return fmt.Errorf("contour generation: %w", err)
 	}
 
-	contours, err := exportfmt.GenerateContours(raster, geoTransform, exportfmt.ContourOptions{
-		Interval: c.contourInterval,
-	})
+	contours, err := c.generateContours(raster, geoTransform)
 	if err != nil {
-		return fmt.Errorf("contour generation: %w", err)
+		return err
 	}
 
 	contours, err = contoursInWGS84(contours, c.resultsCRS)
@@ -578,11 +594,9 @@ func (c *formatExportContext) exportContourGeoPackage(ctx context.Context, out m
 		return fmt.Errorf("contour generation: %w", err)
 	}
 
-	contours, err := exportfmt.GenerateContours(raster, geoTransform, exportfmt.ContourOptions{
-		Interval: c.contourInterval,
-	})
+	contours, err := c.generateContours(raster, geoTransform)
 	if err != nil {
-		return fmt.Errorf("contour generation: %w", err)
+		return err
 	}
 
 	contourGpkgPath := filepath.Join(c.formatsDir, "contours.gpkg")

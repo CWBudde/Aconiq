@@ -32,6 +32,16 @@ func relativePath(baseDir string, absPath string) string {
 }
 
 func writeJSONFile(path string, value any) error {
+	return writeJSONFileWith(path, value, atomicfile.WriteFile)
+}
+
+// writeModelJSONFile is writeJSONFile for the project model, which no run can
+// recompute and which is therefore flushed to disk, as projectfs.SaveModel does.
+func writeModelJSONFile(path string, value any) error {
+	return writeJSONFileWith(path, value, atomicfile.WriteFileSynced)
+}
+
+func writeJSONFileWith(path string, value any, write func(path string, data []byte) error) error {
 	encoded, err := jsonio.Marshal(value)
 	if err != nil {
 		return domainerrors.New(domainerrors.KindInternal, "cli.writeJSONFile", "encode "+path, err)
@@ -51,7 +61,7 @@ func writeJSONFile(path string, value any) error {
 	// The G703 suppression the direct write carried is gone with it: the taint
 	// followed the CLI's --project / --out flags into os.WriteFile, and callers
 	// build path from the project root plus a fixed artifact name.
-	err = atomicfile.WriteFile(path, encoded)
+	err = write(path, encoded)
 	if err != nil {
 		return domainerrors.New(domainerrors.KindInternal, "cli.writeJSONFile", "write "+path, err)
 	}

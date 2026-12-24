@@ -52,7 +52,7 @@ func (s Store) SaveTerrain(proj *project.Project, data []byte, expected string) 
 
 	path := s.TerrainPath()
 
-	staged, err := atomicfile.Stage(path, data)
+	staged, err := atomicfile.StageSynced(path, data)
 	if err != nil {
 		return domainerrors.New(domainerrors.KindInternal, "projectfs.SaveTerrain", "write terrain file", err)
 	}

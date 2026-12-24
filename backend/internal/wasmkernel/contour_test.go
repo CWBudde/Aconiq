@@ -253,9 +253,11 @@ func TestContoursRefusalsReachTheCallerVerbatim(t *testing.T) {
 		name      string
 		meta      results.RasterMetadata
 		targetCRS string
+		interval  float64
 	}{
 		{name: "no georeference", meta: contourRasterMeta(false), targetCRS: contourCRS},
 		{name: "untransformable target", meta: contourRasterMeta(true), targetCRS: "WKT:local"},
+		{name: "too many levels", meta: contourRasterMeta(true), targetCRS: contourCRS, interval: 1e-300},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -263,7 +265,7 @@ func TestContoursRefusalsReachTheCallerVerbatim(t *testing.T) {
 			raster := contourRaster(t, tc.meta)
 			payload := contourPayload(t, raster)
 
-			_, want := contour.FromRaster(raster, contour.Options{}, tc.targetCRS)
+			_, want := contour.FromRaster(raster, contour.Options{Interval: tc.interval}, tc.targetCRS)
 			if want == nil {
 				t.Fatal("contour.FromRaster accepted what this case exists to refuse")
 			}
@@ -271,6 +273,7 @@ func TestContoursRefusalsReachTheCallerVerbatim(t *testing.T) {
 			got := contoursError(t, payload, wasmkernel.ContourRequest{
 				Raster:    tc.meta,
 				TargetCRS: tc.targetCRS,
+				Interval:  tc.interval,
 			})
 
 			if got != want.Error() {

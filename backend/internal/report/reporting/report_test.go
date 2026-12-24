@@ -3,6 +3,7 @@ package reporting
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -515,6 +516,47 @@ func TestBuildRunReportCompilesPDFWhenRequested(t *testing.T) {
 
 	if !strings.Contains(compiler.input, "\"TemplateVersion\": \"report-pdf-v1\"") {
 		t.Fatalf("expected template version in typst input: %s", compiler.input)
+	}
+}
+
+// failingPDFCompiler stops half-way, as a Typst process that dies does.
+type failingPDFCompiler struct{}
+
+func (failingPDFCompiler) Compile(_ io.Reader, output io.Writer, _ *typst.OptionsCompile) error {
+	_, err := io.WriteString(output, "%PDF-half")
+	if err != nil {
+		return err
+	}
+
+	return errors.New("typst died")
+}
+
+// A compile that fails part-way leaves the previous PDF, and no half of a new one.
+func TestAFailedPDFCompileLeavesThePreviousReport(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.pdf")
+
+	err := os.WriteFile(path, []byte("%PDF-previous"), 0o600)
+	if err != nil {
+		t.Fatalf("seed the previous report: %v", err)
+	}
+
+	err = writePDF(path, reportContext{}, time.Unix(300, 0), BuildOptions{PDFCompiler: failingPDFCompiler{}})
+	if err == nil || !strings.Contains(err.Error(), "typst died") {
+		t.Fatalf("error = %v, want the compiler's", err)
+	}
+
+	assertFileContents(t, path, "%PDF-previous")
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+
+	if len(entries) != 1 {
+		t.Fatalf("the failed compile left %v behind", entries)
 	}
 }
 
