@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { backend } from "@/api/backend";
+import { queryClient } from "@/api/query-client";
 import {
   clearAPIBaseURLOverride,
   getAPIBaseURL,
@@ -663,21 +664,25 @@ export default function SettingsPage() {
     );
   }
 
-  function saveApiBaseUrl() {
-    const normalized = apiBaseUrlDraft.trim().replace(/\/$/, "");
-    setAPIBaseURLOverride(normalized);
+  function applyApiBaseUrl() {
     const next = getAPIBaseURL();
+    // What is cached came from the previous server, and the query keys name no
+    // server: two copies of one project share their run and artifact ids.
+    if (next !== apiBaseUrl) void queryClient.resetQueries();
     setApiBaseUrl(next);
     setApiBaseUrlDraft(next);
     setApiBaseUrlOverridePresent(hasAPIBaseURLOverride());
   }
 
+  function saveApiBaseUrl() {
+    const normalized = apiBaseUrlDraft.trim().replace(/\/$/, "");
+    setAPIBaseURLOverride(normalized);
+    applyApiBaseUrl();
+  }
+
   function resetApiBaseUrl() {
     clearAPIBaseURLOverride();
-    const next = getAPIBaseURL();
-    setApiBaseUrl(next);
-    setApiBaseUrlDraft(next);
-    setApiBaseUrlOverridePresent(hasAPIBaseURLOverride());
+    applyApiBaseUrl();
   }
 
   // Writing the key is the whole commit: nothing re-reads it until a map is

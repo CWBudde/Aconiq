@@ -22,8 +22,9 @@ import (
 // controls stand between a hostile page and the run executor, which shells out
 // to `aconiq run` with request-controlled argv:
 //
-//  1. A Host allowlist. Only loopback names and the address the server was told
-//     to listen on are accepted. This is what closes DNS rebinding: an attacker
+//  1. A Host allowlist. Only loopback names, the address the server was told
+//     to listen on and the hosts the operator listed (`aconiq serve
+//     --allowed-hosts`) are accepted. This is what closes DNS rebinding: an attacker
 //     who points their own name at 127.0.0.1 still sends that name in the Host
 //     header, and an Origin check cannot see it because the browser considers
 //     the request same-origin.
@@ -111,7 +112,8 @@ var errPathOutsideProject = stderrors.New("path escapes the project root")
 
 type securityOptions struct {
 	// allowedHosts holds Host header values accepted in addition to loopback,
-	// normally just the host part of the configured listen address.
+	// the host part of the configured listen address and the operator's own
+	// (ServeOptions.AllowedHosts).
 	allowedHosts []string
 	// apiToken, when non-empty, must be presented as a bearer token on every
 	// request.
@@ -153,7 +155,7 @@ func checkHost(w http.ResponseWriter, r *http.Request, allowed []string) bool {
 		Details: map[string]any{
 			"host": r.Host,
 		},
-		Hint: "Address the local API as 127.0.0.1 or localhost, or as the host passed to `aconiq serve --listen`.",
+		Hint: "Address the local API as 127.0.0.1 or localhost, or as the host passed to `aconiq serve --listen`. To serve another name or address, list it with `aconiq serve --allowed-hosts`.",
 	})
 
 	return false
@@ -177,18 +179,117 @@ func isAllowedHost(hostHeader string, allowed []string) bool {
 		return true
 	}
 
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+	ip := net.ParseIP(host)
+	if ip != nil && ip.IsLoopback() {
 		return true
 	}
 
 	return slices.ContainsFunc(allowed, func(candidate string) bool {
-		return strings.EqualFold(candidate, host)
+		// One IPv6 address has several spellings, so addresses are compared as
+		// addresses. ParseIP answers nil for a name, which equals no address.
+		return strings.EqualFold(candidate, host) || (ip != nil && ip.Equal(net.ParseIP(candidate)))
 	})
+}
+
+// ParseAllowedHosts checks the hosts an operator adds to the Host allowlist and
+// returns them as isAllowedHost compares them, an IPv6 address without its
+// brackets. An entry names one host: a host name or an IP address, with no
+// port, since the allowlist compares none. A wildcard is refused, because an
+// allowlist that admits any name no longer closes DNS rebinding.
+func ParseAllowedHosts(entries []string) ([]string, error) {
+	hosts := make([]string, 0, len(entries))
+
+	for _, entry := range entries {
+		host, err := parseAllowedHost(entry)
+		if err != nil {
+			return nil, err
+		}
+
+		hosts = append(hosts, host)
+	}
+
+	return hosts, nil
+}
+
+func parseAllowedHost(entry string) (string, error) {
+	if strings.TrimSpace(entry) == "" {
+		return "", fmt.Errorf("allowed host %q is empty; name a host or an IP address", entry)
+	}
+
+	if strings.Contains(entry, "*") {
+		return "", fmt.Errorf("allowed host %q is a wildcard; list each host by its full name", entry)
+	}
+
+	if strings.ContainsAny(entry, "/?#@") {
+		return "", fmt.Errorf("allowed host %q is a URL; give the host name or IP address alone", entry)
+	}
+
+	host := entry
+	if inner, ok := strings.CutPrefix(entry, "["); ok {
+		inner, ok = strings.CutSuffix(inner, "]")
+		if ok && strings.Contains(inner, ":") {
+			host = inner
+		}
+	}
+
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsUnspecified() {
+			return "", fmt.Errorf("allowed host %q is a wildcard address; list the address clients connect to", entry)
+		}
+
+		return host, nil
+	}
+
+	if _, _, err := net.SplitHostPort(entry); err == nil {
+		return "", fmt.Errorf("allowed host %q has a port; the Host allowlist compares none, so give the host alone", entry)
+	}
+
+	if !isHostName(host) {
+		return "", fmt.Errorf("allowed host %q is not a host name or an IP address "+
+			"(one per flag, letters, digits, '-', '_' and '.', an international name in its xn-- form)", entry)
+	}
+
+	return host, nil
+}
+
+// isHostName reports whether name can arrive as the host of a Host header:
+// dot-separated labels of ASCII letters, digits, '-' and '_'. A last label of
+// digits alone is refused, because a browser reads such a name as an IPv4
+// address and sends that instead. One final dot, which marks the name as
+// absolute, is allowed: a browser keeps it in the header it sends.
+func isHostName(name string) bool {
+	const (
+		maxNameLength  = 253
+		maxLabelLength = 63
+	)
+
+	name = strings.TrimSuffix(name, ".")
+	if len(name) > maxNameLength {
+		return false
+	}
+
+	labels := strings.Split(name, ".")
+	for _, label := range labels {
+		if label == "" || len(label) > maxLabelLength || strings.ContainsFunc(label, isNotHostNameRune) {
+			return false
+		}
+	}
+
+	return strings.Trim(labels[len(labels)-1], "0123456789") != ""
+}
+
+func isNotHostNameRune(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		return false
+	default:
+		return true
+	}
 }
 
 // hostsFromListenAddr derives the extra Host allowlist entry from a listen
 // address. A wildcard bind names no host, so it contributes nothing and only
-// loopback stays reachable.
+// loopback stays reachable, unless the operator lists hosts of their own.
 func hostsFromListenAddr(addr string) []string {
 	if addr == "" {
 		return nil

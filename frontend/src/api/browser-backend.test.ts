@@ -854,14 +854,12 @@ function seededState({ withSecondRun = false } = {}) {
 
 /**
  * Writes the fixture the way a previous session would have left it, then
- * forgets the in-memory copy so the backend loads it from the store — and
- * loads it, because `getArtifactURL` is synchronous and reads only the
- * loaded state.
+ * forgets the in-memory copy so the backend loads it from the store.
  */
-async function seedState(options?: { withSecondRun?: boolean }) {
+async function seedState() {
   await storage.savePersistedState({
     version: PERSISTED_STATE_VERSION,
-    state: seededState(options),
+    state: seededState(),
   });
   resetBrowserBackendForTests();
   await browserBackend.getRuns();
@@ -873,71 +871,33 @@ async function resetStores() {
   resetBrowserBackendForTests();
 }
 
-describe("artifact object URLs", () => {
-  let created: string[] = [];
-  let revoked: string[] = [];
-
-  // The blob URL cache is module state that outlives a single test, so the
-  // mock counter must not restart — two tests would otherwise mint the same
-  // URL string and the identity assertions below would be meaningless.
-  let counter = 0;
-
+describe("browserBackend.getArtifactBlob", () => {
   beforeEach(async () => {
     await resetStores();
-    created = [];
-    revoked = [];
-    vi.stubGlobal("URL", {
-      ...URL,
-      createObjectURL: () => {
-        counter += 1;
-        const url = `blob:mock/${String(counter)}`;
-        created.push(url);
-        return url;
-      },
-      revokeObjectURL: (url: string) => {
-        revoked.push(url);
-      },
-    });
     await seedState();
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
+  it("serialises a JSON artifact", async () => {
+    const blob = await browserBackend.getArtifactBlob(TABLE_ARTIFACT_ID);
+
+    expect(blob.type).toBe("application/json");
+    expect(JSON.parse(await blob.text())).toMatchObject({ run_id: RUN_ID });
   });
 
-  it("caches one URL per artifact", () => {
-    const first = browserBackend.getArtifactURL(TABLE_ARTIFACT_ID);
-    const second = browserBackend.getArtifactURL(TABLE_ARTIFACT_ID);
-    expect(second).toBe(first);
-    expect(created).toHaveLength(1);
+  it("answers for the HTML report an export wrote", async () => {
+    const run = await browserBackend.createExport(RUN_ID);
+    const report = run.artifacts.find((a) => a.kind === "export.report_html");
+
+    const blob = await browserBackend.getArtifactBlob(report?.id ?? "");
+
+    expect(blob.type).toMatch(/^text\/html/);
+    expect(await blob.text()).toContain(RUN_ID);
   });
 
-  it("keeps URLs for artifacts that still exist when state is written", async () => {
-    const url = browserBackend.getArtifactURL(TABLE_ARTIFACT_ID);
-
-    // createExport writes state. The old writeState revoked the whole cache,
-    // which invalidated URLs the export page was still rendering — the report
-    // iframe and the "open in browser" link went dead mid-view.
-    await browserBackend.createExport(RUN_ID);
-
-    expect(revoked).not.toContain(url);
-    expect(browserBackend.getArtifactURL(TABLE_ARTIFACT_ID)).toBe(url);
-  });
-
-  it("revokes URLs whose artifact has disappeared", async () => {
-    await seedState({ withSecondRun: true });
-    const kept = browserBackend.getArtifactURL(TABLE_ARTIFACT_ID);
-    const dropped = browserBackend.getArtifactURL(SECOND_ARTIFACT_ID);
-    expect(dropped).not.toBe(kept);
-
-    // Drop the second run, then write state through the public API. Pruning
-    // has to release the blobs of artifacts that are gone — otherwise the fix
-    // above would just be a leak.
-    await seedState();
-    await browserBackend.createExport(RUN_ID);
-
-    expect(revoked).toContain(dropped);
-    expect(revoked).not.toContain(kept);
+  it("rejects an artifact no run holds", async () => {
+    await expect(browserBackend.getArtifactBlob("artifact-x")).rejects.toThrow(
+      "artifact-x",
+    );
   });
 });
 
@@ -1986,12 +1946,6 @@ describe("persisted state", () => {
     } finally {
       kernelLevels = FLAT_LEVELS;
     }
-  });
-
-  it("refuses artifact URLs before the state is loaded", () => {
-    expect(() => browserBackend.getArtifactURL("artifact-x")).toThrow(
-      /before the browser backend loaded/,
-    );
   });
 
   it("keeps at most MAX_STORED_RUNS runs, dropping the oldest", async () => {
@@ -3111,11 +3065,10 @@ describe("browser-mode raster artifacts", () => {
   });
 
   /*
-   * `getArtifactURL` is synchronous because pages put its result straight into
-   * `<iframe src>`. Binary content is not in the document, so it cannot answer
-   * — and a blob minted from `null` would read "null" to whoever opened it.
+   * Binary content is not in the document, whose value for it is `null` — and
+   * a blob minted from that would read "null" to whoever opened it.
    */
-  it("refuses to mint a synchronous URL for binary content", async () => {
+  it("reads a binary artifact's blob from the byte store", async () => {
     const run = await browserBackend.startRun({
       ...RUN_SPEC,
       receiverMode: "auto-grid",
@@ -3129,9 +3082,10 @@ describe("browser-mode raster artifacts", () => {
       run.artifacts.find((a) => a.kind === "run.result.raster_binary")?.id ??
       "";
 
-    expect(() => browserBackend.getArtifactURL(binaryId)).toThrow(
-      "holds binary content",
-    );
+    const blob = await browserBackend.getArtifactBlob(binaryId);
+    const bytes = await browserBackend.getArtifactBytes(binaryId);
+    expect(bytes.byteLength).toBeGreaterThan(0);
+    expect(blob.size).toBe(bytes.byteLength);
   });
 });
 

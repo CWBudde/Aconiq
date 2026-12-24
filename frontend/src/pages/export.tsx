@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useCallback, useState, useMemo } from "react";
 import { useNavigate, useParams } from "react-router";
 import {
   Package,
@@ -35,11 +35,17 @@ import {
 import { Callout } from "@/ui/callout";
 import { CopyField } from "@/ui/copy-field";
 import { EmptyState } from "@/ui/empty-state";
+import { LoadingLine } from "@/ui/loading-line";
 import { ModeGate } from "@/ui/mode-gate";
 import { formatDateTime } from "@/ui/format";
 import { ItemList, ListItem, MasterDetail } from "@/ui/master-detail";
 import { PageHeader, SectionHeading } from "@/ui/page-header";
-import { getArtifactContentURL, useCreateExport } from "@/api/hooks";
+import {
+  fetchArtifactBlob,
+  useArtifactBlob,
+  useCreateExport,
+} from "@/api/hooks";
+import { openReportTab } from "./report-tab";
 import { useStandardLabel } from "@/run/use-standard-label";
 import { useRunFromRoute } from "@/run/use-run-from-route";
 import { backend } from "@/api/backend";
@@ -121,6 +127,101 @@ function isExportArtifact(artifact: ArtifactRef): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// HTML report
+// ---------------------------------------------------------------------------
+
+function ReportLoadError({ error }: { error: Error }) {
+  return (
+    <Callout
+      variant="destructive"
+      icon={AlertCircle}
+      title={m.msg_report_load_failed()}
+    >
+      {error.message}
+    </Callout>
+  );
+}
+
+function OpenReportButton({
+  artifactId,
+  title,
+}: {
+  artifactId: string;
+  title: string;
+}) {
+  const [isOpening, setIsOpening] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+
+  // Not a mutation: react-query awaits before it calls `mutationFn`, and the
+  // tab has to be opened within the click itself.
+  async function open() {
+    setIsOpening(true);
+    setError(null);
+    try {
+      await openReportTab(title, () => fetchArtifactBlob(artifactId));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason : new Error(String(reason)));
+    } finally {
+      setIsOpening(false);
+    }
+  }
+
+  return (
+    <div className="flex shrink-0 flex-col items-end gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={isOpening}
+        onClick={() => {
+          void open();
+        }}
+      >
+        <ExternalLink aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
+        {m.action_open_in_browser()}
+      </Button>
+      {error ? <ReportLoadError error={error} /> : null}
+    </div>
+  );
+}
+
+function ReportPreview({ artifactId }: { artifactId: string }) {
+  const { data: report, error } = useArtifactBlob(artifactId);
+
+  // The object URL lives exactly as long as the frame shows this report:
+  // React runs the cleanup on unmount and when `report` changes.
+  const showReport = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      if (frame === null || report === undefined) return;
+      const url = URL.createObjectURL(report);
+      frame.src = url;
+      return () => {
+        URL.revokeObjectURL(url);
+      };
+    },
+    [report],
+  );
+
+  if (report === undefined) {
+    return error ? (
+      <ReportLoadError error={error} />
+    ) : (
+      <LoadingLine text={m.status_loading_report()} />
+    );
+  }
+
+  return (
+    <iframe
+      ref={showReport}
+      sandbox="allow-scripts"
+      width="100%"
+      height="400"
+      className="rounded-md border"
+      title={m.label_html_report_preview()}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Export artifact row
 // ---------------------------------------------------------------------------
 
@@ -128,7 +229,6 @@ function ExportArtifactRow({ artifact }: { artifact: ArtifactRef }) {
   const { label: labelFn, icon: Icon } = kindMeta(artifact.kind);
   const label = labelFn();
   const filename = artifact.path.split("/").pop() ?? artifact.path;
-  const contentURL = getArtifactContentURL(artifact.id);
 
   return (
     <li className="flex items-center justify-between gap-3 rounded-md border bg-muted/30 px-3 py-2">
@@ -148,17 +248,7 @@ function ExportArtifactRow({ artifact }: { artifact: ArtifactRef }) {
         </div>
       </div>
       {artifact.kind === "export.report_html" ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="shrink-0"
-          onClick={() => {
-            window.open(contentURL, "_blank");
-          }}
-        >
-          <ExternalLink aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
-          {m.action_open_in_browser()}
-        </Button>
+        <OpenReportButton artifactId={artifact.id} title={label} />
       ) : null}
     </li>
   );
@@ -200,14 +290,7 @@ function ExportDetail({ run }: { run: RunSummary }) {
           {m.section_report_preview()}
         </SectionHeading>
         {htmlArtifact ? (
-          <iframe
-            src={getArtifactContentURL(htmlArtifact.id)}
-            sandbox="allow-scripts"
-            width="100%"
-            height="400"
-            className="rounded-md border"
-            title={m.label_html_report_preview()}
-          />
+          <ReportPreview key={htmlArtifact.id} artifactId={htmlArtifact.id} />
         ) : (
           <Callout variant="neutral" icon={Info}>
             {m.msg_no_html_report_yet()}

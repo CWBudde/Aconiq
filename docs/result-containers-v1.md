@@ -143,8 +143,9 @@ written whole on every change, so a raster inside it would be structured-cloned,
 every stored run included, on every save. `Backend.getArtifactBytes` reads the
 record on demand — a method of its own, because `getArtifactContent` is the
 JSON/text reader and the HTTP backend parses every response it handles as JSON.
-`getArtifactURL` stays synchronous and keeps refusing binary content rather than
-minting a blob from a placeholder: the raster is read as bytes, never as a URL.
+`getArtifactBlob` returns any artifact as a typed file, reading a binary one from
+the byte store. No method answers with a URL, because an address handed to the
+DOM cannot carry the API token.
 
 `exportfmt.InferGeoTransformFromReceivers` reconstructs the same transform from
 the receiver table's coordinates. It is the **fallback**, for sidecars written

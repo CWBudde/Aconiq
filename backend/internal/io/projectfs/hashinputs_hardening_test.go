@@ -38,7 +38,7 @@ func TestHashInputs_DoesNotBufferWholeFile(t *testing.T) {
 
 	store := Store{root: root}
 
-	hashes, err := store.hashInputs([]string{"big.bin"})
+	hashes, err := store.hashInputs([]string{"big.bin"}, nil)
 	if err != nil {
 		t.Fatalf("hashInputs: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestHashInputs_DeduplicatesRepeatedPaths(t *testing.T) {
 
 	store := Store{root: root}
 
-	hashes, err := store.hashInputs([]string{"a.txt", "a.txt", " a.txt ", ""})
+	hashes, err := store.hashInputs([]string{"a.txt", "a.txt", " a.txt ", ""}, nil)
 	if err != nil {
 		t.Fatalf("hashInputs: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestHashInputs_DeduplicatesRepeatedPaths(t *testing.T) {
 func TestHashInputs_MissingFileIsUserInput(t *testing.T) {
 	store := Store{root: t.TempDir()}
 
-	_, err := store.hashInputs([]string{"absent.bin"})
+	_, err := store.hashInputs([]string{"absent.bin"}, nil)
 	if err == nil {
 		t.Fatal("expected an error for a missing input file")
 	}

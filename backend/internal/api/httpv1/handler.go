@@ -87,6 +87,10 @@ type ServeOptions struct {
 	// the Host allowlist, so a server bound to a named or LAN address stays
 	// reachable under that name while DNS rebinding does not.
 	ListenAddr string
+	// AllowedHosts holds further hosts for the Host allowlist, as
+	// ParseAllowedHosts returns them. They widen neither CORSOrigins nor the
+	// address the server binds.
+	AllowedHosts []string
 	// APIToken, when non-empty, must be presented as a bearer token on every
 	// request. Empty means the transport controls stand alone.
 	APIToken string
@@ -105,7 +109,7 @@ func NewServeHandler(store projectfs.Store, clock func() time.Time, registry fra
 			sseInterval:  2 * time.Second,
 			registry:     &registry,
 			corsOrigins:  opts.CORSOrigins,
-			allowedHosts: hostsFromListenAddr(opts.ListenAddr),
+			allowedHosts: append(hostsFromListenAddr(opts.ListenAddr), opts.AllowedHosts...),
 			apiToken:     opts.APIToken,
 			logger:       opts.Logger,
 			runs:         runs,

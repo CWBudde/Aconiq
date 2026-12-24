@@ -352,8 +352,16 @@ export interface Backend {
    * contour package's own words.
    */
   getRunContours(runId: string, options: ContourOptions): Promise<RunContours>;
-  /** A URL the browser can open or download the artifact from. */
-  getArtifactURL(artifactId: string): string;
+  /**
+   * An artifact as a file: its content whatever its encoding, typed with its
+   * media type.
+   *
+   * There is deliberately no method that answers with a URL. Under
+   * `aconiq serve --api-token` an address handed to the DOM is refused — an
+   * `<iframe src>` or a new tab cannot send the token — so whoever needs a URL
+   * makes an object URL from this blob, and revokes it.
+   */
+  getArtifactBlob(artifactId: string): Promise<Blob>;
   importFromOSM(req: OsmImportRequest): Promise<GeoJSONFeatureCollection>;
   /**
    * The LGLN LoD2 buildings whose footprint centroid lies inside the box.

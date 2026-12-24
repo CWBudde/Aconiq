@@ -253,10 +253,16 @@ export const httpBackend: Backend = {
     );
   },
 
-  getArtifactURL(artifactId) {
-    return apiURL(
+  async getArtifactBlob(artifactId) {
+    const response = await send(
       `/api/v1/artifacts/${encodeURIComponent(artifactId)}/content`,
+      // Whatever the artifact is; the default Accept asks for JSON.
+      { headers: { Accept: "*/*" } },
     );
+    if (!response.ok) {
+      throw await errorFromResponse(response);
+    }
+    return await response.blob();
   },
 
   importFromOSM(req: OsmImportRequest) {

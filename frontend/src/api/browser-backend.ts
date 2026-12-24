@@ -191,8 +191,6 @@ type OverpassResponse = {
   elements?: Array<OverpassWay | Record<string, unknown>>;
 };
 
-const urlCache = new Map<string, string>();
-
 function initialState(): BrowserBackendState {
   return {
     projectId: DEFAULT_PROJECT_ID,
@@ -222,7 +220,7 @@ function isStoredArtifactContent(
 }
 
 /**
- * A run is only as usable as its artifacts: `getArtifactURL` serialises
+ * A run is only as usable as its artifacts: `getArtifactBlob` serialises
  * whatever content it finds, so an artifact without `encoding` or `value`
  * would mint a blob reading "undefined" rather than fail. One bad artifact
  * drops the whole run — the run's own artifact list would otherwise point
@@ -621,7 +619,6 @@ async function sweepOrphanedArtifactBytes(): Promise<void> {
  */
 async function persist(pending: PendingState): Promise<void> {
   state = pending.state;
-  pruneURLCache(pending.state);
   await savePersistedStateForgetting(
     { version: PERSISTED_STATE_VERSION, state: pending.state },
     binaryArtifactIDs(pending.dropped),
@@ -821,29 +818,6 @@ export function resetBrowserBackendForTests(): void {
   // "Once per session" is module state like the cache above it, so a test
   // that did not reset it would silently inherit the previous test's sweep.
   sweptOrphanedBytes = false;
-}
-
-/**
- * Revokes only the object URLs whose artifact no longer exists.
- *
- * Revoking the whole cache on every write broke pages that were still showing
- * a URL: starting a second run invalidated the `<iframe src>` of the report the
- * user was reading, and the "open in browser" link with it. Artifact ids embed
- * the run id and an export timestamp, so an id never names two different
- * payloads and a surviving URL can never be stale.
- */
-function pruneURLCache(state: BrowserBackendState): void {
-  const liveArtifactIds = new Set<string>();
-  for (const storedRun of state.runs) {
-    for (const artifactId of Object.keys(storedRun.artifacts)) {
-      liveArtifactIds.add(artifactId);
-    }
-  }
-  for (const [artifactId, url] of urlCache) {
-    if (liveArtifactIds.has(artifactId)) continue;
-    URL.revokeObjectURL(url);
-    urlCache.delete(artifactId);
-  }
 }
 
 function nowISO(): string {
@@ -2585,41 +2559,15 @@ export const browserBackend = {
     });
   },
 
-  /**
-   * Synchronous because pages put the result straight into `<iframe src>`
-   * and `<a href>`. It reads the in-memory state only, which is populated by
-   * the first async call — and an artifact id can only come from one of
-   * those (`getRuns`, `startRun`, `createExport`), so by the time a page
-   * holds an id to ask about, the state is loaded. The throw below guards
-   * the assumption; it is not a path the UI reaches.
-   */
-  getArtifactURL(artifactId: string): string {
-    const cached = urlCache.get(artifactId);
-    if (cached) return cached;
-    if (state === null) {
-      throw new Error(
-        `Artifact ${artifactId} requested before the browser backend loaded its stored runs`,
-      );
-    }
-    const content = findArtifact(state, artifactId);
-    if (content.encoding === "binary") {
-      // Binary content is not in the document, and this is synchronous
-      // because pages put the result straight into `<iframe src>` and
-      // `<a href>`. Nothing asks for a URL to a raster today; when something
-      // does it needs an async path, not a blob minted from `null`.
-      throw new Error(
-        `Artifact ${artifactId} holds binary content; read it with getArtifactContent`,
-      );
-    }
+  async getArtifactBlob(artifactId: string): Promise<Blob> {
+    const content = findArtifact(await ensureLoaded(), artifactId);
     const body =
-      content.encoding === "json"
-        ? JSON.stringify(content.value, null, 2)
-        : String(content.value);
-    const url = URL.createObjectURL(
-      new Blob([body], { type: content.mimeType }),
-    );
-    urlCache.set(artifactId, url);
-    return url;
+      content.encoding === "binary"
+        ? await readArtifactBytes(artifactId)
+        : content.encoding === "json"
+          ? JSON.stringify(content.value, null, 2)
+          : String(content.value);
+    return new Blob([body], { type: content.mimeType });
   },
 
   async importFromOSM(

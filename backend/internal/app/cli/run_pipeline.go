@@ -2,9 +2,12 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -202,6 +205,7 @@ func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (
 		Metadata:      mergeMetadata(buildRunProvenanceMetadata(resolvedStandard, resolvedParams, req.receiverMode), receivers.metadata),
 		StandardData:  standardData,
 		InputPaths:    mergeInputPaths(append([]string{relModelPath}, req.inputPaths...)),
+		InputHashes:   inputs.terrainHash,
 		Status:        project.RunStatusRunning,
 		LogLines: []string{
 			nowUTC().Format(time.RFC3339) + " run started",
@@ -287,7 +291,11 @@ type runInputs struct {
 	model      modelgeojson.Model
 	projection computeProjection
 	terrain    terrain.Model
-	module     runModule
+	// terrainHash is the terrain's entry in provenance.json's input_hashes: its
+	// project-relative path to the SHA-256 of the bytes it was loaded from. Nil
+	// when the project has no terrain.
+	terrainHash map[string]string
+	module      runModule
 	// logLines is what loading them had to say, stamped when it was said, for
 	// the run log once there is one.
 	logLines []string
@@ -328,7 +336,7 @@ func loadRunInputs(
 
 	// The terrain is stored in the project CRS and is not moved with the
 	// model, so a projected run has to query it through a transform.
-	storedTerrain, err := loadRunTerrain(store, proj, logf)
+	storedTerrain, terrainHash, err := loadRunTerrain(store, proj, logf)
 	if err != nil {
 		return runInputs{}, err
 	}
@@ -347,6 +355,7 @@ func loadRunInputs(
 	inputs.model = model
 	inputs.projection = projection
 	inputs.terrain = runTerrain
+	inputs.terrainHash = terrainHash
 	inputs.module = module
 
 	return inputs, nil
@@ -415,13 +424,24 @@ func computeRun(ctx context.Context, prepared preparedRun, state commandState, r
 // without it, the levels would be those of a project that has no terrain, and
 // nothing in the results would say so. The kinds are those loadValidatedModel
 // gives the model in the same three cases.
-func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(string, ...any)) (terrain.Model, error) {
+//
+// Beside the model comes the terrain's input_hashes entry. It is taken of the
+// very bytes the model is parsed from, not of the file when the run row is
+// created: the API can replace the DTM between the two, and the provenance
+// would then name a terrain the levels were not computed over.
+func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(string, ...any)) (terrain.Model, map[string]string, error) {
 	artifactPath := terrainArtifactPath(proj)
 	if artifactPath == "" {
-		return nil, nil //nolint:nilnil // no terrain is an answer, and every consumer of the model takes nil for it
+		return nil, nil, nil
 	}
 
-	model, err := terrain.Load(filepath.Join(store.Root(), filepath.FromSlash(artifactPath)))
+	data, err := os.ReadFile(filepath.Join(store.Root(), filepath.FromSlash(artifactPath)))
+
+	var model terrain.Model
+	if err == nil {
+		model, err = terrain.LoadFromBytes(data)
+	}
+
 	if err != nil {
 		kind := domainerrors.KindValidation
 
@@ -434,13 +454,15 @@ func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(strin
 			kind = domainerrors.KindInternal
 		}
 
-		return nil, domainerrors.New(kind, "cli.loadRunTerrain",
+		return nil, nil, domainerrors.New(kind, "cli.loadRunTerrain",
 			"the project's terrain "+artifactPath+" cannot be read; import it again with `aconiq import --terrain`", err)
 	}
 
 	logf("terrain loaded from %s", artifactPath)
 
-	return model, nil
+	sum := sha256.Sum256(data)
+
+	return model, map[string]string{artifactPath: hex.EncodeToString(sum[:])}, nil
 }
 
 // completeRun records the finished run: its artifacts, its closing log lines

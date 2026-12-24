@@ -1,12 +1,13 @@
 import { createElement, type ReactNode } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_CODE_MODEL_NOT_FOUND, ERROR_CODE_NOT_FOUND } from "./api-error";
 import { CLIENT_HEADER_NAME } from "./client";
 import type { RasterMetadata, ReceiverTable, RunSummary } from "./client";
 import {
-  getArtifactContentURL,
+  fetchArtifactBlob,
+  useArtifactBlob,
   useArtifactBytes,
   useArtifactContent,
   useCreateExport,
@@ -590,15 +591,68 @@ describe("useCreateExport", () => {
   });
 });
 
-describe("getArtifactContentURL", () => {
-  /**
-   * A URL, not a fetch: the export page hands it to a download link, so it has
-   * to carry the base URL and escape the id the same way every other call
-   * does.
-   */
-  it("builds an absolute content URL with the id escaped", () => {
-    expect(getArtifactContentURL("art/1")).toBe(
+describe("useArtifactBlob and fetchArtifactBlob", () => {
+  it("share one request, so opening a previewed report fetches nothing", async () => {
+    const fetchMock = stubFetch(
+      new Response("<h1>Report</h1>", {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+    );
+
+    const { result } = renderHook(() => useArtifactBlob("art/1"), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(await fetchArtifactBlob("art/1")).toBe(result.current.data);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(requestOf(fetchMock)[0]).toBe(
       apiURL("/api/v1/artifacts/art%2F1/content"),
     );
+  });
+
+  // A retry waits for this page to be visible, and the report's own tab hides
+  // it: the tab would show "loading" instead of the failure.
+  it("report a failure at once, without a retry", async () => {
+    const fetchMock = vi.fn(() => Promise.reject(new TypeError("refused")));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchArtifactBlob("failing")).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // The API is on this machine: "offline" says nothing about reaching it, and
+  // react-query's default would leave the report loading until a network is
+  // back.
+  describe("while the browser reports no network", () => {
+    beforeEach(() => {
+      onlineManager.setOnline(false);
+    });
+
+    afterEach(() => {
+      onlineManager.setOnline(true);
+    });
+
+    it("loads the preview", async () => {
+      stubFetch(new Response("<h1>Report</h1>"));
+
+      const { result } = renderHook(() => useArtifactBlob("offline-1"), {
+        wrapper,
+      });
+
+      await waitFor(() => {
+        expect(result.current.isSuccess).toBe(true);
+      });
+    });
+
+    it("loads the file for the tab", async () => {
+      const fetchMock = stubFetch(new Response("<h1>Report</h1>"));
+
+      void fetchArtifactBlob("offline-2");
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });

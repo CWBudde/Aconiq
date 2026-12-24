@@ -50,8 +50,14 @@ type CreateRunSpec struct {
 	Metadata      map[string]string
 	StandardData  project.StandardDataRef
 	InputPaths    []string
-	Status        string
-	LogLines      []string
+	// InputHashes maps an input's project-relative path to the SHA-256 the
+	// caller took of the bytes it computes over. They are recorded beside those
+	// of InputPaths, which CreateRun reads itself; for a path in both, the
+	// caller's stands, because the file may have been replaced since it was
+	// loaded.
+	InputHashes map[string]string
+	Status      string
+	LogLines    []string
 }
 
 // New returns a store rooted at projectPath.
@@ -371,7 +377,7 @@ func (s Store) persistRun(proj project.Project, spec CreateRunSpec, scenarioID s
 		return project.Run{}, project.ProvenanceManifest{}, err
 	}
 
-	inputHashes, err := s.hashInputs(spec.InputPaths)
+	inputHashes, err := s.hashInputs(spec.InputPaths, spec.InputHashes)
 	if err != nil {
 		return project.Run{}, project.ProvenanceManifest{}, err
 	}
@@ -443,11 +449,10 @@ func (s Store) logsDir() string {
 	return filepath.Join(s.controlDir(), "logs")
 }
 
-func (s Store) hashInputs(paths []string) (map[string]string, error) {
-	if len(paths) == 0 {
-		return map[string]string{}, nil
-	}
-
+// hashInputs hashes the files at paths and adds the known hashes, which the
+// caller already has: a file among those is not read again, however its path is
+// spelled.
+func (s Store) hashInputs(paths []string, known map[string]string) (map[string]string, error) {
 	resolved := make([]string, 0, len(paths))
 	for _, p := range paths {
 		trimmed := strings.TrimSpace(p)
@@ -463,11 +468,18 @@ func (s Store) hashInputs(paths []string) (map[string]string, error) {
 	// The same input may be listed more than once; hash it once.
 	resolved = slices.Compact(resolved)
 
-	hashes := make(map[string]string, len(resolved))
+	hashes := make(map[string]string, len(resolved)+len(known))
+	knownFiles := make(map[string]bool, len(known))
+
+	for p, sum := range known {
+		hashes[filepath.ToSlash(p)] = sum
+		knownFiles[s.absInputPath(p)] = true
+	}
+
 	for _, p := range resolved {
-		absPath := p
-		if !filepath.IsAbs(absPath) {
-			absPath = filepath.Join(s.root, p)
+		absPath := s.absInputPath(p)
+		if knownFiles[absPath] {
+			continue
 		}
 
 		sum, err := hashFile(absPath)
@@ -483,6 +495,16 @@ func (s Store) hashInputs(paths []string) (map[string]string, error) {
 	}
 
 	return hashes, nil
+}
+
+// absInputPath returns the cleaned absolute path of an input, which may be
+// given relative to the project root.
+func (s Store) absInputPath(path string) string {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+
+	return filepath.Join(s.root, path)
 }
 
 // hashFile streams a file through SHA-256.

@@ -964,3 +964,54 @@ describe("httpBackend.getArtifactBytes", () => {
     expect(asAPIRequestError(error)?.code).toBe(ERROR_CODE_NOT_FOUND);
   });
 });
+
+describe("httpBackend.getArtifactBlob", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("hands back the body with the type the server gave it", async () => {
+    const mock = stubFetch(
+      new Response("<h1>Bericht</h1>", {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+    );
+
+    const blob = await httpBackend.getArtifactBlob("a/b");
+
+    expect(await blob.text()).toBe("<h1>Bericht</h1>");
+    expect(blob.type).toMatch(/^text\/html/);
+    const [url, init] = requestOf(mock);
+    expect(url).toBe(apiURL("/api/v1/artifacts/a%2Fb/content"));
+    expect(headersOf(init).Accept).toBe("*/*");
+    // No token configured: no empty `Bearer` either.
+    expect(headersOf(init)).not.toHaveProperty("Authorization");
+  });
+
+  it("sends the token as a header and never in the URL", async () => {
+    // Read once at module load, so the backend has to be loaded again.
+    vi.stubEnv("VITE_API_TOKEN", "s3cret");
+    vi.resetModules();
+    const { httpBackend: withToken } = await import("./http-backend");
+    const mock = stubFetch(new Response("<h1>Report</h1>"));
+
+    await withToken.getArtifactBlob("report");
+
+    const [url, init] = requestOf(mock);
+    expect(headersOf(init).Authorization).toBe("Bearer s3cret");
+    expect(url).not.toContain("s3cret");
+  });
+
+  it("keeps the envelope of a refusal", async () => {
+    stubFetch(
+      jsonResponse(envelope(ERROR_CODE_NOT_FOUND, "artifact not found"), 404),
+    );
+
+    const error = await httpBackend
+      .getArtifactBlob("missing")
+      .catch((e: unknown) => e);
+
+    expect(asAPIRequestError(error)?.code).toBe(ERROR_CODE_NOT_FOUND);
+  });
+});

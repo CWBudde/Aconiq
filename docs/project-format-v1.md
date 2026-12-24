@@ -75,7 +75,8 @@ Core entities in v1:
 - resolved standard identity (`context`, `id`, `version`, `profile`)
 - normalized run parameters
 - optional module-specific metadata (for example data-pack version or reporting precision)
-- input file hashes
+- input file hashes (`input_hashes`): project-relative path to SHA-256, for the model, each
+  `--input` file and, when the project has one, the terrain the run loaded
 - the standard-data digest (`standard_data`)
 - the CRS the run computed in (`project_crs`, `compute_crs`)
 - generation timestamp and tool identity: `tool_name`, `tool_version`, and the build's
