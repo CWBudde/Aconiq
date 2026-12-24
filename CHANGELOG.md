@@ -183,6 +183,14 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- `aconiq init --crs` refuses text that is no CRS (exit code 2, nothing is created) and warns about an
+  EPSG code Aconiq has no transform for. `EPSG:<code>` and `WKT:<definition>` are accepted; existing
+  projects are unaffected.
+- `provenance.json` repeats every declared parameter as `key_parameter.*` for `rls19-road`,
+  `cnossos-road`, `bub-rail` and `bub-industry`. Some were missing, and the two BUB standards had
+  none. No level and no result file changes.
+- In `16bimschv-assessment.json`, `combined` equals the road or rail entry exactly when there is only
+  one. `day_raw` and `night_raw` could differ from it in the last digit.
 - A run's `provenance.json` lists the project's terrain in `input_hashes`, with the SHA-256 of the
   bytes the run computed over, and reports show it under "Input files". Replacing the DTM used to
   change levels under unchanged input hashes. Runs without a terrain record what they did before; no
