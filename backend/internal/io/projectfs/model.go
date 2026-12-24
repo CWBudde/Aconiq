@@ -360,7 +360,7 @@ func checkExpectedHash(subject, path, expected string) error {
 }
 
 // stageJSONFile is writeJSONFile without the rename: the bytes are written
-// beside path and committed later, by the caller, under its lock. It returns
+// beside path, flushed to disk because they are the model's, and committed later, by the caller, under its lock. It returns
 // the bytes too, so the caller can hash exactly what it will commit.
 func stageJSONFile(path string, v any) (*atomicfile.Staged, []byte, error) {
 	data, err := jsonio.Marshal(v)
@@ -368,7 +368,7 @@ func stageJSONFile(path string, v any) (*atomicfile.Staged, []byte, error) {
 		return nil, nil, domainerrors.New(domainerrors.KindInternal, "projectfs.writeJSONFile", "encode json", err)
 	}
 
-	staged, err := atomicfile.Stage(path, data)
+	staged, err := atomicfile.StageSynced(path, data)
 	if err != nil {
 		return nil, nil, domainerrors.New(domainerrors.KindInternal, "projectfs.writeJSONFile", "replace "+filepath.Base(path), err)
 	}

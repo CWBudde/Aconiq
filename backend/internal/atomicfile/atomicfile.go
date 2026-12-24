@@ -16,18 +16,21 @@
 // left a truncated run summary, validation report or import report where a
 // reader expects whole JSON.
 //
-// Writers that stream do not go through it yet, because it takes a []byte and
-// they hold none: the report PDF (the typst compiler writes into the file, so
-// a failed compile leaves a partial PDF), the receiver-table CSV, the export
-// bundle's file copies, and the three GeoPackage exports, which SQLite writes
-// itself. They need a streaming variant - a temporary file handed out as an
-// io.Writer and renamed on success, as io/lglnimport's tile download already
-// does by hand. Writers that replace nothing are out of scope: an append
-// (projectfs.appendRunLogNote), an http.ResponseWriter, and the golden and
-// acceptance snapshot writers, which run only under UPDATE_GOLDEN.
+// A writer that holds no finished buffer uses WriteStream, which hands out the
+// temporary file as an io.Writer: the report PDF, the receiver-table CSV, the
+// export bundle's file copies, the SoundPLAN terrain and the LGLN tile cache.
+// One that needs a path, because something else opens the file, uses WriteVia:
+// the three GeoPackage exports, which SQLite writes itself. Writers that
+// replace nothing are out of scope: an append (projectfs.appendRunLogNote), an
+// http.ResponseWriter, and the golden and acceptance snapshot writers, which
+// run only under UPDATE_GOLDEN. So is cli's run profile, whose temporary file
+// is open for as long as the run it measures.
 //
-// A rename makes the replacement atomic for readers, not durable: nothing is
-// fsynced, so a power loss can still leave an empty or stale file behind.
+// A rename makes the replacement atomic for readers, not durable: without an
+// fsync, a power loss can still leave an empty or stale file behind. Only what
+// a user cannot recompute pays for one - the project manifest, the model and
+// the terrain, through WriteFileSynced and StageSynced (owner decision,
+// 2026-12-22). Results, reports, exports and caches are not synced.
 //
 // What stays with the callers is the encoding and the error taxonomy, because
 // neither is shared. `app/cli` and `io/projectfs` wrap a failure as
@@ -38,10 +41,19 @@
 package atomicfile
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
+	"syscall"
 )
+
+// createAttempts bounds the search for an unused temporary name, as
+// os.CreateTemp bounds its own.
+const createAttempts = 10000
 
 // WriteFile replaces path with data through a temporary file in the same
 // directory, so a reader sees either the old bytes or the new ones.
@@ -76,6 +88,98 @@ func WriteFile(path string, data []byte) error {
 	return staged.Commit()
 }
 
+// WriteFileSynced is WriteFile for a file that must survive a power loss: the
+// bytes are flushed to disk before the rename, and the rename after it.
+func WriteFileSynced(path string, data []byte) error {
+	staged, err := StageSynced(path, data)
+	if err != nil {
+		return err
+	}
+
+	return staged.Commit()
+}
+
+// WriteStream replaces path with whatever write puts into the io.Writer it is
+// given, for a caller that holds no finished buffer. When write fails, the
+// temporary file is removed and path keeps its old bytes.
+//
+// perm is the mode a new file gets before the umask, as in os.OpenFile. It is a
+// parameter because these writers did not all create 0o600 files, and moving
+// them here must not lock a group out of an export it could read before.
+//
+// write's error is returned unwrapped, so a caller's own classification and
+// wording survive; an error of this package names the file by its base name.
+func WriteStream(path string, perm os.FileMode, write func(w io.Writer) error) error {
+	tmp, err := createTemp(path, perm)
+	if err != nil {
+		return err
+	}
+
+	staged := &Staged{tmpPath: tmp.Name(), path: path, synced: false}
+	// Also on a panic in write; after the Commit it does nothing.
+	defer staged.Discard()
+
+	err = write(tmp)
+	if err != nil {
+		_ = tmp.Close()
+
+		return err
+	}
+
+	err = tmp.Close()
+	if err != nil {
+		return fmt.Errorf("close temporary %s: %w", filepath.Base(path), err)
+	}
+
+	return staged.Commit()
+}
+
+// WriteVia is WriteStream for a file something else opens by name: write gets
+// the path of an empty temporary file beside the destination. It must have
+// closed the file by the time it returns, because Windows renames no open one,
+// and must remove any other file it created next to it.
+func WriteVia(path string, perm os.FileMode, write func(tmpPath string) error) error {
+	tmp, err := createTemp(path, perm)
+	if err != nil {
+		return err
+	}
+
+	staged := &Staged{tmpPath: tmp.Name(), path: path, synced: false}
+	defer staged.Discard()
+
+	err = tmp.Close()
+	if err != nil {
+		return fmt.Errorf("close temporary %s: %w", filepath.Base(path), err)
+	}
+
+	err = write(staged.tmpPath)
+	if err != nil {
+		return err
+	}
+
+	return staged.Commit()
+}
+
+// createTemp is os.CreateTemp with a mode: that one always creates 0o600, and a
+// chmod afterwards could not honour a umask it cannot read.
+func createTemp(path string, perm os.FileMode) (*os.File, error) {
+	for range createAttempts {
+		//nolint:gosec // the name only has to be unused, not unpredictable: O_EXCL refuses one that exists
+		name := path + "." + strconv.FormatUint(rand.Uint64(), 10) + ".tmp"
+
+		file, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+		if err == nil {
+			return file, nil
+		}
+
+		if !errors.Is(err, os.ErrExist) {
+			return nil, fmt.Errorf("create temporary file for %s: %w", filepath.Base(path), err)
+		}
+	}
+
+	return nil, fmt.Errorf("create temporary file for %s: %w", filepath.Base(path), os.ErrExist)
+}
+
 // Staged is a temporary file written beside its destination and not yet
 // renamed over it: WriteFile split in two, for a caller that has to check a
 // precondition after the bytes are on disk and before anyone can see them.
@@ -91,12 +195,25 @@ func WriteFile(path string, data []byte) error {
 type Staged struct {
 	tmpPath string
 	path    string
+	// synced says the bytes were flushed, so Commit flushes the rename too.
+	synced bool
 }
 
 // Stage writes data to a uniquely named temporary file beside path and returns
 // it uncommitted. The destination is not touched. The caller must Commit or
 // Discard it.
 func Stage(path string, data []byte) (*Staged, error) {
+	return stage(path, data, false)
+}
+
+// StageSynced is Stage for a file that must survive a power loss. The flush of
+// the bytes happens here, before a caller takes its lock; Commit adds only the
+// flush of the directory.
+func StageSynced(path string, data []byte) (*Staged, error) {
+	return stage(path, data, true)
+}
+
+func stage(path string, data []byte, synced bool) (*Staged, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return nil, fmt.Errorf("create temporary file for %s: %w", filepath.Base(path), err)
@@ -112,6 +229,16 @@ func Stage(path string, data []byte) (*Staged, error) {
 		return nil, fmt.Errorf("write temporary %s: %w", filepath.Base(path), err)
 	}
 
+	if synced {
+		err = syncFile(tmp)
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+
+			return nil, fmt.Errorf("sync temporary %s: %w", filepath.Base(path), err)
+		}
+	}
+
 	err = tmp.Close()
 	if err != nil {
 		_ = os.Remove(tmpPath)
@@ -119,7 +246,7 @@ func Stage(path string, data []byte) (*Staged, error) {
 		return nil, fmt.Errorf("close temporary %s: %w", filepath.Base(path), err)
 	}
 
-	return &Staged{tmpPath: tmpPath, path: path}, nil
+	return &Staged{tmpPath: tmpPath, path: path, synced: synced}, nil
 }
 
 // Commit renames the staged file over its destination. On failure the
@@ -137,7 +264,39 @@ func (s *Staged) Commit() error {
 		return fmt.Errorf("rename temporary %s: %w", filepath.Base(s.path), err)
 	}
 
+	if s.synced {
+		syncDir(filepath.Dir(s.path))
+	}
+
 	return nil
+}
+
+// syncFile flushes file, and accepts a filesystem that cannot: a project on a
+// network share must stay writable there, as it was before anything was synced.
+func syncFile(file *os.File) error {
+	err := file.Sync()
+	if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("flush to disk: %w", err)
+	}
+
+	return nil
+}
+
+// syncDir flushes a rename in dir. It is best effort: the new file is already
+// in place for every reader, so reporting a failure would tell the caller that
+// a write which happened did not, and Windows cannot flush a directory at all.
+func syncDir(dir string) {
+	handle, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+
+	_ = handle.Sync()
+	_ = handle.Close()
 }
 
 // Discard removes the staged file without touching the destination. It does

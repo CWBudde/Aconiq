@@ -81,13 +81,10 @@ func SaveReceiverTableJSON(path string, table ReceiverTable) error {
 
 // SaveReceiverTableCSV writes receiver table as CSV.
 //
-// The table is validated before the file is created, so an invalid table
-// leaves no half-written artifact behind. A write that fails after that does:
-// the CSV is streamed into the destination rather than replaced through
-// atomicfile like the JSON beside it, because atomicfile takes a whole buffer
-// and this writer exists not to hold one.
-func SaveReceiverTableCSV(path string, table ReceiverTable) (err error) {
-	err = table.Validate()
+// It streams into a temporary file that replaces path once the last row is in,
+// so a write that fails part-way leaves what was at path before.
+func SaveReceiverTableCSV(path string, table ReceiverTable) error {
+	err := table.Validate()
 	if err != nil {
 		return err
 	}
@@ -97,18 +94,9 @@ func SaveReceiverTableCSV(path string, table ReceiverTable) (err error) {
 		return fmt.Errorf("create receiver table directory: %w", err)
 	}
 
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("create receiver table csv %s: %w", path, err)
-	}
-
-	defer func() {
-		if cerr := file.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("close receiver table csv %s: %w", path, cerr)
-		}
-	}()
-
-	err = WriteReceiverTableCSV(file, table)
+	err = atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
+		return WriteReceiverTableCSV(w, table)
+	})
 	if err != nil {
 		return fmt.Errorf("write receiver table csv %s: %w", path, err)
 	}

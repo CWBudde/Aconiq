@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -856,49 +857,41 @@ func truncateASCII(s string, n int) string {
 // them. It streams rather than collects, because a DTM at native resolution is
 // millions of points.
 func WriteSoundPLANTerrain(path string, each func(emit func(x, y, z float64) error) error) (SoundPLANTerrainReport, error) {
-	// A temporary name unique per call, as atomicfile.Stage uses: two exports
-	// into one bundle must not truncate and rename each other's stream. The
-	// stream is why Stage itself does not fit — it takes a finished buffer.
-	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return SoundPLANTerrainReport{}, fmt.Errorf("create temporary %s: %w", filepath.Base(path), err)
-	}
-
-	tmp := file.Name()
-
-	w := bufio.NewWriter(file)
 	count := 0
 
-	emitErr := each(func(x, y, z float64) error {
-		if !isFinite(x) || !isFinite(y) || !isFinite(z) {
-			return fmt.Errorf("elevation point (%v, %v, %v) is not finite", x, y, z)
+	err := atomicfile.WriteStream(path, 0o600, func(out io.Writer) error {
+		w := bufio.NewWriter(out)
+
+		err := each(func(x, y, z float64) error {
+			if !isFinite(x) || !isFinite(y) || !isFinite(z) {
+				return fmt.Errorf("elevation point (%v, %v, %v) is not finite", x, y, z)
+			}
+
+			count++
+
+			_, err := fmt.Fprintf(w, "%s;%s;%s\n", germanDecimal(x), germanDecimal(y), germanDecimal(z))
+			if err != nil {
+				return fmt.Errorf("write elevation point: %w", err)
+			}
+
+			return nil
+		})
+		if err != nil {
+			return err
 		}
 
-		count++
+		if count == 0 {
+			return errors.New("the terrain holds no elevation point")
+		}
 
-		_, err := fmt.Fprintf(w, "%s;%s;%s\n", germanDecimal(x), germanDecimal(y), germanDecimal(z))
+		err = w.Flush()
 		if err != nil {
-			return fmt.Errorf("write elevation point: %w", err)
+			return fmt.Errorf("flush elevation points: %w", err)
 		}
 
 		return nil
 	})
-
-	flushErr := w.Flush()
-	closeErr := file.Close()
-
-	err = errors.Join(emitErr, flushErr, closeErr)
-	if err == nil && count == 0 {
-		err = errors.New("the terrain holds no elevation point")
-	}
-
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-
 	if err != nil {
-		_ = os.Remove(tmp)
-
 		return SoundPLANTerrainReport{}, fmt.Errorf("write %s: %w", filepath.Base(path), err)
 	}
 

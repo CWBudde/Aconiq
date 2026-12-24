@@ -616,3 +616,67 @@ func TestCommitTxReportsCancellationAndRollsBack(t *testing.T) {
 		t.Fatalf("cancelled transaction left %d rows behind", count)
 	}
 }
+
+// An export that fails part-way leaves the previous file as it was and nothing
+// beside it: SQLite writes into a temporary file, not into the destination.
+func TestAFailedGeoPackageExportLeavesThePreviousFile(t *testing.T) {
+	t.Parallel()
+
+	indicators := []string{"L.den", "L-den"} // one column name once sanitised
+	table := results.ReceiverTable{
+		IndicatorOrder: indicators,
+		Units:          results.UniformUnits(indicators, results.UnitDecibel),
+		Records: []results.ReceiverRecord{
+			{ID: "rx-001", X: 100, Y: 200, HeightM: 4, Values: map[string]float64{"L.den": 56.3, "L-den": 56.3}},
+		},
+	}
+	features := []ModelFeature{
+		{ID: "src-1", Kind: "source", SourceType: "point", GeometryType: "Point", Coordinates: []any{100.0, 200.0}},
+		{ID: "src-2", Kind: "source", SourceType: "point", GeometryType: "Circle", Coordinates: []any{100.0, 200.0}},
+	}
+
+	for _, testCase := range []struct {
+		name   string
+		export func(path string) error
+	}{
+		{"receivers", func(path string) error { return ExportReceiverGeoPackage(path, table, "EPSG:25832", 25832) }},
+		{"model features", func(path string) error {
+			return ExportModelFeaturesGeoPackage(path, features, "EPSG:25832", 25832)
+		}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			path := filepath.Join(dir, "out.gpkg")
+
+			err := os.WriteFile(path, []byte("previous export"), 0o600)
+			if err != nil {
+				t.Fatalf("seed previous export: %v", err)
+			}
+
+			err = testCase.export(path)
+			if err == nil {
+				t.Fatal("the export was expected to fail")
+			}
+
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read previous export: %v", err)
+			}
+
+			if string(got) != "previous export" {
+				t.Fatalf("the failed export touched the existing file: %d bytes", len(got))
+			}
+
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatalf("read dir: %v", err)
+			}
+
+			if len(entries) != 1 {
+				t.Fatalf("the failed export left %v behind", entries)
+			}
+		})
+	}
+}

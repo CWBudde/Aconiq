@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"github.com/aconiq/backend/internal/atomicfile"
 )
 
 // FetchTile returns the path of t's CityGML in cacheDir, downloading it when
@@ -39,7 +41,7 @@ func (c *Client) FetchTile(ctx context.Context, t Tile, cacheDir string) (path s
 		return path, true, nil
 	}
 
-	if err := c.download(ctx, t, cacheDir, path); err != nil {
+	if err := c.download(ctx, t, path); err != nil {
 		return "", false, err
 	}
 
@@ -48,7 +50,7 @@ func (c *Client) FetchTile(ctx context.Context, t Tile, cacheDir string) (path s
 	return path, false, nil
 }
 
-func (c *Client) download(ctx context.Context, t Tile, cacheDir, path string) error {
+func (c *Client) download(ctx context.Context, t Tile, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 
@@ -73,59 +75,39 @@ func (c *Client) download(ctx context.Context, t Tile, cacheDir, path string) er
 		return fmt.Errorf("%w: tile %s announces %d bytes, limit %d", ErrTileTooLarge, t.ID, resp.ContentLength, c.maxTileBytes)
 	}
 
-	return c.store(ctx, t.ID, resp.Body, cacheDir, path)
+	return c.store(ctx, t.ID, resp.Body, path)
 }
 
-// store streams body into a temporary file in cacheDir and renames it to
+// store streams body into a temporary file in the cache and renames it to
 // path once the whole body is in, within the size cap. On any failure the
-// temporary file is removed.
-func (c *Client) store(ctx context.Context, id string, body io.Reader, cacheDir, path string) error {
-	tmp, err := os.CreateTemp(cacheDir, id+"-*.part")
-	if err != nil {
-		return fmt.Errorf("create tile temp file: %w", err)
-	}
-
-	committed := false
-
-	defer func() {
-		if !committed {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
+// temporary file is removed. It is not flushed to disk: a tile the machine lost
+// to a power cut can be downloaded again.
+func (c *Client) store(ctx context.Context, id string, body io.Reader, path string) error {
+	err := atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
+		n, err := io.Copy(w, io.LimitReader(body, c.maxTileBytes+1))
+		if err != nil {
+			return transportError(ctx, "tile "+id+" body", err)
 		}
-	}()
 
-	n, err := io.Copy(tmp, io.LimitReader(body, c.maxTileBytes+1))
+		if n > c.maxTileBytes {
+			return fmt.Errorf("%w: tile %s is larger than %d bytes", ErrTileTooLarge, id, c.maxTileBytes)
+		}
+
+		if n == 0 {
+			return fmt.Errorf("%w: tile %s is empty", ErrUnavailable, id)
+		}
+
+		// A body that ended cleanly after the caller gave up is still not a tile
+		// the caller wants cached.
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("tile %s: %w", id, err)
+		}
+
+		return nil
+	})
 	if err != nil {
-		return transportError(ctx, "tile "+id+" body", err)
+		return fmt.Errorf("store tile: %w", err)
 	}
-
-	if n > c.maxTileBytes {
-		return fmt.Errorf("%w: tile %s is larger than %d bytes", ErrTileTooLarge, id, c.maxTileBytes)
-	}
-
-	if n == 0 {
-		return fmt.Errorf("%w: tile %s is empty", ErrUnavailable, id)
-	}
-
-	// A body that ended cleanly after the caller gave up is still not a tile
-	// the caller wants cached.
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("tile %s: %w", id, err)
-	}
-
-	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("sync tile %s: %w", id, err)
-	}
-
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close tile %s: %w", id, err)
-	}
-
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("store tile %s: %w", id, err)
-	}
-
-	committed = true
 
 	return nil
 }

@@ -1,6 +1,8 @@
 package atomicfile
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -241,4 +243,168 @@ func assertOnlyEntries(t *testing.T, dir string, want ...string) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("directory holds %v, want %v", got, want)
 	}
+}
+
+// streamWriters are the two ways to replace a file without a finished buffer.
+// write gets a function that puts bytes into the temporary file, so one test
+// body covers both.
+var streamWriters = []struct {
+	name    string
+	replace func(path string, perm os.FileMode, write func(put func(string) error) error) error
+}{
+	{"WriteStream", func(path string, perm os.FileMode, write func(put func(string) error) error) error {
+		return WriteStream(path, perm, func(w io.Writer) error {
+			return write(func(s string) error {
+				_, err := io.WriteString(w, s)
+
+				return err
+			})
+		})
+	}},
+	{"WriteVia", func(path string, perm os.FileMode, write func(put func(string) error) error) error {
+		return WriteVia(path, perm, func(tmpPath string) error {
+			return write(func(s string) error { return os.WriteFile(tmpPath, []byte(s), 0o600) })
+		})
+	}},
+}
+
+// A streaming writer shows nothing at the destination until it has finished.
+func TestStreamingWritersReplaceOnlyWhenFinished(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range streamWriters {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			path := filepath.Join(dir, "report.pdf")
+
+			err := WriteFile(path, []byte("old"))
+			if err != nil {
+				t.Fatalf("seed the file: %v", err)
+			}
+
+			err = tc.replace(path, 0o600, func(put func(string) error) error {
+				putErr := put("new")
+
+				assertContents(t, path, "old")
+
+				return putErr
+			})
+			if err != nil {
+				t.Fatalf("replace: %v", err)
+			}
+
+			assertContents(t, path, "new")
+			assertOnlyEntries(t, dir, "report.pdf")
+		})
+	}
+}
+
+// A writer that fails part-way costs neither the old file nor a leftover, and
+// its error reaches the caller as it was.
+func TestAFailedStreamingWriteLeavesTheOldFile(t *testing.T) {
+	t.Parallel()
+
+	errHalfWay := errors.New("half-way")
+
+	for _, tc := range streamWriters {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			path := filepath.Join(dir, "report.pdf")
+
+			err := WriteFile(path, []byte("old"))
+			if err != nil {
+				t.Fatalf("seed the file: %v", err)
+			}
+
+			err = tc.replace(path, 0o600, func(put func(string) error) error {
+				putErr := put("half of the n")
+				if putErr != nil {
+					return putErr
+				}
+
+				return errHalfWay
+			})
+			if !errors.Is(err, errHalfWay) {
+				t.Fatalf("error = %v, want the writer's own", err)
+			}
+
+			assertContents(t, path, "old")
+			assertOnlyEntries(t, dir, "report.pdf")
+		})
+	}
+}
+
+// The mode is the one os.OpenFile would have given the file, umask included:
+// exports were created 0o666 before they went through a temporary file, and a
+// fixed 0o600 would lock out a group that could read them.
+func TestStreamingWritersCreateWithTheRequestedMode(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range streamWriters {
+		for _, perm := range []os.FileMode{0o600, 0o666} {
+			dir := t.TempDir()
+
+			reference, err := os.OpenFile(filepath.Join(dir, "reference"), os.O_CREATE|os.O_WRONLY, perm)
+			if err != nil {
+				t.Fatalf("create the reference: %v", err)
+			}
+
+			_ = reference.Close()
+
+			path := filepath.Join(dir, "export")
+
+			err = tc.replace(path, perm, func(put func(string) error) error { return put("x") })
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+
+			if got, want := fileMode(t, path), fileMode(t, filepath.Join(dir, "reference")); got != want {
+				t.Errorf("%s with %v created %v, want %v", tc.name, perm, got, want)
+			}
+		}
+	}
+}
+
+// The synced variants replace like the plain ones. That the bytes reach the
+// disk is not testable here; that a flush does not get in the way is.
+func TestSyncedWritesReplaceTheFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "project.json")
+
+	err := WriteFileSynced(path, []byte("old"))
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	staged, err := StageSynced(path, []byte("new"))
+	if err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+
+	assertContents(t, path, "old")
+
+	err = staged.Commit()
+	if err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	assertContents(t, path, "new")
+	assertOnlyEntries(t, dir, "project.json")
+}
+
+func fileMode(t *testing.T, path string) os.FileMode {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+
+	return info.Mode().Perm()
 }

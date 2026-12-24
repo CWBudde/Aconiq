@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"time"
 
@@ -33,26 +32,13 @@ func writeTypst(path string, ctx reportContext) error {
 	return nil
 }
 
-// writePDF streams the compiler's output straight into path, so a compile that
-// fails part-way leaves a partial PDF there. It is the one report writer not
-// replaced through atomicfile: the compiler wants an io.Writer, and atomicfile
-// takes a finished buffer.
-func writePDF(path string, ctx reportContext, generatedAt time.Time, opts BuildOptions) (err error) {
+// writePDF streams the compiler's output into a temporary file that replaces
+// path once the compile has succeeded, so a failed one leaves no partial PDF.
+func writePDF(path string, ctx reportContext, generatedAt time.Time, opts BuildOptions) error {
 	source, err := renderTypstSource(ctx)
 	if err != nil {
 		return err
 	}
-
-	out, err := os.Create(path)
-	if err != nil {
-		return fmt.Errorf("create report pdf %s: %w", path, err)
-	}
-
-	defer func() {
-		if cerr := out.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("close report pdf %s: %w", path, cerr)
-		}
-	}()
 
 	compiler := opts.PDFCompiler
 	if compiler == nil {
@@ -62,18 +48,25 @@ func writePDF(path string, ctx reportContext, generatedAt time.Time, opts BuildO
 		}
 	}
 
-	err = compiler.Compile(bytes.NewReader(source), out, &typst.OptionsCompile{
-		Format:            typst.OutputFormatPDF,
-		CreationTime:      generatedAt.UTC(),
-		IgnoreSystemFonts: true,
-		Jobs:              1,
-	})
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return fmt.Errorf("compile report pdf %s: typst executable not found in PATH", path)
+	err = atomicfile.WriteStream(path, 0o666, func(out io.Writer) error {
+		compileErr := compiler.Compile(bytes.NewReader(source), out, &typst.OptionsCompile{
+			Format:            typst.OutputFormatPDF,
+			CreationTime:      generatedAt.UTC(),
+			IgnoreSystemFonts: true,
+			Jobs:              1,
+		})
+		if errors.Is(compileErr, exec.ErrNotFound) {
+			return errors.New("compile: typst executable not found in PATH")
 		}
 
-		return fmt.Errorf("compile report pdf %s: %w", path, err)
+		if compileErr != nil {
+			return fmt.Errorf("compile: %w", compileErr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("write report pdf %s: %w", path, err)
 	}
 
 	return nil

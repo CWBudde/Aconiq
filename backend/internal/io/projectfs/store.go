@@ -229,7 +229,8 @@ func (s Store) Load() (project.Project, error) {
 	return proj, nil
 }
 
-// Save writes the project manifest atomically.
+// Save writes the project manifest atomically, and flushes it to disk: no run can
+// recompute it.
 func (s Store) Save(proj project.Project) error {
 	proj.UpdatedAt = time.Now().UTC()
 
@@ -243,7 +244,7 @@ func (s Store) Save(proj project.Project) error {
 		return domainerrors.New(domainerrors.KindInternal, "projectfs.Save", "create manifest directory", err)
 	}
 
-	err = atomicfile.WriteFile(s.manifestPath(), serialized)
+	err = atomicfile.WriteFileSynced(s.manifestPath(), serialized)
 	if err != nil {
 		return domainerrors.New(domainerrors.KindInternal, "projectfs.Save", "replace project manifest", err)
 	}

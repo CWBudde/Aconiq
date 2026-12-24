@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aconiq/backend/internal/atomicfile"
 	"github.com/aconiq/backend/internal/results"
 	_ "modernc.org/sqlite"
 )
@@ -23,10 +24,10 @@ func ExportReceiverGeoPackage(path string, table results.ReceiverTable, crs stri
 }
 
 // ExportReceiverGeoPackageContext is ExportReceiverGeoPackage under a context:
-// a cancelled ctx leaves a file already at path alone, and a cancellation
-// during the write rolls the insert back and returns an error wrapping ctx.Err().
-func ExportReceiverGeoPackageContext(ctx context.Context, path string, table results.ReceiverTable, crs string, srsID int) (err error) {
-	err = validateSRSID(srsID)
+// a cancelled export leaves a file already at path alone and returns an error
+// wrapping ctx.Err().
+func ExportReceiverGeoPackageContext(ctx context.Context, path string, table results.ReceiverTable, crs string, srsID int) error {
+	err := validateSRSID(srsID)
 	if err != nil {
 		return err
 	}
@@ -41,41 +42,19 @@ func ExportReceiverGeoPackageContext(ctx context.Context, path string, table res
 		return fmt.Errorf("export receiver geopackage: %w", err)
 	}
 
-	err = os.MkdirAll(filepath.Dir(path), 0o750)
-	if err != nil {
-		return fmt.Errorf("create gpkg directory: %w", err)
-	}
-
-	// Remove existing file to start fresh.
-	_ = os.Remove(path)
-
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return fmt.Errorf("open gpkg database: %w", err)
-	}
-
-	defer func() {
-		if cerr := db.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("close gpkg database: %w", cerr)
+	return writeGeoPackage(ctx, path, crs, srsID, func(db *sql.DB) error {
+		err := createReceiverTable(ctx, db, table, srsID)
+		if err != nil {
+			return fmt.Errorf("create receiver table: %w", err)
 		}
-	}()
 
-	err = initGeoPackage(ctx, db, crs, srsID)
-	if err != nil {
-		return fmt.Errorf("init geopackage: %w", err)
-	}
+		err = insertReceivers(ctx, db, table, srsID)
+		if err != nil {
+			return fmt.Errorf("insert receivers: %w", err)
+		}
 
-	err = createReceiverTable(ctx, db, table, srsID)
-	if err != nil {
-		return fmt.Errorf("create receiver table: %w", err)
-	}
-
-	err = insertReceivers(ctx, db, table, srsID)
-	if err != nil {
-		return fmt.Errorf("insert receivers: %w", err)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // ExportContourGeoPackage writes contour lines as an OGC GeoPackage.
@@ -84,10 +63,10 @@ func ExportContourGeoPackage(path string, contours []ContourLine, crs string, sr
 }
 
 // ExportContourGeoPackageContext is ExportContourGeoPackage under a context:
-// a cancelled ctx leaves a file already at path alone, and a cancellation
-// during the write rolls the insert back and returns an error wrapping ctx.Err().
-func ExportContourGeoPackageContext(ctx context.Context, path string, contours []ContourLine, crs string, srsID int) (err error) {
-	err = validateSRSID(srsID)
+// a cancelled export leaves a file already at path alone and returns an error
+// wrapping ctx.Err().
+func ExportContourGeoPackageContext(ctx context.Context, path string, contours []ContourLine, crs string, srsID int) error {
+	err := validateSRSID(srsID)
 	if err != nil {
 		return err
 	}
@@ -97,13 +76,42 @@ func ExportContourGeoPackageContext(ctx context.Context, path string, contours [
 		return fmt.Errorf("export contour geopackage: %w", err)
 	}
 
-	err = os.MkdirAll(filepath.Dir(path), 0o750)
+	return writeGeoPackage(ctx, path, crs, srsID, func(db *sql.DB) error {
+		err := createContourTable(ctx, db, srsID)
+		if err != nil {
+			return fmt.Errorf("create contour table: %w", err)
+		}
+
+		err = insertContours(ctx, db, contours, srsID)
+		if err != nil {
+			return fmt.Errorf("insert contours: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// writeGeoPackage builds a GeoPackage in a temporary file and replaces path with
+// it once fill has succeeded and the database is closed, so an export that fails
+// or is cancelled leaves whatever was at path before.
+func writeGeoPackage(ctx context.Context, path string, crs string, srsID int, fill func(db *sql.DB) error) error {
+	err := os.MkdirAll(filepath.Dir(path), 0o750)
 	if err != nil {
 		return fmt.Errorf("create gpkg directory: %w", err)
 	}
 
-	_ = os.Remove(path)
+	// 0o644 is the mode SQLite creates a database with.
+	err = atomicfile.WriteVia(path, 0o644, func(tmpPath string) error {
+		return fillGeoPackage(ctx, tmpPath, crs, srsID, fill)
+	})
+	if err != nil {
+		return fmt.Errorf("write geopackage %s: %w", filepath.Base(path), err)
+	}
 
+	return nil
+}
+
+func fillGeoPackage(ctx context.Context, path string, crs string, srsID int, fill func(db *sql.DB) error) (err error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return fmt.Errorf("open gpkg database: %w", err)
@@ -113,6 +121,10 @@ func ExportContourGeoPackageContext(ctx context.Context, path string, contours [
 		if cerr := db.Close(); cerr != nil && err == nil {
 			err = fmt.Errorf("close gpkg database: %w", cerr)
 		}
+
+		// SQLite deletes its rollback journal itself, unless a disk error
+		// stopped it from finishing the rollback.
+		_ = os.Remove(path + "-journal")
 	}()
 
 	err = initGeoPackage(ctx, db, crs, srsID)
@@ -120,17 +132,7 @@ func ExportContourGeoPackageContext(ctx context.Context, path string, contours [
 		return fmt.Errorf("init geopackage: %w", err)
 	}
 
-	err = createContourTable(ctx, db, srsID)
-	if err != nil {
-		return fmt.Errorf("create contour table: %w", err)
-	}
-
-	err = insertContours(ctx, db, contours, srsID)
-	if err != nil {
-		return fmt.Errorf("insert contours: %w", err)
-	}
-
-	return nil
+	return fill(db)
 }
 
 func initGeoPackage(ctx context.Context, db *sql.DB, crs string, srsID int) error {
@@ -547,11 +549,10 @@ func ExportModelFeaturesGeoPackage(path string, features []ModelFeature, crs str
 }
 
 // ExportModelFeaturesGeoPackageContext is ExportModelFeaturesGeoPackage under a
-// context: a cancelled ctx leaves a file already at path alone, and a
-// cancellation during the write rolls the insert back and returns an error
-// wrapping ctx.Err().
-func ExportModelFeaturesGeoPackageContext(ctx context.Context, path string, features []ModelFeature, crs string, srsID int) (err error) {
-	err = validateSRSID(srsID)
+// context: a cancelled export leaves a file already at path alone and returns an
+// error wrapping ctx.Err().
+func ExportModelFeaturesGeoPackageContext(ctx context.Context, path string, features []ModelFeature, crs string, srsID int) error {
+	err := validateSRSID(srsID)
 	if err != nil {
 		return err
 	}
@@ -561,40 +562,19 @@ func ExportModelFeaturesGeoPackageContext(ctx context.Context, path string, feat
 		return fmt.Errorf("export model features geopackage: %w", err)
 	}
 
-	err = os.MkdirAll(filepath.Dir(path), 0o750)
-	if err != nil {
-		return fmt.Errorf("create gpkg directory: %w", err)
-	}
-
-	_ = os.Remove(path)
-
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return fmt.Errorf("open gpkg database: %w", err)
-	}
-
-	defer func() {
-		if cerr := db.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("close gpkg database: %w", cerr)
+	return writeGeoPackage(ctx, path, crs, srsID, func(db *sql.DB) error {
+		err := createModelFeaturesTable(ctx, db, features, srsID)
+		if err != nil {
+			return fmt.Errorf("create model_features table: %w", err)
 		}
-	}()
 
-	err = initGeoPackage(ctx, db, crs, srsID)
-	if err != nil {
-		return fmt.Errorf("init geopackage: %w", err)
-	}
+		err = insertModelFeatures(ctx, db, features, srsID)
+		if err != nil {
+			return fmt.Errorf("insert model features: %w", err)
+		}
 
-	err = createModelFeaturesTable(ctx, db, features, srsID)
-	if err != nil {
-		return fmt.Errorf("create model_features table: %w", err)
-	}
-
-	err = insertModelFeatures(ctx, db, features, srsID)
-	if err != nil {
-		return fmt.Errorf("insert model features: %w", err)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 func createModelFeaturesTable(ctx context.Context, db *sql.DB, features []ModelFeature, srsID int) error {

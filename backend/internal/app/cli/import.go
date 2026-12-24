@@ -762,7 +762,7 @@ func mergeTrafficCSV(cmd *cobra.Command, state commandState, trafficPath string,
 
 	matched, unmatched := applyCSVRecords(fc, records)
 
-	err = writeJSONFile(normalizedPath, fc)
+	err = writeModelJSONFile(normalizedPath, fc)
 	if err != nil {
 		return err
 	}
@@ -857,7 +857,7 @@ func refreshDump(state commandState, fc modelgeojson.FeatureCollection, dumpPath
 		return
 	}
 
-	writeErr := writeJSONFile(dumpPath, model.ToDump())
+	writeErr := writeModelJSONFile(dumpPath, model.ToDump())
 	if writeErr != nil {
 		state.Logger.Warn("could not update model dump after traffic merge", "error", writeErr)
 	}
