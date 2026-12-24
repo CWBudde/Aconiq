@@ -42,18 +42,5 @@ func ProvenanceMetadata(params map[string]string) map[string]string {
 		"indicator_order":        IndicatorLrDay + "," + IndicatorLrNight,
 	}
 
-	return framework.StampKeyParameters(metadata, params, []string{
-		"surface_type",
-		"receiver_height_m",
-		"segment_length_m",
-		"min_distance_m",
-		"traffic_day_pkw",
-		"traffic_day_lkw1",
-		"traffic_day_lkw2",
-		"traffic_day_krad",
-		"traffic_night_pkw",
-		"traffic_night_lkw1",
-		"traffic_night_lkw2",
-		"traffic_night_krad",
-	})
+	return framework.StampKeyParameters(metadata, params, framework.ParameterNames(Descriptor()))
 }

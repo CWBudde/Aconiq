@@ -34,6 +34,8 @@
       "indicator_order": "Lday,Levening,Lnight,Lden",
       "key_parameter.air_absorption_db_per_km": "0.7",
       "key_parameter.barrier_attenuation_db": "0",
+      "key_parameter.grid_padding_m": "20",
+      "key_parameter.grid_resolution_m": "10",
       "key_parameter.ground_attenuation_db": "1.5",
       "key_parameter.min_distance_m": "3",
       "key_parameter.receiver_height_m": "4",

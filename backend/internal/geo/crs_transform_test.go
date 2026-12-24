@@ -3,6 +3,7 @@ package geo
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -350,6 +351,10 @@ func TestSupportedEPSGCodes(t *testing.T) {
 	codes := SupportedEPSGCodes()
 	if len(codes) != len(supportedEPSGCodes) {
 		t.Fatalf("expected %d codes, got %d", len(supportedEPSGCodes), len(codes))
+	}
+
+	if !slices.IsSorted(codes) {
+		t.Fatalf("expected ascending codes, got %v", codes)
 	}
 }
 

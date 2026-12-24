@@ -3,6 +3,7 @@ package geo
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -177,12 +178,15 @@ func IsSupportedEPSG(code int) bool {
 	return supportedEPSGCodes[code]
 }
 
-// SupportedEPSGCodes returns all EPSG codes for which transforms are available.
+// SupportedEPSGCodes returns all EPSG codes for which transforms are available,
+// in ascending order.
 func SupportedEPSGCodes() []int {
 	codes := make([]int, 0, len(supportedEPSGCodes))
 	for code := range supportedEPSGCodes {
 		codes = append(codes, code)
 	}
+
+	slices.Sort(codes)
 
 	return codes
 }

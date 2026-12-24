@@ -52,15 +52,3 @@ func parameterDefinitions() []framework.ParameterDefinition {
 func parameterSchema() framework.ParameterSchema {
 	return framework.ParameterSchema{Parameters: parameterDefinitions()}
 }
-
-// parameterNames lists the published parameter names in schema order.
-func parameterNames() []string {
-	definitions := parameterDefinitions()
-
-	names := make([]string, 0, len(definitions))
-	for _, definition := range definitions {
-		names = append(names, definition.Name)
-	}
-
-	return names
-}

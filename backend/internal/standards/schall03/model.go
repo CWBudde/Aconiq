@@ -141,13 +141,12 @@ func (s OctaveSpectrum) EnergeticTotal() float64 {
 // per integration subsegment, so a long line source produces thousands of terms
 // spanning many orders of magnitude.
 //
-// It is deliberately not acoustics.EnergySum. This module works in -Inf for
-// silence internally and converts to the -999 sentinel only at its own output
-// boundary (finiteOrSilence in compute.go), and it returns NaN on a +Inf term
-// rather than skipping it, so that an impossible level cannot be silently
-// dropped mid-spectrum. Adopting the shared contract would change both
-// behaviours and so would change numbers; that is a decision to take on its own
-// — see PLAN.md Priority 7.
+// It is a declared exception to acoustics.EnergySum
+// (docs/policies/determinism.md) and must not be replaced by it. Silence is
+// -Inf here: an empty or all -Inf input yields -Inf, and finiteOrSilence in
+// compute.go converts it to the -999 sentinel at the module's output boundary.
+// A NaN or +Inf term yields NaN rather than being skipped, so an impossible
+// level cannot vanish mid-spectrum.
 func EnergeticSumLevels(levels ...float64) float64 {
 	if len(levels) == 0 {
 		return math.Inf(-1)

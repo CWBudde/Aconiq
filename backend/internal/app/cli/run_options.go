@@ -99,6 +99,10 @@ func buildRunProvenanceMetadata(resolved framework.ResolvedProfile, params map[s
 		return mergeMetadata(metadata, cnossosaircraft.ProvenanceMetadata(params))
 	case bubroad.StandardID:
 		return mergeMetadata(metadata, bubroad.ProvenanceMetadata(params))
+	case bubrail.StandardID:
+		return framework.StampKeyParameters(metadata, params, framework.ParameterNames(bubrail.Descriptor()))
+	case bubindustry.StandardID:
+		return framework.StampKeyParameters(metadata, params, framework.ParameterNames(bubindustry.Descriptor()))
 	case iso9613.StandardID:
 		return mergeMetadata(metadata, iso9613.ProvenanceMetadata(params))
 	case bufaircraft.StandardID:

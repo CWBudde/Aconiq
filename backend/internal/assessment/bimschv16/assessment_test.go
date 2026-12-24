@@ -1,6 +1,7 @@
 package bimschv16
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +165,80 @@ func TestBuildExportEnvelope(t *testing.T) {
 
 	if len(envelope.Skipped) != 1 || envelope.Skipped[0].ReceiverID != "rx-2" {
 		t.Fatalf("unexpected skipped list: %+v", envelope.Skipped)
+	}
+}
+
+func TestAssessReceiverSingleSourceCombinedIsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	check := func(t *testing.T, input ReceiverInput, levels PeriodLevels) {
+		t.Helper()
+
+		input.ReceiverID = "r"
+		input.AreaCategory = AreaResidential
+
+		result, err := AssessReceiver(input)
+		if err != nil {
+			t.Fatalf("assess %+v: %v", levels, err)
+		}
+
+		single := result.Road
+		if single == nil {
+			single = result.Rail
+		}
+
+		if result.Combined == nil || *result.Combined != *single {
+			t.Errorf("levels %+v: combined %+v, want the single source %+v", levels, result.Combined, single)
+		}
+
+		if want := single.DayExceeds || single.NightExceeds; result.EligibleForNoiseProtectionMeasures != want {
+			t.Errorf("levels %+v: eligible = %t, want %t", levels, result.EligibleForNoiseProtectionMeasures, want)
+		}
+	}
+
+	for level := range 121 {
+		levels := PeriodLevels{Day: float64(level), Night: float64(level) - 10}
+
+		check(t, ReceiverInput{Road: &levels}, levels)
+		check(t, ReceiverInput{Rail: &levels}, levels)
+	}
+
+	silent := PeriodLevels{Day: -999, Night: -999}
+	check(t, ReceiverInput{Road: &silent}, silent)
+}
+
+func TestCombineLevelsSumsTwoSources(t *testing.T) {
+	t.Parallel()
+
+	got := combineLevels(&PeriodLevels{Day: 61, Night: 50}, &PeriodLevels{Day: 61, Night: 40})
+
+	// 61 + 10 lg 2 and 50 + 10 lg 1.1.
+	if math.Abs(got.Day-64.01029995663981) > 1e-12 || math.Abs(got.Night-50.41392685158225) > 1e-12 {
+		t.Fatalf("combined = %v/%v, want 64.01029995663981/50.41392685158225", got.Day, got.Night)
+	}
+
+	if combineLevels(nil, nil) != nil {
+		t.Fatal("combining no level set must yield none")
+	}
+}
+
+func TestEnergySumDBContract(t *testing.T) {
+	t.Parallel()
+
+	if got := energySumDB(nil); !math.IsInf(got, -1) {
+		t.Errorf("empty sum = %v, want -Inf", got)
+	}
+
+	// -999 is summed as energy, not dropped as silence.
+	if got, want := energySumDB([]float64{-999, -999}), -999+10*math.Log10(2); math.Abs(got-want) > 1e-9 {
+		t.Errorf("sum of two -999 terms = %v, want %v", got, want)
+	}
+
+	if got := energySumDB([]float64{50, math.NaN()}); !math.IsNaN(got) {
+		t.Errorf("sum with a NaN term = %v, want NaN", got)
+	}
+
+	if got := energySumDB([]float64{50, math.Inf(1)}); !math.IsInf(got, 1) {
+		t.Errorf("sum with a +Inf term = %v, want +Inf", got)
 	}
 }

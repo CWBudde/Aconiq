@@ -1167,14 +1167,12 @@ editing several of its files rather than one package of its own.
         Owner decision (2026-12-22): take both changes together, if the measurement shows no receiver
         moving after rounding to 0.1 dB; otherwise ask again. More than five goldens will move: the RLS-19
         city levels too, and probably every END-family digest, because `Exp` also moves a one-term sum.
-  - [ ] **Decide the two outliers, or declare them.** `bimschv16.energySumDB` has no NaN/Inf guard
-        and no silence threshold; `schall03.EnergeticSumLevels` works in `-Inf` internally and
-        returns NaN on a `+Inf` term rather than skipping it. Both now carry a comment saying why
-        they differ. Converging either changes numbers, so neither belonged in a refactor. "One
-        sentinel" is a two-module question now, not a nine-module one.
-        Owner decision (2026-12-22): declare both, and return a single 16. BImSchV level unchanged. Its
-        one production caller only ever passes one, and the result is rounded up against a limit, so a
-        round trip through energy could make a false exceedance.
+  - [x] **The two outlier sums are declared exceptions.** (2026-12-24, #175) They are named in
+        `docs/policies/determinism.md` and pinned by tests: `bimschv16.energySumDB` has no guards, and
+        `schall03.EnergeticSumLevels` uses `-Inf` for silence and answers NaN for a `+Inf` term. A
+        single 16. BImSchV level set is returned bit for bit.
+        The false exceedance this guards against was not a live defect: on arm64 and wasm the old round
+        trip pushed only 1, 2 and 4 dB up out of the whole levels from 0 to 120, and none near a limit.
 - [x] **Closed without work: one `Level` type, and the last persist/hash generics.** (2026-12-22,
       owner decision) A `Level` type was never defined; it would touch some 206 places and fix no
       known bug. `persistDummyRunOutputs`, `persistBEBExposureRunOutputs` and
@@ -1335,14 +1333,12 @@ editing several of its files rather than one package of its own.
         `jsonio.Marshal` was already the encode step, and the writers around it differ on purpose
         — atomic rename against plain `WriteFile`, `domainerrors` against `fmt.Errorf`. The
         writers stay apart; `jsonio.go`'s package doc carries the reasoning.
-  - [ ] Decide whether the eight hand-maintained provenance key lists should be derived from the
-        descriptor instead. `iso9613` and `schall03` already pass `parameterNames()` /
-        `provenanceParameterNames()`; the other eight carry a slice that must stay in step with the
-        parameter schema by discipline alone. **This is not a refactor** — converging them changes
-        _which_ `key_parameter.*` entries land in `provenance.json`, so it moves the digests and is
-        a release decision under Priority 5's versioning rule.
-        Owner decision (2026-12-22): derive them for every module, the two BUB aliases that stamp none
-        included; `beb-exposure` keeps its list, which would otherwise gain 44 upstream parameters.
+  - [x] **The provenance key lists are derived from the descriptor.** (2026-12-24, #175)
+        `framework.ParameterNames` replaces the hand-kept lists; `rls19-road`, `cnossos-road`,
+        `bub-rail` and `bub-industry` gain 42 `key_parameter.*` entries between them, and nothing else
+        in their digests moved. `TestProvenanceStampsEveryDeclaredParameter` holds the exceptions,
+        exact in both directions: `beb-exposure` keeps its list, `schall03` selects in its own table and
+        leaves four out, and `dummy-freefield` stamps none.
   - [x] ~~Merge `extractCnossosAircraftSources` / `extractBUFAircraftSources`.~~ One
         `buildAircraftSource` serves both, and since the alias above the BUF path reuses the
         result rather than mapping it across — `toBUFAircraftSource` is gone. **This item's
@@ -1393,18 +1389,14 @@ editing several of its files rather than one package of its own.
       carry is the caller's to decide; both callers still `MkdirAll` first.
       This entry said 17 call sites. There are **14**, all non-test — `cli.writeJSONFile` had no
       test of its own, which is part of how it stayed in place while its twin did not.
-- [ ] **Validate the project CRS at `init`** against the 13 codes `geo.SupportedEPSGCodes`
-      lists. It and `geo.IsSupportedEPSG` are still called from **no** non-test code. This is a
-      product decision, not a bug fix: it would refuse projects that run end to end today whenever
-      the import CRS matches.
-      The mechanical half is closed (2026-09-20, #75). `report/export.parseEPSGCode` and
-      `app/cli`'s two `Sscanf` copies now go through `geo.ParseCRS`, the one parser that
-      validates, and return the error instead of answering `0`. Three constraints are live.
-      **The refusal is at the export boundary**, so `init --crs garbage` and `run` still succeed.
-      **An empty CRS stays legal and stays `0`** — it means no projection was declared — and so
-      does a `WKT:` identifier. And **`app/cli` holds the reason on the context rather than
-      raising it in the constructor**, because only the GeoPackage formats read an EPSG code.
-      Owner decision (2026-12-22): refuse text that is no CRS, warn on a valid code outside the 13.
+- [x] **`init` validates the project CRS.** (2026-12-24, #175) `projectfs.Store.Init` refuses text
+      that is no CRS before it creates anything; a valid EPSG code outside `geo.SupportedEPSGCodes` is
+      accepted with a warning. Four constraints are live. **Only `init` checks**: an existing project
+      loads and runs whatever CRS its manifest holds. **The export still refuses on its own**, because
+      a code it cannot write may be one `init` accepts. **An empty CRS stays legal and stays `0` at the
+      export**, and so does a `WKT:` identifier. And **`app/cli` holds the export's reason on the
+      context rather than raising it in the constructor**, because only the GeoPackage formats read an
+      EPSG code.
 - [x] **Every whole-buffer artifact writer replaces rather than overwrites.** (2026-10-05, #92)
       `terrain.tif` (both writers), the engine's chunk cache, `run-state.json` and
       `run-output.json`, both `run.log` rewrites, the run result JSON and rasters, and the bundle

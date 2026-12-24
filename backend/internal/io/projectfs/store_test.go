@@ -106,6 +106,35 @@ func TestNewRequiresProjectPath(t *testing.T) {
 	}
 }
 
+func TestInitRejectsTextThatIsNoCRS(t *testing.T) {
+	t.Parallel()
+
+	for _, crs := range []string{"garbage", "EPSG:abc", "EPSG:0", "EPSG:-1"} {
+		t.Run(crs, func(t *testing.T) {
+			t.Parallel()
+
+			root := filepath.Join(t.TempDir(), "project")
+
+			store, err := New(root)
+			if err != nil {
+				t.Fatalf("new store: %v", err)
+			}
+
+			_, err = store.Init("Demo", crs)
+
+			var appErr *domainerrors.AppError
+			if !errors.As(err, &appErr) || appErr.Kind != domainerrors.KindUserInput {
+				t.Fatalf("want a user input error, got %v", err)
+			}
+
+			_, err = os.Stat(root)
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a refused init created %s (%v)", root, err)
+			}
+		})
+	}
+}
+
 func TestInitRejectsAlreadyInitializedProject(t *testing.T) {
 	t.Parallel()
 

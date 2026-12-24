@@ -37,23 +37,5 @@ func ProvenanceMetadata(params map[string]string) map[string]string {
 		"emission_model":         "category-enclosure-operation-components",
 	}
 
-	return framework.StampKeyParameters(metadata, params, []string{
-		"grid_resolution_m",
-		"grid_padding_m",
-		"receiver_height_m",
-		"industry_source_category",
-		"industry_enclosure_state",
-		"industry_sound_power_level_db",
-		"industry_source_height_m",
-		"industry_tonality_correction_db",
-		"industry_impulsivity_correction_db",
-		"operation_day_factor",
-		"operation_evening_factor",
-		"operation_night_factor",
-		"air_absorption_db_per_km",
-		"ground_attenuation_db",
-		"screening_attenuation_db",
-		"facade_reflection_db",
-		"min_distance_m",
-	})
+	return framework.StampKeyParameters(metadata, params, framework.ParameterNames(Descriptor()))
 }
