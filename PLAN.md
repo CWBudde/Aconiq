@@ -1134,7 +1134,8 @@ editing several of its files rather than one package of its own.
         An open-field run takes about a quarter less CPU time, not the 1.8x this entry hoped for.
         The other `math.Pow(10, …)` sites (`schall03`, `iso9613`, RLS-19's emission) are untouched; each
         belongs to a module with its own goldens. **Without an amd64 machine** the goldens can be read
-        off a failing `go-ci` run, which prints them whole; the full city needs the exhaustive workflow.
+        off a failing `go-ci` run, which prints them whole; the full city needs the exhaustive workflow,
+        which also holds the paths behind both city goldens to the source-side search.
 
   - [x] **The two outlier sums are declared exceptions.** (2026-12-24, #175) They are named in
         `docs/policies/determinism.md` and pinned by tests: `bimschv16.energySumDB` has no guards, and
