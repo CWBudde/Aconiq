@@ -453,7 +453,7 @@ func (s *Scene) receiverLevels(receiver geo.Point2D, cfg PropagationConfig) (Per
 // handed to acoustics.EnergySum at the end, and that slice holds one float64
 // per Teilstück and per mirrored path: on a building-dense model in fixed mode
 // that is ~44 000 Teilstücke times thousands of paths, gigabytes per receiver
-// and per worker, held only to be read once. EnergySum is a plain sum in slice
+// and per worker, held only to be read once. EnergySum adds in slice
 // order, and periodSums adds the same terms in the same order through the same
 // acoustics.EnergyAccumulator EnergySum runs on, so the levels are the ones
 // the slices gave, to the bit.

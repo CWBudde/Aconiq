@@ -1,6 +1,10 @@
 package acoustics
 
-import "math"
+import (
+	"math"
+
+	"github.com/aconiq/backend/internal/numeric"
+)
 
 // SilenceThresholdDB is the cut-off at or below which an incoming level is read
 // as the silence sentinel rather than as energy.
@@ -28,28 +32,9 @@ const SilenceThresholdDB = -900.0
 // The result depends only on the order of the slice, so it is as deterministic
 // as the caller's ordering.
 //
-// # Why this is not compensated, yet
-//
-// The accumulation is a plain `+=`, and that is a known deviation from
-// docs/policies/determinism.md §3 ("Summation strategy"), not an oversight. The
-// policy calls a reduction sensitive when its term count scales with model
-// size, and several call sites here are exactly that: rls19/road and the
-// cnossos/bub propagation models build one contribution per source, per
-// reflection path and per line-source subsegment before calling this, so the
-// slice grows with the model.
-//
-// Switching the loop below to numeric.CompensatedSum was measured, and it does
-// change results: on the four CLI digest fixtures that exercise this helper it
-// moves receiver levels by at most 2.8e-14 dB — one to two ulps — which is
-// numerically negligible but not nothing, because receiver tables persist
-// float64 at full round-trip precision and the run digests hash every byte. It
-// therefore moves five golden snapshots (rls19-road, cnossos-road,
-// cnossos-rail, bub-rail, bub-road).
-//
-// That makes the switch a behaviour change rather than a refactor, and it has
-// to be taken, with its goldens re-cut, as its own piece of work. Until then the
-// arithmetic here is byte for byte what the seven module-local copies this
-// helper replaced performed. See PLAN.md Priority 7.
+// The energies are added with compensation (numeric.CompensatedSum), because the
+// term count grows with the model: one term per source, reflection path and
+// line-source subsegment.
 func EnergySum(levels []float64) float64 {
 	var sum EnergyAccumulator
 
@@ -67,7 +52,7 @@ func EnergySum(levels []float64) float64 {
 //
 // The zero value is an empty sum.
 type EnergyAccumulator struct {
-	total float64
+	total numeric.CompensatedSum
 }
 
 // Add adds one level, under EnergySum's silence contract.
@@ -76,15 +61,18 @@ func (a *EnergyAccumulator) Add(level float64) {
 		return
 	}
 
-	a.total += math.Pow(10, level/10)
+	// 10^(level/10) as one Exp: math.Pow has no base-10 path and costs several
+	// times as much. The two differ by about one ulp.
+	a.total.Add(math.Exp(level * (math.Ln10 / 10)))
 }
 
 // Level returns the energetic sum of the levels added so far, or SilenceDB
 // when there is no energy to report.
 func (a *EnergyAccumulator) Level() float64 {
-	if a.total <= 0 {
+	total := a.total.Sum()
+	if total <= 0 {
 		return SilenceDB
 	}
 
-	return 10 * math.Log10(a.total)
+	return 10 * math.Log10(total)
 }
