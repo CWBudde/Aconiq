@@ -103,6 +103,22 @@ func TestEnergySumKeepsTermsAPlainSumLoses(t *testing.T) {
 	}
 }
 
+// Energies too large for a float64 are +Inf, not the NaN the compensation makes
+// of Inf - Inf.
+func TestEnergySumOverflowsToInfinity(t *testing.T) {
+	t.Parallel()
+
+	for _, levels := range [][]float64{
+		{3100},           // the conversion overflows
+		{3100, 60, 3100}, // and stays overflowed
+		{3082, 3082},     // each energy is finite, their sum is not
+	} {
+		if got := EnergySum(levels); !math.IsInf(got, 1) {
+			t.Errorf("EnergySum(%v) = %v, want +Inf", levels, got)
+		}
+	}
+}
+
 // A level that is summed alone must not be pushed above itself where a reader
 // rounds up to whole dB against a limit.
 func TestEnergySumOfOneWholeLevelDoesNotRoundUp(t *testing.T) {

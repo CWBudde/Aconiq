@@ -70,6 +70,12 @@ func (a *EnergyAccumulator) Add(level float64) {
 // when there is no energy to report.
 func (a *EnergyAccumulator) Level() float64 {
 	total := a.total.Sum()
+	if math.IsNaN(total) {
+		// Every term is positive, so only an overflow gets here: the
+		// compensation subtracts +Inf from itself.
+		return math.Inf(1)
+	}
+
 	if total <= 0 {
 		return SilenceDB
 	}
