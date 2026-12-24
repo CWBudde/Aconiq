@@ -585,8 +585,9 @@ func TestCreateRunRecordsTheCallersInputHashes(t *testing.T) {
 	_, provenance, err := store.CreateRun(CreateRunSpec{
 		ScenarioID: "default",
 		Standard:   project.StandardRef{ID: "dummy-freefield", Version: "v0"},
-		// Listed as a path too, as an operator may do with --input.
-		InputPaths:  []string{"input.geojson", "dtm.tif"},
+		// Listed as a path too, in any spelling, as an operator may do with
+		// --input.
+		InputPaths:  []string{"input.geojson", "dtm.tif", "./dtm.tif", filepath.Join(root, "dtm.tif")},
 		InputHashes: map[string]string{"dtm.tif": "aaaa"},
 	})
 	if err != nil {

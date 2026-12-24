@@ -450,7 +450,8 @@ func (s Store) logsDir() string {
 }
 
 // hashInputs hashes the files at paths and adds the known hashes, which the
-// caller already has: a path among those is not read again.
+// caller already has: a file among those is not read again, however its path is
+// spelled.
 func (s Store) hashInputs(paths []string, known map[string]string) (map[string]string, error) {
 	resolved := make([]string, 0, len(paths))
 	for _, p := range paths {
@@ -468,18 +469,17 @@ func (s Store) hashInputs(paths []string, known map[string]string) (map[string]s
 	resolved = slices.Compact(resolved)
 
 	hashes := make(map[string]string, len(resolved)+len(known))
+	knownFiles := make(map[string]bool, len(known))
+
 	for p, sum := range known {
 		hashes[filepath.ToSlash(p)] = sum
+		knownFiles[s.absInputPath(p)] = true
 	}
 
 	for _, p := range resolved {
-		if _, ok := hashes[filepath.ToSlash(p)]; ok {
+		absPath := s.absInputPath(p)
+		if knownFiles[absPath] {
 			continue
-		}
-
-		absPath := p
-		if !filepath.IsAbs(absPath) {
-			absPath = filepath.Join(s.root, p)
 		}
 
 		sum, err := hashFile(absPath)
@@ -495,6 +495,16 @@ func (s Store) hashInputs(paths []string, known map[string]string) (map[string]s
 	}
 
 	return hashes, nil
+}
+
+// absInputPath returns the cleaned absolute path of an input, which may be
+// given relative to the project root.
+func (s Store) absInputPath(path string) string {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+
+	return filepath.Join(s.root, path)
 }
 
 // hashFile streams a file through SHA-256.
