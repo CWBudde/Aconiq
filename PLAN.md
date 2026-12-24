@@ -774,15 +774,12 @@ byte at both refusal sites. Four things it leaves live:
       summary and the report). Flächenschallquellen are not: Gl. 5 aggregation exists as a library
       function, but no area is put into the scene, subdivided to S ≤ d²/4 or held to the 0.1 dB
       halving test. Not in the first release (owner, 2026-12-19).
-- [ ] **A finite but absurd raster cell still makes the contour level loop endless.** Non-finite
-      cells read as nodata in every reader (`results.DecodeRaster`), but a cell such as 1e300 in a
-      damaged `.bin` becomes the top of the auto-detected range, and `level += Interval` stops
-      advancing at large magnitudes. Read from the code, not reproduced. A cap on the level count or
-      a plausible maximum is a decision.
-      A tiny interval does the same without a damaged file: `?interval=1e-300` on
-      `GET /runs/{id}/contours` never ends and takes the server's memory.
-      Owner decision (2026-12-22): refuse in `contour.GenerateContours` when range and interval give
-      more than 1,000 levels, on all targets.
+- [x] **A contour request that would never end is refused.** (2026-12-24, P7)
+      `contour.GenerateContours` refuses a band that range and interval would trace at more than
+      `MaxLevels` = 1,000 levels (owner, 2026-12-22), for the export, the API and the kernel. A tiny
+      interval and one damaged cell (1e300) both ran without end; both are pinned. **The count alone
+      is not enough**: a raster whose cells all hold 1e300 has a range of zero, and a level that the
+      interval no longer advances never leaves it, so that is refused too.
 - [ ] **Schall 03's level can jump where an edge rises through the sight line beside lower
       obstacles.** Obstacles below the line count (Nr. 6.5, z < 0) only while no edge on the path
       breaks it, so that obstructed paths keep their bits. Where one edge breaks the line and others
@@ -1374,21 +1371,21 @@ editing several of its files rather than one package of its own.
       and report writers now go through `atomicfile.WriteFile`; `engine.writeChunk`'s clock-named
       temporary file is gone, and a test pins that concurrent writes to one shared chunk both
       succeed. Four constraints are live. **Replacement is atomic for readers, not durable** —
-      `atomicfile` never fsyncs, so a power loss can still leave an empty or stale file. **A crash
+      a power loss can still leave an empty or stale file, except the three the next entry syncs. **A crash
       leaves `<base>.<random>.tmp` behind**, and only the run-local `chunks/` directory is swept.
       **A raster is two files**, each replaced whole, so a reader between the two renames of an
       overwrite pairs the new `.bin` with the old sidecar. And **an append opened on `run.log`
       before a rewrite lands on the replaced inode** — harmless while `appendRunLogNote` only
       touches dead runs.
       `cli.finalizeRun`'s `run.log` rewrite was a second in-place writer this list never named.
-- [ ] **The streaming writers still write in place**: `reporting.writePDF` (a failed Typst
-      compile leaves a partial PDF), `results.SaveReceiverTableCSV`, `cli.copyFileIfExists` and the
-      three GeoPackage exports, which SQLite writes itself. They hold no buffer for
-      `atomicfile.WriteFile`; they need a streaming temp-and-rename helper, for which
-      `io/lglnimport/fetch.go` is the precedent (and the only writer that already syncs). Decide
-      the fsync question for both helpers at the same time.
-      Owner decision (2026-12-22): fsync the manifest, the model and the terrain only; what a run can
-      recompute is not synced.
+- [x] **The streaming writers replace too, and three files are synced.** (2026-12-24)
+      `atomicfile.WriteStream` hands out an `io.Writer` (PDF, receiver-table CSV, bundle copies,
+      SoundPLAN terrain, LGLN tiles), `WriteVia` a path (the three GeoPackage exports, which SQLite
+      opens itself). Three constraints are live. **Only the manifest, the model and the terrain are
+      fsynced** (owner, 2026-12-22), through `WriteFileSynced` and `StageSynced`, at about 6 ms a file
+      on an M5; the LGLN tile cache no longer is. **The mode is a parameter**, because these writers
+      did not all create 0600 files and an export must stay readable to the group that could read it.
+      And **`cli.runProfiles` keeps its own temporary file**, which is open for as long as the run.
 - [x] **The god files are split.** (2026-10-05, #92) `handler.go`, `openapi.go`, `report.go`,
       `compare.go`, `compare_raster.go`, `export.go`, `run_options.go` and `run_persist.go` (987 to
       1 446 lines) were split by route area, per-format writer and standard family, as pure moves:
