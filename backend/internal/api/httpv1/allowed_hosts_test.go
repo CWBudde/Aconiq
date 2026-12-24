@@ -14,12 +14,12 @@ import (
 func TestParseAllowedHosts(t *testing.T) {
 	t.Parallel()
 
-	got, err := ParseAllowedHosts([]string{"noise.internal", "Build-01", "192.168.1.10", "2001:db8::5", "[2001:db8::6]"})
+	got, err := ParseAllowedHosts([]string{"noise.internal", "Build-01", "192.168.1.10", "2001:db8::5", "[2001:db8::6]", "noise.internal."})
 	if err != nil {
 		t.Fatalf("ParseAllowedHosts: %v", err)
 	}
 
-	want := []string{"noise.internal", "Build-01", "192.168.1.10", "2001:db8::5", "2001:db8::6"}
+	want := []string{"noise.internal", "Build-01", "192.168.1.10", "2001:db8::5", "2001:db8::6", "noise.internal."}
 	if !slices.Equal(got, want) {
 		t.Fatalf("ParseAllowedHosts = %v, want %v", got, want)
 	}
@@ -59,6 +59,9 @@ func TestParseAllowedHostsRefusals(t *testing.T) {
 		{"noise internal", "host name or an IP address"},
 		{" noise.internal", "host name or an IP address"},
 		{"noise..internal", "host name or an IP address"},
+		{".", "host name or an IP address"},
+		{"noise.internal..", "host name or an IP address"},
+		{"192.168.1.10.", "host name or an IP address"},
 		{"[noise.internal]", "host name or an IP address"},
 		{"[2001:db8::5", "host name or an IP address"},
 		{"fe80::1%en0", "host name or an IP address"},
@@ -115,7 +118,7 @@ func newAllowedHostsHandler(t *testing.T, opts ServeOptions) http.Handler {
 func TestServeHandlerAcceptsTheAllowedHosts(t *testing.T) {
 	t.Parallel()
 
-	hosts, err := ParseAllowedHosts([]string{"noise.internal", "192.168.1.10", "[2001:DB8:0::5]"})
+	hosts, err := ParseAllowedHosts([]string{"noise.internal", "192.168.1.10", "[2001:DB8:0::5]", "absolute.internal."})
 	if err != nil {
 		t.Fatalf("ParseAllowedHosts: %v", err)
 	}
@@ -125,7 +128,7 @@ func TestServeHandlerAcceptsTheAllowedHosts(t *testing.T) {
 	for _, host := range []string{
 		"127.0.0.1:8080", "localhost:8080", "[::1]:8080", "lan.example:8080",
 		"noise.internal:8080", "NOISE.Internal", "192.168.1.10:8080",
-		"[2001:db8::5]:8080", "[2001:db8::5]", "[2001:DB8:0::5]:8080",
+		"[2001:db8::5]:8080", "[2001:db8::5]", "[2001:DB8:0::5]:8080", "absolute.internal.:8080",
 	} {
 		if rec := getHealth(handler, host, ""); rec.Code != http.StatusOK {
 			t.Errorf("host %q: got %d: %s", host, rec.Code, rec.Body.String())

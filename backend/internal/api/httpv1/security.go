@@ -255,13 +255,15 @@ func parseAllowedHost(entry string) (string, error) {
 // isHostName reports whether name can arrive as the host of a Host header:
 // dot-separated labels of ASCII letters, digits, '-' and '_'. A last label of
 // digits alone is refused, because a browser reads such a name as an IPv4
-// address and sends that instead.
+// address and sends that instead. One final dot, which marks the name as
+// absolute, is allowed: a browser keeps it in the header it sends.
 func isHostName(name string) bool {
 	const (
 		maxNameLength  = 253
 		maxLabelLength = 63
 	)
 
+	name = strings.TrimSuffix(name, ".")
 	if len(name) > maxNameLength {
 		return false
 	}
