@@ -253,6 +253,9 @@ func TestLoadFetchesADamagedCachedTileAgain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			cache := t.TempDir()
+			cached := filepath.Join(cache, "LoD2_32_550_5803_1_ni_2024-06-12.gml")
+
 			var f *fixture
 
 			f = newFixture(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -260,11 +263,14 @@ func TestLoadFetchesADamagedCachedTileAgain(t *testing.T) {
 					item("LoD2_32_550_5803_1_ni", "2024-06-12", f.tiles.URL+"/a.gml"),
 				}, "")
 			}, func(w http.ResponseWriter, _ *http.Request) {
+				// A second import may be about to open the file.
+				_, statErr := os.Stat(cached)
+				if statErr != nil {
+					t.Errorf("the cached tile is gone during the download: %v", statErr)
+				}
+
 				_, _ = w.Write([]byte(tile))
 			})
-
-			cache := t.TempDir()
-			cached := filepath.Join(cache, "LoD2_32_550_5803_1_ni_2024-06-12.gml")
 
 			err := os.WriteFile(cached, damaged, 0o600)
 			if err != nil {

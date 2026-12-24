@@ -60,6 +60,11 @@ const createAttempts = 10000
 // number is EPERM elsewhere.
 const errWindowsInvalidFunction = syscall.Errno(1)
 
+// ErrNotFlushed is a synced write that is in place for every reader and that
+// the disk has not confirmed: the old bytes are gone, and a power loss may
+// still lose the new ones.
+var ErrNotFlushed = errors.New("written, but not confirmed on disk")
+
 // WriteFile replaces path with data through a temporary file in the same
 // directory, so a reader sees either the old bytes or the new ones.
 //
@@ -110,11 +115,18 @@ func WriteFileSynced(path string, data []byte) error {
 //
 // perm is the mode a new file gets before the umask, as in os.OpenFile. It is a
 // parameter because these writers did not all create 0o600 files, and moving
-// them here must not lock a group out of an export it could read before.
+// them here must not lock a group out of an export it could read before. A file
+// already at path passes its own mode on, as it did when it was written in
+// place: replacing a report somebody made private must not publish it.
 //
 // write's error is returned unwrapped, so a caller's own classification and
 // wording survive; an error of this package names the file by its base name.
 func WriteStream(path string, perm os.FileMode, write func(w io.Writer) error) error {
+	mode, replacing := existingMode(path)
+	if replacing {
+		perm = 0o600 // until the content is complete and takes over mode
+	}
+
 	tmp, err := createTemp(path, perm)
 	if err != nil {
 		return err
@@ -136,7 +148,7 @@ func WriteStream(path string, perm os.FileMode, write func(w io.Writer) error) e
 		return fmt.Errorf("close temporary %s: %w", filepath.Base(path), err)
 	}
 
-	return staged.Commit()
+	return staged.commitWithMode(mode)
 }
 
 // WriteVia is WriteStream for a file something else opens by name: write gets
@@ -144,6 +156,11 @@ func WriteStream(path string, perm os.FileMode, write func(w io.Writer) error) e
 // closed the file by the time it returns, because Windows renames no open one,
 // and must remove any other file it created next to it.
 func WriteVia(path string, perm os.FileMode, write func(tmpPath string) error) error {
+	mode, replacing := existingMode(path)
+	if replacing {
+		perm = 0o600 // until the content is complete and takes over mode
+	}
+
 	tmp, err := createTemp(path, perm)
 	if err != nil {
 		return err
@@ -162,7 +179,18 @@ func WriteVia(path string, perm os.FileMode, write func(tmpPath string) error) e
 		return err
 	}
 
-	return staged.Commit()
+	return staged.commitWithMode(mode)
+}
+
+// existingMode returns the permission bits of the regular file at path, and
+// whether there is one.
+func existingMode(path string) (os.FileMode, bool) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, false
+	}
+
+	return info.Mode().Perm(), true
 }
 
 // createTemp is os.CreateTemp with a mode: that one always creates 0o600, and a
@@ -258,6 +286,9 @@ func stage(path string, data []byte, synced bool) (*Staged, error) {
 // temporary file is removed and the destination keeps its old bytes. Either
 // way the Staged is spent: a later Discard does nothing, so a caller may defer
 // Discard for every staged file and Commit the ones it keeps.
+//
+// A synced file has one more way to fail, ErrNotFlushed: the destination holds
+// the new bytes, but the disk has not confirmed the rename.
 func (s *Staged) Commit() error {
 	tmpPath := s.tmpPath
 	s.tmpPath = ""
@@ -270,7 +301,40 @@ func (s *Staged) Commit() error {
 	}
 
 	if s.synced {
-		syncDir(filepath.Dir(s.path))
+		err = syncDir(filepath.Dir(s.path))
+		if err != nil {
+			return fmt.Errorf("%s: %w: %w", filepath.Base(s.path), ErrNotFlushed, err)
+		}
+	}
+
+	return nil
+}
+
+// MkdirAllSynced is os.MkdirAll for a directory that must survive a power loss:
+// it also flushes the parent of every directory it created, which is where the
+// new name is stored. Flushing a file inside does not reach it.
+func MkdirAllSynced(path string, perm os.FileMode) error {
+	var parents []string
+
+	for dir := filepath.Clean(path); ; dir = filepath.Dir(dir) {
+		_, err := os.Stat(dir)
+		if !errors.Is(err, os.ErrNotExist) || dir == filepath.Dir(dir) {
+			break
+		}
+
+		parents = append(parents, filepath.Dir(dir))
+	}
+
+	err := os.MkdirAll(path, perm)
+	if err != nil {
+		return fmt.Errorf("create directory: %w", err)
+	}
+
+	for _, parent := range parents {
+		err = syncDir(parent)
+		if err != nil {
+			return fmt.Errorf("%s: %w: %w", filepath.Base(parent), ErrNotFlushed, err)
+		}
 	}
 
 	return nil
@@ -302,17 +366,36 @@ func cannotSync(err error) bool {
 		(runtime.GOOS == "windows" && errors.Is(err, errWindowsInvalidFunction))
 }
 
-// syncDir flushes a rename in dir. It is best effort: the new file is already
-// in place for every reader, so reporting a failure would tell the caller that
-// a write which happened did not, and Windows cannot flush a directory at all.
-func syncDir(dir string) {
-	handle, err := os.Open(dir)
-	if err != nil {
-		return
+// syncDir flushes the names in dir. Windows cannot flush a directory, and a
+// directory that may be written but not read cannot be opened for it; neither
+// is a failed flush.
+func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 
-	_ = handle.Sync()
-	_ = handle.Close()
+	handle, err := os.Open(dir)
+	if errors.Is(err, os.ErrPermission) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("open directory: %w", err)
+	}
+
+	defer func() { _ = handle.Close() }()
+
+	err = handle.Sync()
+	// EBADF is what some network filesystems answer for a directory.
+	if cannotSync(err) || errors.Is(err, syscall.EBADF) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("flush directory to disk: %w", err)
+	}
+
+	return nil
 }
 
 // Discard removes the staged file without touching the destination. It does
@@ -326,4 +409,15 @@ func (s *Staged) Discard() {
 
 	_ = os.Remove(s.tmpPath)
 	s.tmpPath = ""
+}
+
+// commitWithMode is Commit after giving the staged file mode, the bits of the
+// file it replaces; zero keeps the ones it was created with. A filesystem that
+// refuses the change leaves 0o600, which shows the file to nobody new.
+func (s *Staged) commitWithMode(mode os.FileMode) error {
+	if mode != 0 {
+		_ = os.Chmod(s.tmpPath, mode)
+	}
+
+	return s.Commit()
 }

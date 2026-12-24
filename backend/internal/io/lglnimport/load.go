@@ -93,12 +93,9 @@ func (c *Client) loadTile(ctx context.Context, tile Tile, bb BBox, cacheDir stri
 		return features, skipped, err
 	}
 
-	removeErr := os.Remove(path)
-	if removeErr != nil {
-		return nil, nil, errors.Join(err, fmt.Errorf("remove the cached tile: %w", removeErr))
-	}
-
-	path, _, err = c.FetchTile(ctx, tile, cacheDir)
+	// Over the cached file, never by removing it first: another import may be
+	// reading it, or may have repaired it already.
+	err = c.download(ctx, tile, path)
 	if err != nil {
 		return nil, nil, err
 	}

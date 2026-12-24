@@ -778,8 +778,8 @@ byte at both refusal sites. Four things it leaves live:
       `contour.GenerateContours` refuses a band that range and interval would trace at more than
       `MaxLevels` = 1,000 levels (owner, 2026-12-22), for the export, the API and the kernel. A tiny
       interval and one damaged cell (1e300) both ran without end; both are pinned. **The count alone
-      is not enough**: a raster whose cells all hold 1e300 has a range of zero, and a level that the
-      interval no longer advances never leaves it, so that is refused too.
+      is not enough**: a raster whose cells all hold 1e300 has a range of zero, and near 2^53 a level can advance
+      once and stall at the next step, so `contourLevels` takes the steps instead of dividing.
 - [ ] **Schall 03's level can jump where an edge rises through the sight line beside lower
       obstacles.** Obstacles below the line count (Nr. 6.5, z < 0) only while no edge on the path
       breaks it, so that obstructed paths keep their bits. Where one edge breaks the line and others
@@ -1381,8 +1381,8 @@ editing several of its files rather than one package of its own.
 - [x] **The streaming writers replace too, and three files are synced.** (2026-12-24)
       `atomicfile.WriteStream` hands out an `io.Writer` (PDF, receiver-table CSV, bundle copies,
       SoundPLAN terrain, LGLN tiles), `WriteVia` a path (the three GeoPackage exports, which SQLite
-      opens itself). Three constraints are live. **Only the manifest, the model and the terrain are
-      fsynced** (owner, 2026-12-22), through `WriteFileSynced` and `StageSynced`, at about 6 ms a file
+      opens itself). Three constraints are live. **Only the manifest, the normalized model and the
+      terrain are fsynced** (owner, 2026-12-22), through `WriteFileSynced` and `StageSynced`, at about 6 ms a file
       on an M5; the LGLN tile cache no longer is, so `loadTile` fetches a damaged one again. **The mode is a parameter**, because these writers
       did not all create 0600 files and an export must stay readable to the group that could read it.
       And **`cli.runProfiles` keeps its own temporary file**, which is open for as long as the run.

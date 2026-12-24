@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -425,5 +426,69 @@ func TestCannotSyncTellsAMissingFlushFromAFailedOne(t *testing.T) {
 		if cannotSync(err) {
 			t.Errorf("%v is taken for a filesystem without a flush", err)
 		}
+	}
+}
+
+// A replacement keeps the mode of the file it replaces, as writing in place
+// did: a report made private stays private, one shared with a group stays shared.
+func TestStreamingWritersKeepTheModeOfTheFileTheyReplace(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range streamWriters {
+		for _, mode := range []os.FileMode{0o600, 0o640} {
+			path := filepath.Join(t.TempDir(), "export")
+
+			err := os.WriteFile(path, []byte("old"), 0o600)
+			if err != nil {
+				t.Fatalf("seed the file: %v", err)
+			}
+
+			err = os.Chmod(path, mode)
+			if err != nil {
+				t.Fatalf("chmod: %v", err)
+			}
+
+			want := fileMode(t, path)
+
+			err = tc.replace(path, 0o666, func(put func(string) error) error { return put("new") })
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+
+			assertContents(t, path, "new")
+
+			if got := fileMode(t, path); got != want {
+				t.Errorf("%s turned %v into %v", tc.name, want, got)
+			}
+		}
+	}
+}
+
+func TestMkdirAllSyncedCreatesEveryLevel(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "new", "project", ".noise")
+
+	for range 2 { // the second time there is nothing to create
+		err := MkdirAllSynced(path, 0o750)
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("no directory at the path: %v", err)
+	}
+}
+
+// A directory that cannot be flushed for a real reason is reported as written
+// but unconfirmed, so a caller does not take the old file for still there.
+func TestSyncDirReportsAMissingDirectory(t *testing.T) {
+	t.Parallel()
+
+	err := syncDir(filepath.Join(t.TempDir(), "missing"))
+	if err == nil && runtime.GOOS != "windows" {
+		t.Error("a directory that is not there was flushed")
 	}
 }

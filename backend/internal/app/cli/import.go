@@ -857,7 +857,7 @@ func refreshDump(state commandState, fc modelgeojson.FeatureCollection, dumpPath
 		return
 	}
 
-	writeErr := writeModelJSONFile(dumpPath, model.ToDump())
+	writeErr := writeJSONFile(dumpPath, model.ToDump())
 	if writeErr != nil {
 		state.Logger.Warn("could not update model dump after traffic merge", "error", writeErr)
 	}

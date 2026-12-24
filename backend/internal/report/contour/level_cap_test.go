@@ -41,6 +41,8 @@ func TestGenerateContoursRefusesARangeItCouldNotFinish(t *testing.T) {
 		{"the largest finite cell", rampWithHole(t, 1.7e308), Options{Interval: 5}},
 		// A range of zero counts as one level, but 1e300 + 5 is 1e300 again.
 		{"every cell damaged alike", flatRaster(t, 1e300), Options{Interval: 5}},
+		// The first and the last level advance by 1; the one between them does not.
+		{"a stall inside the range", rampWithHole(t, 55), Options{Interval: 1, MinLevel: 1<<53 + 2, MaxLevel: 1<<53 + 6}},
 		{"a requested range", rampWithHole(t, 55), Options{Interval: 5, MinLevel: -1e300}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

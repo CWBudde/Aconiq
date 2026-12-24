@@ -98,12 +98,12 @@ func GenerateContours(raster *results.Raster, gt GeoTransform, opts Options) ([]
 
 		minLevel, maxLevel := contourLevelRange(opts, dataMin, dataMax)
 
-		err = checkLevelCount(bandName, minLevel, maxLevel, opts.Interval)
+		levels, err := contourLevels(bandName, minLevel, maxLevel, opts.Interval)
 		if err != nil {
 			return nil, err
 		}
 
-		for level := minLevel; level <= maxLevel; level += opts.Interval {
+		for _, level := range levels {
 			allContours = append(allContours, contoursForLevel(grid, meta, gt, level, bandName)...)
 		}
 	}
@@ -187,29 +187,42 @@ func contourLevelRange(opts Options, dataMin float64, dataMax float64) (float64,
 	return minLevel, maxLevel
 }
 
-// checkLevelCount refuses a level range the loop in GenerateContours would not
-// finish, or would finish with more than MaxLevels levels.
+// contourLevels lists the levels from minLevel to maxLevel, and refuses a list
+// of more than MaxLevels or one that would never end.
 //
-// The count alone does not catch every endless loop: a raster whose cells all
-// hold 1e300 has a range of zero, and a level that does not advance never
-// leaves it. Both conditions are written so that a NaN bound is refused.
-func checkLevelCount(bandName string, minLevel, maxLevel, interval float64) error {
-	if maxLevel < minLevel {
-		return nil // no level at all
-	}
-
-	fits := (maxLevel-minLevel)/interval < MaxLevels
-	advances := minLevel+interval > minLevel && maxLevel+interval > maxLevel
-
-	if fits && advances {
-		return nil
-	}
-
-	return fmt.Errorf(
+// It takes the steps rather than dividing the range by the interval, because
+// the sums are rounded: near 2^53 adding 1 dB advances from one level and
+// stalls at the next, and at 1e300 it stalls at once, while the quotient says
+// that a few steps are enough.
+func contourLevels(bandName string, minLevel, maxLevel, interval float64) ([]float64, error) {
+	refusal := fmt.Errorf(
 		"%w: band %q from %g dB to %g dB at an interval of %g dB gives more than %d; "+
 			"use a larger interval, or check the raster for damaged cells if that range is implausible",
 		ErrTooManyLevels, bandName, minLevel, maxLevel, interval, MaxLevels,
 	)
+
+	if math.IsNaN(minLevel) || math.IsNaN(maxLevel) || math.IsNaN(interval) {
+		return nil, refusal
+	}
+
+	var levels []float64
+
+	for level := minLevel; level <= maxLevel; {
+		if len(levels) == MaxLevels {
+			return nil, refusal
+		}
+
+		levels = append(levels, level)
+
+		next := level + interval
+		if next <= level {
+			return nil, refusal
+		}
+
+		level = next
+	}
+
+	return levels, nil
 }
 
 // contoursForLevel builds the projected contour lines of a single level for one band.
