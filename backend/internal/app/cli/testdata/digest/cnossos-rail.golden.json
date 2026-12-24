@@ -2,11 +2,11 @@
   "standard": "cnossos-rail",
   "fixture": "phase11/rail_model.geojson",
   "files": {
-    "cnossos-rail.bin": "sha256:c7ee5f5f95b2a8b316ac9414effeaea54bb9798454ddd59a8be92244fee4ba26 bytes=3536",
+    "cnossos-rail.bin": "sha256:65e18f2d310a26bc4b96c003d49338be9acc570622f54cacf39504c400fdec47 bytes=3536",
     "cnossos-rail.json": "sha256:06bd719c4ef108a9671aeaf85da3f7b8038f593228dd6a3b9c8e1c5440273b17 bytes=349",
-    "receivers.csv": "sha256:a4421be0146391f74ff7bc307264ff0af495a28bed860c647ecd5ff58454c37e bytes=20796",
-    "receivers.json": "sha256:bcc85fa2b41cdb9a2332e398e48ee99f8025891e255f7d4d5deed6597e0bd412 bytes=37018",
-    "run-summary.json": "sha256:dcba677e41f46390c499b92a111320207679eaf0dbd1792ec53a2bcca471f36a bytes=355"
+    "receivers.csv": "sha256:0c8030e96807994132a23f89e9258b8b68a38061095113ad8eecee1f55652a5d bytes=20861",
+    "receivers.json": "sha256:2a643b822c8db7167fe9415bb439a17be04057337c84bc9f3ff6da0e9123dbea bytes=37083",
+    "run-summary.json": "sha256:a01c09e477e2aa5f7ccdfdf13daf1af396d12c845d3ad30970ebdb08fa34467b bytes=355"
   },
   "run_summary": {
     "compute_crs": "EPSG:25832",
@@ -14,7 +14,7 @@
     "grid_height": 13,
     "grid_width": 17,
     "model_version": "baseline-preview-rail-v2",
-    "output_hash": "f06181660561e6c76b388a3d0c34f73cb6d1208abb661e75c90f492fc7244edc",
+    "output_hash": "e4342d7fc792a96138c9ceedcec64d321afac23076de19c34cf73c3097bbf146",
     "project_crs": "EPSG:25832",
     "receiver_count": 221,
     "receiver_mode": "auto-grid",

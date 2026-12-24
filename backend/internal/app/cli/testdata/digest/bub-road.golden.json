@@ -2,11 +2,11 @@
   "standard": "bub-road",
   "fixture": "phase14/bub_road_model.geojson",
   "files": {
-    "bub-road.bin": "sha256:8cf1fbdc34392048a5470959e03937ecce947ff8a0130299b645ebf3d9d16581 bytes=1680",
+    "bub-road.bin": "sha256:b4582d7f804e81cc2fd2a18d5a24b3aa7b24c22d20d4d54ffebb71ec2143e4c6 bytes=1680",
     "bub-road.json": "sha256:44332ee11d20e7392bdfc85679bbeb64f64e72d319890b083c9c4259847e90e1 bytes=345",
-    "receivers.csv": "sha256:78900897f0220cb9db65133038a5cd588afaffc67d3f9f6af112f07c4c3f6355 bytes=9904",
-    "receivers.json": "sha256:323a5b30953a9aa0b82f6f27b8a4274ab631450323a0715f8ef1fc8c9144a90d bytes=17658",
-    "run-summary.json": "sha256:98b5e4dd017ea7fec1a04dd0060566293fb779097f07d35d3db7a5b62db36edb bytes=362"
+    "receivers.csv": "sha256:4ab2538f4b2a25bf9817fce64e515c623a069e10af1eaccb1160a0346c6efcaa bytes=9874",
+    "receivers.json": "sha256:f27f09078656298cafb450f82fa30a422a024106ee4e621342831481549a4514 bytes=17628",
+    "run-summary.json": "sha256:bbb1e66af779b2f0b246718fa9510e62c7d3d3c27b6288a01a9879c1656c518e bytes=362"
   },
   "run_summary": {
     "compute_crs": "EPSG:25832",
@@ -14,7 +14,7 @@
     "grid_height": 5,
     "grid_width": 21,
     "model_version": "baseline-preview-road-mapping-v2",
-    "output_hash": "5643aea84586c2260139373aac184fcbb14b9b037438800484260a46cf745dce",
+    "output_hash": "5a770fb78283efd853be971f846b88f0f85ba0cc5d00a03c64e4da55507358db",
     "project_crs": "EPSG:25832",
     "receiver_count": 105,
     "receiver_mode": "auto-grid",

@@ -30,8 +30,8 @@ Goal: unchanged inputs, standard/profile, and runtime config must produce reprod
 - The chosen strategy must be consistent across worker counts. `CompensatedSum` depends only on
   the order terms are added in, so it is as deterministic as the loop feeding it; the fixed
   partition order required below is what makes that order stable.
-- `acoustics.EnergySum` is the shared energetic sum of dB levels: it skips NaN, infinite and silent
-  terms and returns -999 when nothing is left. Two sums are declared exceptions to that contract,
+- `acoustics.EnergySum` is the shared energetic sum of dB levels: it is compensated, skips NaN,
+  infinite and silent terms, and returns -999 when nothing is left. Two sums are declared exceptions to that contract,
   each pinned by tests, and must not be replaced by it:
   - `schall03.EnergeticSumLevels` uses -Inf for silence. No terms, or only -Inf terms, give -Inf; a
     NaN or +Inf term gives NaN. The module converts -Inf to -999 at its output boundary.

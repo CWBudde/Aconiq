@@ -74,22 +74,15 @@ func TestEnergySumFollowsTheSilenceContract(t *testing.T) {
 	}
 }
 
-// TestEnergySumLosesTermsAnUncompensatedSumMustLose pins the one place where
-// the helper's arithmetic is knowingly weaker than docs/policies/determinism.md
-// §3 asks for, so that the deviation has a test rather than only a comment.
-//
-// It builds the case the policy names: many small terms accumulated onto a
-// total large enough that each one falls off the bottom of the mantissa. A
-// plain `sum += term` loses every single one of them; Neumaier compensation
-// would not. See EnergySum's doc comment for why the compensated version is not
-// in place yet — when it is, this test inverts, and that inversion is the
-// signal that five golden snapshots have to move with it.
-func TestEnergySumLosesTermsAnUncompensatedSumMustLose(t *testing.T) {
+// TestEnergySumKeepsTermsAPlainSumLoses holds EnergySum to the compensated
+// reduction docs/policies/determinism.md §3 asks for, on the case the policy
+// names: many small terms added to a total so large that each one falls off the
+// bottom of the mantissa.
+func TestEnergySumKeepsTermsAPlainSumLoses(t *testing.T) {
 	t.Parallel()
 
-	// 160 dB is 1e16 of energy, whose ulp is 2. Adding 1e0 to it rounds back to
-	// 1e16 every time, so summing one loud level and two thousand quiet ones
-	// uncompensated returns exactly the loud level.
+	// 160 dB is 1e16 of energy, whose ulp is 2. Adding 1 to it rounds back to
+	// 1e16 every time, so a plain sum returns exactly the loud level.
 	levels := make([]float64, 0, 2001)
 	levels = append(levels, 160)
 
@@ -98,16 +91,44 @@ func TestEnergySumLosesTermsAnUncompensatedSumMustLose(t *testing.T) {
 	}
 
 	got := EnergySum(levels)
+	want := 10 * math.Log10(1e16+2000)
 
-	if got != 160 {
-		t.Fatalf("EnergySum = %v, want exactly 160: the uncompensated total drops every quiet term", got)
+	if got <= 160 {
+		t.Fatalf("EnergySum = %v: the quiet terms were lost", got)
 	}
 
-	// What a compensated reduction over the same terms in the same order would
-	// have returned instead. The gap is ~8.7e-13 dB.
-	compensated := 10 * math.Log10(1e16+2000)
-	if compensated <= got {
-		t.Fatalf("the fixture no longer demonstrates the loss: compensated %v, uncompensated %v", compensated, got)
+	// One ulp at 160 dB is 2.8e-14, and the terms are worth 8.7e-13 together.
+	if math.Abs(got-want) > 6e-14 {
+		t.Fatalf("EnergySum = %v, want %v", got, want)
+	}
+}
+
+// Energies too large for a float64 are +Inf, not the NaN the compensation makes
+// of Inf - Inf.
+func TestEnergySumOverflowsToInfinity(t *testing.T) {
+	t.Parallel()
+
+	for _, levels := range [][]float64{
+		{3100},           // the conversion overflows
+		{3100, 60, 3100}, // and stays overflowed
+		{3082, 3082},     // each energy is finite, their sum is not
+	} {
+		if got := EnergySum(levels); !math.IsInf(got, 1) {
+			t.Errorf("EnergySum(%v) = %v, want +Inf", levels, got)
+		}
+	}
+}
+
+// A level that is summed alone must not be pushed above itself where a reader
+// rounds up to whole dB against a limit.
+func TestEnergySumOfOneWholeLevelDoesNotRoundUp(t *testing.T) {
+	t.Parallel()
+
+	for level := 30; level <= 100; level++ {
+		got := EnergySum([]float64{float64(level)})
+		if math.Ceil(got) != float64(level) {
+			t.Errorf("EnergySum of %d dB alone = %v, which rounds up to %v", level, got, math.Ceil(got))
+		}
 	}
 }
 

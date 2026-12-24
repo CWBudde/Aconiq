@@ -2,11 +2,11 @@
   "standard": "rls19-road",
   "fixture": "phase17/rls19_road_model.geojson",
   "files": {
-    "receivers.csv": "sha256:880e60a2d767f9d9dc43aecc0dc6c2cfe2388f93e976342ae5f09324282a2e6c bytes=9584",
-    "receivers.json": "sha256:f841c00c4ed9265612ed673703fdeb9ac1d8318c1ec72a8022bba8d361000906 bytes=19333",
-    "rls19-road.bin": "sha256:3013a2624c445cd516728be869c6093dfec4730045a29258dc4ef3ba829faafa bytes=2720",
+    "receivers.csv": "sha256:57732eabf5ef9ed1cea6e6f91168bae6cdf6fd2939a5ec4cad5a234d53e1ad6f bytes=9579",
+    "receivers.json": "sha256:864e0de4acfa908221991720929ba2e9bfc5bbe48d5d5a58a333c87667ae7cd1 bytes=19328",
+    "rls19-road.bin": "sha256:b229bad4e320bf5caa4c2029453f926eebd2a71b66e814ffffdb3d890653f4fb bytes=2720",
     "rls19-road.json": "sha256:0c0181092a2bf44a32a9eaeb9d8a5da36b5a2762db94f2f128dffaa509ee9424 bytes=351",
-    "run-summary.json": "sha256:42a956756510f3e1fa9222ed6d8ab75b48d3065e6b83961c7e4d74bee192090f bytes=423"
+    "run-summary.json": "sha256:7029b1473ced135d24a3adc01181d24c1aa391afaba6eebe988b3794f2732cf6 bytes=423"
   },
   "run_summary": {
     "compute_crs": "EPSG:25832",
@@ -14,7 +14,7 @@
     "grid_height": 10,
     "grid_width": 17,
     "model_version": "builtin-rls19-2019-v1",
-    "output_hash": "fcf4068048fee299f1ce2ad579957406ee3cbe6181d9479749e40184b91e3905",
+    "output_hash": "13d28177b24e694e8d01f6471efde2b3b4268a2376ff37848dcb3fb0f88ac6a4",
     "parking_source_count": 0,
     "project_crs": "EPSG:25832",
     "receiver_count": 170,

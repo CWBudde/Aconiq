@@ -2,11 +2,11 @@
   "standard": "bub-industry",
   "fixture": "phase12/industry_model.geojson",
   "files": {
-    "bub-industry.bin": "sha256:2ea14f5cada7b036ad2d1d5d589138124e828ed58f4941ea91d0dab018bfb30a bytes=896",
+    "bub-industry.bin": "sha256:f8f023ed8c5ff9bc0004a851f9788ac936cd92235e8a30d505dc98d29764fa7f bytes=896",
     "bub-industry.json": "sha256:0ba03adcb828fdbceba357b0f79e5f9af630f15e9d79b102f5f80323ca0b3102 bytes=346",
-    "receivers.csv": "sha256:0f096e6b3dbe8648b7525b2f59884090af333a901c6c98210611dd9befe23031 bytes=5219",
-    "receivers.json": "sha256:08441bdaaa89b216651705da66dd1b2ecae9787bd16628e85270779683e4da10 bytes=9396",
-    "run-summary.json": "sha256:e93418784a7050b47f4d6e23fd3a1467a841c35944d408a9220042c8c7228437 bytes=356"
+    "receivers.csv": "sha256:170de20767aee620fc0cc988b326b3b58260b851208df89ce0d4382f03d299fd bytes=5227",
+    "receivers.json": "sha256:e3d1e87cf9f2f3d6f89842244af52b80fa26a1bd04a3616e4ff2fcf60c0b5f41 bytes=9404",
+    "run-summary.json": "sha256:cced2b99da4922d7758bb5a7d21e05bde73a2647cec8f71bcae117c468e96468 bytes=356"
   },
   "run_summary": {
     "compute_crs": "EPSG:25832",
@@ -14,7 +14,7 @@
     "grid_height": 7,
     "grid_width": 8,
     "model_version": "baseline-preview-industry-v2",
-    "output_hash": "46529293edd7ded460ca8b5fc2c9815f25c0d4e15526513f0e7510babfe6705c",
+    "output_hash": "c7e2c479a8ecb8f042fdc91c1b16d875bac75b1cee5a8063e07214a537a3aa88",
     "project_crs": "EPSG:25832",
     "receiver_count": 56,
     "receiver_mode": "auto-grid",

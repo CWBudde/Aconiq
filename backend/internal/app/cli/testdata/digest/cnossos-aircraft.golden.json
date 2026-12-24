@@ -2,11 +2,11 @@
   "standard": "cnossos-aircraft",
   "fixture": "phase13/aircraft_model.geojson",
   "files": {
-    "cnossos-aircraft.bin": "sha256:d93c67585e0eb96e0c651e6b1202f423c7d85371256751443dc25ea2a0466ea5 bytes=6032",
+    "cnossos-aircraft.bin": "sha256:3884eed31e56b394b36f67bebf3da9e9d8d5c4e39c8a855131e1a2ab72c2839c bytes=6032",
     "cnossos-aircraft.json": "sha256:fb4bd3be7a31085e160a33bce8c1645cfd37e41de267245a07f5ba4b12390ce9 bytes=355",
-    "receivers.csv": "sha256:39399c459c3c6bb9ca35a97e5031ac1ef294af0e93c1f49cfb9ec7c906ae5335 bytes=35258",
-    "receivers.json": "sha256:85dfd5f6ceca50271085a57fe4a10955b196c650ea9d339a9b3bc9f69c3a4e05 bytes=62868",
-    "run-summary.json": "sha256:7975584cea56a47b0a0cb6afa1f43f95fb978d2a1abbffa0bfaf5a1c4b65fe66 bytes=359"
+    "receivers.csv": "sha256:4c61467e74b399a5f48fbded65c73c03ebdb1a9f8f130f54b9888ebdd68273a7 bytes=35271",
+    "receivers.json": "sha256:5f25d45b3ff8dea5a947e92c8fea809d4bd5b4956646404a4d34d67673bb4dd7 bytes=62881",
+    "run-summary.json": "sha256:0bc86a16bdabf7417b1ccbae0eef016cb6dd1bdfcc57e2704589b572d1556c29 bytes=359"
   },
   "run_summary": {
     "compute_crs": "EPSG:25832",
@@ -14,7 +14,7 @@
     "grid_height": 13,
     "grid_width": 29,
     "model_version": "baseline-preview-aircraft-v2",
-    "output_hash": "28cb1859c4515fc7bdad236b93e07519d1c79de03ffe7c7b1d73f2b9f73c3638",
+    "output_hash": "c0085fc8785d11bd240b3afcd46f6f6def8bc9d845235f00696a50266c9f25ee",
     "project_crs": "EPSG:25832",
     "receiver_count": 377,
     "receiver_mode": "auto-grid",

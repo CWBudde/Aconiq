@@ -183,6 +183,14 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- **numeric**, **breaking** RLS-19, and the CNOSSOS, BUB, BUF and BEB modules: levels move in their
+  last digits, by at most 1.4e-13 dB over some 195,000 measured levels, none of which changed at 0.1 dB
+  or when rounded up to whole dB. The energetic sum (`acoustics.EnergySum`) no longer loses small terms
+  on a long sum, and it converts levels faster: an open-field run takes about a quarter less CPU time.
+  Result files and hashes differ from earlier runs. A level exactly on a boundary can fall on its
+  other side: it may display 0.1 dB differently, and `beb-exposure`, which compares unrounded levels,
+  may count a building's dwellings and persons in the next band or against a threshold differently.
+  Neither happened in the measured scenes. ISO 9613 and Schall 03 are unaffected.
 - `aconiq init --crs` refuses text that is no CRS (exit code 2, nothing is created) and warns about an
   EPSG code Aconiq has no transform for. `EPSG:<code>` and `WKT:<definition>` are accepted; existing
   projects are unaffected.

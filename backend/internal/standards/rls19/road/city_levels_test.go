@@ -18,13 +18,14 @@ import (
 // level here must still come out of it unchanged. Where the property tests
 // compare the searches path by path, this compares what a user reads.
 //
-// It has been rewritten twice, deliberately. Once when the acceptance test
+// It has been rewritten three times, deliberately. Once when the acceptance test
 // both searches share changed: a specular point a rounding past a facade end
 // now counts, and a two-bounce path through a corner does not (see
-// reflectionEndToleranceM). And once when a mirrored path came to be shielded
-// along its legs (legs.go), which moves levels and not paths. Both rewrites
+// reflectionEndToleranceM). Once when a mirrored path came to be shielded
+// along its legs (legs.go), which moves levels and not paths. And once when
+// acoustics.EnergySum became compensated, which moves the last digits. All three
 // ran on amd64, with the property tests holding the two searches to the same
-// paths.
+// paths; cityReferenceWalk does that for the very walks these goldens pin.
 
 // assertSourceSideGolden compares levels against a golden that the source-side
 // search wrote, and refuses to let `just update-golden` rewrite it.
@@ -135,4 +136,57 @@ func TestFullCityLevelsMatchTheSourceSideSearch(t *testing.T) {
 	levels := cityLevels(t, "full", fullCity(), 1, 1, SegmentLengthDistanceScaled)
 
 	assertSourceSideGolden(t, "city-levels-full.golden.json", levels)
+}
+
+// cityReferenceWalk compares the receiver-side search with the source-side one
+// on the Teilstücke the walk over a city reads: a sample, and every one of them
+// in the exhaustive run. The two walks differ in nothing but the paths they are
+// given, so the same paths in the same order are the same levels: it is what
+// lets a city golden that the production walk rewrote still stand for the
+// source-side search.
+func cityReferenceWalk(t *testing.T, spec citySpec, receivers int, segmentLengthM float64, mode SegmentLengthMode) {
+	t.Helper()
+
+	city := spec.build()
+
+	scene, err := prepareScene(city.sources, city.barriers, city.config(segmentLengthM, mode))
+	if err != nil {
+		t.Fatalf("prepare failed: %v", err)
+	}
+
+	comparison := newPathComparison(t, &scene.reflectors)
+	stride := exhaustiveStride(29)
+	count := 0
+
+	for _, receiver := range city.receivers[:receivers] {
+		for i := range scene.sources {
+			segments, _, _ := scene.sources[i].levelFor(receiver.Point)
+			for _, seg := range segments {
+				if count%stride == 0 {
+					comparison.check(seg.MidPoint, seg.MidZ+pointSourceHeightM, receiver.Point, receiver.HeightM, false)
+				}
+
+				count++
+			}
+		}
+	}
+
+	comparison.requireBothOrders()
+}
+
+func TestCityLevelsWalkTheReferencePaths(t *testing.T) {
+	t.Parallel()
+
+	cityReferenceWalk(t, smallCity(), 2, 6, SegmentLengthFixed)
+	cityReferenceWalk(t, smallCity(), 2, 1, SegmentLengthDistanceScaled)
+}
+
+func TestFullCityLevelsWalkTheReferencePaths(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv("ACONIQ_EXHAUSTIVE_REFLECTION_CHECK") != "1" {
+		t.Skip("set ACONIQ_EXHAUSTIVE_REFLECTION_CHECK=1 to walk the full city")
+	}
+
+	cityReferenceWalk(t, fullCity(), 1, 1, SegmentLengthDistanceScaled)
 }

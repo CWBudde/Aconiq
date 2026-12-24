@@ -3,8 +3,8 @@
     "receiver": "r-0-0",
     "lr_day": "78.300993",
     "lr_night": "71.834356",
-    "lr_day_bits": "4053934379d76d34",
-    "lr_night_bits": "4051f56617bee63c",
+    "lr_day_bits": "4053934379d76d36",
+    "lr_night_bits": "4051f56617bee63a",
     "segment_mode": "fixed",
     "segment_length_m": "6",
     "city": "small"
@@ -23,7 +23,7 @@
     "receiver": "r-0-0",
     "lr_day": "78.308326",
     "lr_night": "71.841689",
-    "lr_day_bits": "405393bb9ceed195",
+    "lr_day_bits": "405393bb9ceed196",
     "lr_night_bits": "4051f5de3ad64a9a",
     "segment_mode": "distance_scaled",
     "segment_length_m": "1",
@@ -34,7 +34,7 @@
     "lr_day": "77.074949",
     "lr_night": "70.608312",
     "lr_day_bits": "405344cbf5d2e48a",
-    "lr_night_bits": "4051a6ee93ba5d8d",
+    "lr_night_bits": "4051a6ee93ba5d8e",
     "segment_mode": "distance_scaled",
     "segment_length_m": "1",
     "city": "small"

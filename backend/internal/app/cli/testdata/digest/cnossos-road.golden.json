@@ -2,11 +2,11 @@
   "standard": "cnossos-road",
   "fixture": "phase10/road_model.geojson",
   "files": {
-    "cnossos-road.bin": "sha256:b9ead54ab25ee05f7e4b9bb65e07852542497cfababbddbde751d623d96a0f87 bytes=2640",
+    "cnossos-road.bin": "sha256:6267296d46c3372979a122a984af1f2ab99ed3ae2716a222c06049d3c8170fa0 bytes=2640",
     "cnossos-road.json": "sha256:f608444e16d8e53a71483d85469cf693919f9d2617bbdcd36cd6882bff147892 bytes=349",
-    "receivers.csv": "sha256:ba5310bcdbc4812c0247ba9f86e7efd91de77c6f64f85ed8e9bec607aa672dac bytes=15428",
-    "receivers.json": "sha256:b7f3f25ad9a5c295b0318c7a119cfb94c905aec4e7bb93de6aad017c796d6c5c bytes=27562",
-    "run-summary.json": "sha256:601240a16db75fa9e5938d3a98bceec3ca50d6a4f471e143aa17ec08b20d1605 bytes=355"
+    "receivers.csv": "sha256:ccbcb5150b6c4ec481433dbfdb2266b4baa11ded0f18f686ca220833135df448 bytes=15416",
+    "receivers.json": "sha256:b0f0c51a7da87d6a2b70ffe47c048ae20d7baa90926e085dc1c52927958ce5d7 bytes=27550",
+    "run-summary.json": "sha256:014b51179d4ff27cf6fcf11d815a6ce0891ffe90e17204d974ce5994ae8777ce bytes=355"
   },
   "run_summary": {
     "compute_crs": "EPSG:25832",
@@ -14,7 +14,7 @@
     "grid_height": 11,
     "grid_width": 15,
     "model_version": "baseline-preview-road-v2",
-    "output_hash": "41402460485f5fcfae6e8ddc8fa5bfd0580748440a660b551ae74f6da75c9cd0",
+    "output_hash": "d4c4f311a6fadeabda68354934a7921d191900c43d9a8c61665051e1c9f9a384",
     "project_crs": "EPSG:25832",
     "receiver_count": 165,
     "receiver_mode": "auto-grid",

@@ -43,14 +43,13 @@ func BenchmarkEnergySum(b *testing.B) {
 	}
 }
 
-// BenchmarkLevelToEnergy isolates the single operation that dominates
-// EnergySum, so the Pow-versus-Exp question is answered without the loop and
-// the guards around it.
+// BenchmarkLevelToEnergy compares math.Pow with the math.Exp that EnergySum
+// uses, on the single operation that dominates it, without the loop and the
+// guards around it.
 //
 // math.Pow(10, x) has no base-10 fast path: it is Frexp/Modf/Log/Exp/Sqrt/Ldexp.
-// math.Exp(x * Ln10/10) is one Exp. The two differ by about one ulp, which is
-// why this is a measurement here and a deliberate, declared numerics change
-// elsewhere — never a quiet substitution.
+// math.Exp(x * Ln10/10) is one Exp. The two differ by about one ulp, so
+// swapping one for the other in a module moves its levels.
 func BenchmarkLevelToEnergy(b *testing.B) {
 	const ln10Over10 = math.Ln10 / 10
 
