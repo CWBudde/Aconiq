@@ -3,6 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { API_BASE_URL_OVERRIDE_KEY } from "@/api/mode";
+import { queryClient } from "@/api/query-client";
+import { queryKeys } from "@/api/query-keys";
 import { DEFAULT_TILE_URL, TILE_URL_OVERRIDE_KEY } from "@/map/tile-source";
 import { BASEMAP_STORAGE_KEY, basemapLabel } from "@/map/basemap";
 import { LAYER_VISIBILITY_STORAGE_KEY } from "@/map/map-preferences";
@@ -120,6 +122,27 @@ describe("SettingsPage", () => {
     expect(
       screen.getByRole("heading", { name: m.settings_category_app() }),
     ).toBeInTheDocument();
+  });
+
+  it("drops what the previous server answered when the endpoint changes", async () => {
+    const reportKey = queryKeys.artifacts.blob("art-1");
+    await openConnection();
+
+    const field = settingsField(m.label_api_base_url());
+    queryClient.setQueryData(reportKey, new Blob(["first server"]));
+    fireEvent.change(within(field).getByLabelText(m.label_api_base_url()), {
+      target: { value: "http://127.0.0.1:9999" },
+    });
+    fireEvent.click(
+      within(field).getByRole("button", { name: m.action_save_changes() }),
+    );
+    expect(queryClient.getQueryData(reportKey)).toBeUndefined();
+
+    queryClient.setQueryData(reportKey, new Blob(["second server"]));
+    fireEvent.click(
+      within(field).getByRole("button", { name: m.action_reset_to_default() }),
+    );
+    expect(queryClient.getQueryData(reportKey)).toBeUndefined();
   });
 
   it("saves and clears the advanced API endpoint override", async () => {

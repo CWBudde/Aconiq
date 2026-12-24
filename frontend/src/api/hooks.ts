@@ -199,6 +199,9 @@ export function useArtifactBytes(artifactId: string | null) {
  * `networkMode: "always"` because the API normally runs on this machine, and
  * browser mode asks no server at all. The default pauses the query while the
  * browser reports no network, which reads as a report that never loads.
+ *
+ * `retry: false` for the same reason: a retry waits until the page is visible
+ * again, and the tab a report is opened in hides this one.
  */
 function artifactBlobQuery(artifactId: string) {
   return queryOptions({
@@ -206,6 +209,7 @@ function artifactBlobQuery(artifactId: string) {
     queryFn: () => backend.getArtifactBlob(artifactId),
     staleTime: Infinity,
     networkMode: "always",
+    retry: false,
   });
 }
 

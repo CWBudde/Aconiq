@@ -8,8 +8,9 @@ import { m } from "@/i18n/messages";
  * but a frame prints as one clipped page, and a `sandbox` directive is ignored
  * in a `<meta>`. So the report is the page, and no script runs in it at all:
  * `default-src 'none'` covers script elements, event handler attributes,
- * `javascript:` URLs, frames, plugins and every request. The report template
- * needs its inline styles and nothing else.
+ * `javascript:` URLs, frames, plugins and everything the page would load. It
+ * does not stop the tab from being navigated away, by a link or a meta refresh.
+ * The report template needs its inline styles and nothing else.
  *
  * A `<meta>` policy holds only for what is parsed after it. That is why this
  * is put in front of the report's first byte rather than into its `<head>`: a

@@ -611,6 +611,16 @@ describe("useArtifactBlob and fetchArtifactBlob", () => {
     );
   });
 
+  // A retry waits for this page to be visible, and the report's own tab hides
+  // it: the tab would show "loading" instead of the failure.
+  it("report a failure at once, without a retry", async () => {
+    const fetchMock = vi.fn(() => Promise.reject(new TypeError("refused")));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchArtifactBlob("failing")).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   // The API is on this machine: "offline" says nothing about reaching it, and
   // react-query's default would leave the report loading until a network is
   // back.
