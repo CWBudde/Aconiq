@@ -486,6 +486,29 @@ func anySliceToStrings(value any) []string {
 	return out
 }
 
+// An interval too small for the run's levels is the user's to change, so it is
+// refused as their input rather than as an internal failure. It used to keep the
+// export running until the memory was gone.
+func TestExportRefusesAContourIntervalThatGivesTooManyLevels(t *testing.T) {
+	t.Parallel()
+
+	projectDir := t.TempDir()
+
+	mustRunCLI(t, "--project", projectDir, "init", "--name", "Tiny interval", "--crs", "EPSG:25832")
+	mustRunCLI(t, "--project", projectDir, "import", "--input", testdataPath(t, "phase8", "model.geojson"))
+	mustRunCLI(t, "--project", projectDir, "run", "--standard", "dummy-freefield",
+		"--param", "grid_resolution_m=10", "--param", "grid_padding_m=0")
+
+	for _, format := range []string{"contour-geojson", "contour-gpkg"} {
+		err := runCLI("--project", projectDir, "export", "--format", format, "--contour-interval", "1e-300")
+
+		var appErr *domainerrors.AppError
+		if !errors.As(err, &appErr) || appErr.Kind != domainerrors.KindUserInput {
+			t.Errorf("%s: error %v, want a user-input refusal", format, err)
+		}
+	}
+}
+
 // Every file `--format` writes has to reach the manifest. Before this it
 // reached `export-summary.json` and nothing else: no ArtifactRef meant no id,
 // and `GET /api/v1/artifacts/{id}/content` had nothing to serve, so the

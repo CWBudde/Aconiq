@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aconiq/backend/internal/domain/project"
@@ -400,5 +401,26 @@ func TestOpenAPIDocumentsRunContours(t *testing.T) {
 		if _, exists := schemas[name]; !exists {
 			t.Errorf("expected %s schema in the openapi document", name)
 		}
+	}
+}
+
+// An interval this small used to keep the request running until the server was
+// out of memory. The refusal is the contour package's own sentence.
+func TestRunContoursEndpointRefusesAnIntervalThatGivesTooManyLevels(t *testing.T) {
+	t.Parallel()
+
+	store := mustStore(t, "Contours Tiny Interval")
+	run := seedRunWithRaster(t, store, contourFixtureGeoreference())
+
+	rec := getContours(t, NewHandler(store, nil), "/api/v1/runs/"+run.ID+"/contours?interval=1e-300")
+
+	assertErrorCode(t, rec, http.StatusBadRequest, errorCodeBadRequest)
+
+	var response errorResponse
+
+	decodeResponse(t, rec.Body.Bytes(), &response)
+
+	if !strings.Contains(response.Error.Message, contour.ErrTooManyLevels.Error()) {
+		t.Errorf("message %q does not carry the contour package's refusal", response.Error.Message)
 	}
 }

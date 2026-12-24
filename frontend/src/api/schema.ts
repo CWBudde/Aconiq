@@ -2861,7 +2861,7 @@ export interface operations {
     getRunContours: {
         parameters: {
             query?: {
-                /** @description dB step between contour levels. Must be positive; omitted it defaults to the EU END convention. */
+                /** @description dB step between contour levels. Must be positive and give at most 1000 levels per band; omitted it defaults to the EU END convention. */
                 interval?: number;
                 /** @description CRS to return the contours in, as an EPSG identifier. Defaults to `EPSG:4326`. The response always names the CRS it is actually in. */
                 crs?: string;
@@ -2884,7 +2884,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContourResult"];
                 };
             };
-            /** @description Missing run ID, a non-positive or unparseable `interval`, or a `crs` that is not a recognised identifier (`bad_request`); or a CRS at either end carries no EPSG code, so the contours cannot be moved into it (`crs_not_projectable`, the same code POST /api/v1/transform answers with for the same cause). A different `crs` on the same run answers. */
+            /** @description Missing run ID, a non-positive or unparseable `interval`, one so small that a band would be traced at more than 1000 levels, or a `crs` that is not a recognised identifier (`bad_request`); or a CRS at either end carries no EPSG code, so the contours cannot be moved into it (`crs_not_projectable`, the same code POST /api/v1/transform answers with for the same cause). A different `crs` on the same run answers. */
             400: {
                 headers: {
                     [name: string]: unknown;

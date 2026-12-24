@@ -25,6 +25,9 @@ Status date: 2026-03-06
   transform from receiver coordinates for sidecars written before the
   georeference existed. That is not a gap: a raster does not carry the receiver
   table inference reads.
+- A band that range and interval would trace at more than 1,000 levels
+  (`contour.MaxLevels`) is refused (`ErrTooManyLevels`) by every caller. Only a
+  tiny interval or a damaged cell gets there, and neither would ever finish.
 
 2. Receiver tables: **CSV + JSON selected for v1**
 

@@ -56,6 +56,17 @@ type Options struct {
 // DefaultInterval is 5 dB per EU Environmental Noise Directive convention.
 const DefaultInterval = 5.0
 
+// MaxLevels is how many levels one band may be traced at (owner decision,
+// 2026-12-22). A run's levels span some hundred decibels, so only a tiny
+// interval or a damaged raster reaches it.
+const MaxLevels = 1000
+
+// ErrTooManyLevels is a level range and an interval that give more than
+// MaxLevels levels. Without the refusal the request never ends: an interval of
+// 1e-300 dB takes the process's memory first, and at the magnitude of a damaged
+// cell such as 1e300 adding the interval no longer changes the level at all.
+var ErrTooManyLevels = errors.New("too many contour levels")
+
 // GenerateContours generates ISO-band contour lines from a raster using marching squares.
 func GenerateContours(raster *results.Raster, gt GeoTransform, opts Options) ([]Line, error) {
 	if raster == nil {
@@ -87,6 +98,11 @@ func GenerateContours(raster *results.Raster, gt GeoTransform, opts Options) ([]
 
 		minLevel, maxLevel := contourLevelRange(opts, dataMin, dataMax)
 
+		err = checkLevelCount(bandName, minLevel, maxLevel, opts.Interval)
+		if err != nil {
+			return nil, err
+		}
+
 		for level := minLevel; level <= maxLevel; level += opts.Interval {
 			allContours = append(allContours, contoursForLevel(grid, meta, gt, level, bandName)...)
 		}
@@ -117,8 +133,7 @@ func contourBandName(meta results.RasterMetadata, band int) string {
 //
 // No cell is non-finite, and this function relies on it: a NaN would fail every
 // comparison in marching squares, the nodata test included, and a +Inf would
-// become the top of the level range, so the level loop in GenerateContours would
-// never end. results.Raster guarantees it — Set and Fill refuse such a value,
+// become the top of the level range. results.Raster guarantees it — Set and Fill refuse such a value,
 // and DecodeRaster and LoadRaster read a stored one as nodata. meta.NoData is
 // finite too, because results.NewRaster refuses one that is not, so the equality
 // test in appendCellSegments holds for every cell written here.
@@ -170,6 +185,31 @@ func contourLevelRange(opts Options, dataMin float64, dataMax float64) (float64,
 	}
 
 	return minLevel, maxLevel
+}
+
+// checkLevelCount refuses a level range the loop in GenerateContours would not
+// finish, or would finish with more than MaxLevels levels.
+//
+// The count alone does not catch every endless loop: a raster whose cells all
+// hold 1e300 has a range of zero, and a level that does not advance never
+// leaves it. Both conditions are written so that a NaN bound is refused.
+func checkLevelCount(bandName string, minLevel, maxLevel, interval float64) error {
+	if maxLevel < minLevel {
+		return nil // no level at all
+	}
+
+	fits := (maxLevel-minLevel)/interval < MaxLevels
+	advances := minLevel+interval > minLevel && maxLevel+interval > maxLevel
+
+	if fits && advances {
+		return nil
+	}
+
+	return fmt.Errorf(
+		"%w: band %q from %g dB to %g dB at an interval of %g dB gives more than %d; "+
+			"use a larger interval, or check the raster for damaged cells if that range is implausible",
+		ErrTooManyLevels, bandName, minLevel, maxLevel, interval, MaxLevels,
+	)
 }
 
 // contoursForLevel builds the projected contour lines of a single level for one band.

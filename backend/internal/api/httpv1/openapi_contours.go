@@ -1,6 +1,8 @@
 package httpv1
 
 import (
+	"strconv"
+
 	"github.com/aconiq/backend/internal/report/contour"
 )
 
@@ -29,11 +31,12 @@ func openapiRunContourPathItems() map[string]any {
 						"schema":      map[string]any{"type": "string"},
 					},
 					{
-						"name":        "interval",
-						"in":          "query",
-						"required":    false,
-						"description": "dB step between contour levels. Must be positive; omitted it defaults to the EU END convention.",
-						"schema":      map[string]any{"type": "number", "default": contour.DefaultInterval},
+						"name":     "interval",
+						"in":       "query",
+						"required": false,
+						"description": "dB step between contour levels. Must be positive and give at most " +
+							strconv.Itoa(contour.MaxLevels) + " levels per band; omitted it defaults to the EU END convention.",
+						"schema": map[string]any{"type": "number", "default": contour.DefaultInterval},
 					},
 					{
 						"name":     "crs",
@@ -56,8 +59,9 @@ func openapiRunContourPathItems() map[string]any {
 						},
 					},
 					"400": openapiErrorResponse(
-						"Missing run ID, a non-positive or unparseable `interval`, or a `crs` that is not a " +
-							"recognised identifier (`" + errorCodeBadRequest + "`); or a CRS at either end " +
+						"Missing run ID, a non-positive or unparseable `interval`, one so small that a band " +
+							"would be traced at more than " + strconv.Itoa(contour.MaxLevels) + " levels, or a `crs` " +
+							"that is not a recognised identifier (`" + errorCodeBadRequest + "`); or a CRS at either end " +
 							"carries no EPSG code, so the contours cannot be moved into it (`" +
 							errorCodeCRSNotProjectable + "`, the same code POST /api/v1/transform answers with " +
 							"for the same cause). A different `crs` on the same run answers.",
