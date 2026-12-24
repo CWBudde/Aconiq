@@ -19,6 +19,7 @@ import (
 	"github.com/aconiq/backend/internal/buildinfo"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
+	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/jsonio"
 )
 
@@ -27,6 +28,7 @@ const (
 	// the scenario or standard profile unset.
 	defaultScenarioID      = "default"
 	defaultStandardProfile = "default"
+	defaultCRS             = "EPSG:4326"
 )
 
 // Store persists project metadata and run provenance in the local project folder.
@@ -96,7 +98,9 @@ func (s Store) Exists() (bool, error) {
 	return false, domainerrors.New(domainerrors.KindInternal, "projectfs.Exists", "stat project manifest", err)
 }
 
-// Init creates a v1 project manifest and required local folders.
+// Init creates a v1 project manifest and required local folders. An empty crs
+// means the default; text that names no CRS is refused before anything is
+// created.
 func (s Store) Init(name string, crs string) (project.Project, error) {
 	exists, err := s.Exists()
 	if err != nil {
@@ -105,6 +109,15 @@ func (s Store) Init(name string, crs string) (project.Project, error) {
 
 	if exists {
 		return project.Project{}, domainerrors.New(domainerrors.KindUserInput, "projectfs.Init", "project already initialized: "+s.manifestPath(), nil)
+	}
+
+	if crs == "" {
+		crs = defaultCRS
+	}
+
+	err = validateCRS(crs)
+	if err != nil {
+		return project.Project{}, err
 	}
 
 	err = os.MkdirAll(s.root, 0o750)
@@ -129,10 +142,6 @@ func (s Store) Init(name string, crs string) (project.Project, error) {
 
 	if name == "" {
 		name = filepath.Base(s.root)
-	}
-
-	if crs == "" {
-		crs = "EPSG:4326"
 	}
 
 	now := time.Now().UTC()
@@ -175,6 +184,24 @@ func (s Store) Init(name string, crs string) (project.Project, error) {
 	}
 
 	return proj, nil
+}
+
+// validateCRS refuses text that names no CRS a new project could be in. An EPSG
+// code this build has no transform for is accepted, and so is a WKT identifier:
+// a project can compute in either as long as nothing has to be transformed.
+func validateCRS(crs string) error {
+	const hint = "expected EPSG:<code> or WKT:<definition>"
+
+	parsed, err := geo.ParseCRS(crs)
+	if err != nil {
+		return domainerrors.New(domainerrors.KindUserInput, "projectfs.Init", fmt.Sprintf("invalid project CRS %q (%s)", crs, hint), err)
+	}
+
+	if strings.HasPrefix(parsed.ID, "EPSG:") && parsed.EPSGCode() <= 0 {
+		return domainerrors.New(domainerrors.KindUserInput, "projectfs.Init", fmt.Sprintf("invalid project CRS %q (an EPSG code is a positive number)", crs), nil)
+	}
+
+	return nil
 }
 
 // Load reads and decodes the project manifest.
