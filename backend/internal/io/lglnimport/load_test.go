@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -234,5 +236,54 @@ func TestContainsCentroidIncludesEdges(t *testing.T) {
 		if got := bb.Contains(tc.p); got != tc.want {
 			t.Errorf("Contains(%v) = %v, want %v", tc.p, got, tc.want)
 		}
+	}
+}
+
+// A power loss can leave a damaged file under a tile's final name. The next
+// import fetches that tile again instead of failing on it for good.
+func TestLoadFetchesADamagedCachedTileAgain(t *testing.T) {
+	t.Parallel()
+
+	tile := cityGMLTile(t, fixtureBuilding{id: "DENI_inside", lon: 9.740, lat: 52.375, height: 12})
+
+	for name, damaged := range map[string][]byte{
+		"cut off":     []byte(tile[:len(tile)/2]),
+		"zero-filled": make([]byte, len(tile)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var f *fixture
+
+			f = newFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+				writePage(t, w, []map[string]any{
+					item("LoD2_32_550_5803_1_ni", "2024-06-12", f.tiles.URL+"/a.gml"),
+				}, "")
+			}, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tile))
+			})
+
+			cache := t.TempDir()
+			cached := filepath.Join(cache, "LoD2_32_550_5803_1_ni_2024-06-12.gml")
+
+			err := os.WriteFile(cached, damaged, 0o600)
+			if err != nil {
+				t.Fatalf("damage the cache: %v", err)
+			}
+
+			result, err := f.client().Load(context.Background(), hannover, cache)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+
+			if len(result.Collection.Features) != 1 || f.tileHits.Load() != 1 {
+				t.Errorf("%d buildings after %d downloads, want 1 after 1", len(result.Collection.Features), f.tileHits.Load())
+			}
+
+			healed, err := os.ReadFile(cached)
+			if err != nil || string(healed) != tile {
+				t.Errorf("the cache still holds the damaged tile (%v)", err)
+			}
+		})
 	}
 }

@@ -1383,7 +1383,7 @@ editing several of its files rather than one package of its own.
       SoundPLAN terrain, LGLN tiles), `WriteVia` a path (the three GeoPackage exports, which SQLite
       opens itself). Three constraints are live. **Only the manifest, the model and the terrain are
       fsynced** (owner, 2026-12-22), through `WriteFileSynced` and `StageSynced`, at about 6 ms a file
-      on an M5; the LGLN tile cache no longer is. **The mode is a parameter**, because these writers
+      on an M5; the LGLN tile cache no longer is, so `loadTile` fetches a damaged one again. **The mode is a parameter**, because these writers
       did not all create 0600 files and an export must stay readable to the group that could read it.
       And **`cli.runProfiles` keeps its own temporary file**, which is open for as long as the run.
 - [x] **The god files are split.** (2026-10-05, #92) `handler.go`, `openapi.go`, `report.go`,

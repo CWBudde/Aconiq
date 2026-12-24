@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -407,4 +408,22 @@ func fileMode(t *testing.T, path string) os.FileMode {
 	}
 
 	return info.Mode().Perm()
+}
+
+// A filesystem without a flush must not make a project unwritable; a flush that
+// failed must still fail the write.
+func TestCannotSyncTellsAMissingFlushFromAFailedOne(t *testing.T) {
+	t.Parallel()
+
+	for _, errno := range []syscall.Errno{syscall.ENOTSUP, syscall.EINVAL, syscall.ENOTTY} {
+		if !cannotSync(&os.PathError{Op: "sync", Path: "x", Err: errno}) {
+			t.Errorf("%v is taken for a failed flush", errno)
+		}
+	}
+
+	for _, err := range []error{nil, syscall.EIO, syscall.ENOSPC} {
+		if cannotSync(err) {
+			t.Errorf("%v is taken for a filesystem without a flush", err)
+		}
+	}
 }

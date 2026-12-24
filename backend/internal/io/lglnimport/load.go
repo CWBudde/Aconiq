@@ -54,12 +54,7 @@ func (c *Client) Load(ctx context.Context, bb BBox, cacheDir string) (Result, er
 	seen := make(map[string]struct{})
 
 	for _, tile := range tiles {
-		path, _, fetchErr := c.FetchTile(ctx, tile, cacheDir)
-		if fetchErr != nil {
-			return Result{}, fetchErr
-		}
-
-		features, skipped, tileErr := tileBuildings(path, tile, bb)
+		features, skipped, tileErr := c.loadTile(ctx, tile, bb, cacheDir)
 		if tileErr != nil {
 			return Result{}, tileErr
 		}
@@ -81,6 +76,34 @@ func (c *Client) Load(ctx context.Context, bb BBox, cacheDir string) (Result, er
 	}
 
 	return result, nil
+}
+
+// loadTile fetches one tile and reads its buildings. A cached tile that cannot
+// be read is fetched once more: the cache is not flushed to disk, so a power
+// loss can leave a damaged file under a tile's final name, and without this
+// every later import of the area would fail on it.
+func (c *Client) loadTile(ctx context.Context, tile Tile, bb BBox, cacheDir string) ([]modelgeojson.GeoJSONFeature, map[string]int, error) {
+	path, cached, err := c.FetchTile(ctx, tile, cacheDir)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	features, skipped, err := tileBuildings(path, tile, bb)
+	if err == nil || !cached {
+		return features, skipped, err
+	}
+
+	removeErr := os.Remove(path)
+	if removeErr != nil {
+		return nil, nil, errors.Join(err, fmt.Errorf("remove the cached tile: %w", removeErr))
+	}
+
+	path, _, err = c.FetchTile(ctx, tile, cacheDir)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return tileBuildings(path, tile, bb)
 }
 
 // tileBuildings parses one cached tile and returns its buildings inside bb,

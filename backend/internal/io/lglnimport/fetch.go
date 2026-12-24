@@ -81,7 +81,8 @@ func (c *Client) download(ctx context.Context, t Tile, path string) error {
 // store streams body into a temporary file in the cache and renames it to
 // path once the whole body is in, within the size cap. On any failure the
 // temporary file is removed. It is not flushed to disk: a tile the machine lost
-// to a power cut can be downloaded again.
+// to a power cut can be downloaded again, and loadTile does so for one that was
+// left damaged.
 func (c *Client) store(ctx context.Context, id string, body io.Reader, path string) error {
 	err := atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
 		n, err := io.Copy(w, io.LimitReader(body, c.maxTileBytes+1))

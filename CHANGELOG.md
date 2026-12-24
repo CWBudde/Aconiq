@@ -292,7 +292,8 @@ with results produced after them.
   written to a temporary file that replaces the old one only once it is complete.
 - The project manifest, the model and the terrain are flushed to disk when they are saved, so a power
   loss cannot leave them empty. Results, reports, exports and caches are not, because they can be
-  produced again; that now includes downloaded LGLN tiles.
+  produced again; that now includes downloaded LGLN tiles, and a cached tile that turns out damaged is
+  downloaded once more.
 - With `aconiq serve --api-token`, the export page's HTML report preview and "Open in browser" work.
   The report is fetched with the token and shown from a blob URL; the token never appears in a URL.
 

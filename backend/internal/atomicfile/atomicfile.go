@@ -47,6 +47,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 )
@@ -54,6 +55,10 @@ import (
 // createAttempts bounds the search for an unused temporary name, as
 // os.CreateTemp bounds its own.
 const createAttempts = 10000
+
+// errWindowsInvalidFunction is ERROR_INVALID_FUNCTION. Only on Windows: the same
+// number is EPERM elsewhere.
+const errWindowsInvalidFunction = syscall.Errno(1)
 
 // WriteFile replaces path with data through a temporary file in the same
 // directory, so a reader sees either the old bytes or the new ones.
@@ -275,7 +280,7 @@ func (s *Staged) Commit() error {
 // network share must stay writable there, as it was before anything was synced.
 func syncFile(file *os.File) error {
 	err := file.Sync()
-	if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
+	if cannotSync(err) {
 		return nil
 	}
 
@@ -284,6 +289,17 @@ func syncFile(file *os.File) error {
 	}
 
 	return nil
+}
+
+// cannotSync reports whether err says that the filesystem has no flush, rather
+// than that a flush failed. Drivers do not agree on the code: beside the ones
+// errors.ErrUnsupported covers, EINVAL is POSIX's, ENOTTY is what some macOS
+// drivers answer F_FULLFSYNC with, and Windows has ERROR_INVALID_FUNCTION.
+func cannotSync(err error) bool {
+	return errors.Is(err, errors.ErrUnsupported) ||
+		errors.Is(err, syscall.EINVAL) ||
+		errors.Is(err, syscall.ENOTTY) ||
+		(runtime.GOOS == "windows" && errors.Is(err, errWindowsInvalidFunction))
 }
 
 // syncDir flushes a rename in dir. It is best effort: the new file is already
