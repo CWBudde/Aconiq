@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/aconiq/backend/internal/geo/terrain"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 // degreeGridTerrain stands in for a DTM imported into a geographic project:
@@ -47,7 +48,7 @@ func TestTerrainInComputeCRSTransformsTheQuery(t *testing.T) {
 
 	inner := hamburgDegreeTerrain()
 
-	wrapped, err := newTerrainInComputeCRS(inner, computeProjection{
+	wrapped, err := newTerrainInComputeCRS(inner, modules.Projection{
 		ProjectCRS: "EPSG:4326", ComputeCRS: "EPSG:25832", Applied: true,
 	})
 	if err != nil {
@@ -76,7 +77,7 @@ func TestTerrainInComputeCRSTransformsTheQuery(t *testing.T) {
 func TestTerrainInComputeCRSStillReportsAMiss(t *testing.T) {
 	t.Parallel()
 
-	wrapped, err := newTerrainInComputeCRS(hamburgDegreeTerrain(), computeProjection{
+	wrapped, err := newTerrainInComputeCRS(hamburgDegreeTerrain(), modules.Projection{
 		ProjectCRS: "EPSG:4326", ComputeCRS: "EPSG:25832", Applied: true,
 	})
 	if err != nil {
@@ -97,7 +98,7 @@ func TestTerrainInComputeCRSIsNotAppliedWhenTheModelDidNotMove(t *testing.T) {
 
 	inner := hamburgDegreeTerrain()
 
-	wrapped, err := newTerrainInComputeCRS(inner, computeProjection{
+	wrapped, err := newTerrainInComputeCRS(inner, modules.Projection{
 		ProjectCRS: "EPSG:25832", ComputeCRS: "EPSG:25832", Applied: false,
 	})
 	if err != nil {
@@ -112,7 +113,7 @@ func TestTerrainInComputeCRSIsNotAppliedWhenTheModelDidNotMove(t *testing.T) {
 func TestTerrainInComputeCRSPassesNilThrough(t *testing.T) {
 	t.Parallel()
 
-	wrapped, err := newTerrainInComputeCRS(nil, computeProjection{
+	wrapped, err := newTerrainInComputeCRS(nil, modules.Projection{
 		ProjectCRS: "EPSG:4326", ComputeCRS: "EPSG:25832", Applied: true,
 	})
 	if err != nil {
@@ -132,7 +133,7 @@ func TestTerrainInComputeCRSReportsTheArtifactsOwnExtent(t *testing.T) {
 
 	inner := hamburgDegreeTerrain()
 
-	wrapped, err := newTerrainInComputeCRS(inner, computeProjection{
+	wrapped, err := newTerrainInComputeCRS(inner, modules.Projection{
 		ProjectCRS: "EPSG:4326", ComputeCRS: "EPSG:25832", Applied: true,
 	})
 	if err != nil {

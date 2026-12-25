@@ -1327,7 +1327,7 @@ describe("RunPage heading order", () => {
  * The progress timeline is parsed out of the raw run log by a pure function
  * the page does not export, so these drive it through `RunDetail` — the only
  * caller — with log lines shaped like the ones the CLI actually writes
- * (`backend/internal/app/run/pipeline.go`, `modules.go`). Asserting on
+ * (`backend/internal/app/run/pipeline.go`, `backend/internal/standards/modules`). Asserting on
  * the rendered steps rather than on the parser keeps them true when the parser
  * moves into a module of its own.
  */

@@ -7,21 +7,14 @@ import (
 
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/facadeset"
-	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
-	"github.com/aconiq/backend/internal/results"
 	"github.com/aconiq/backend/internal/standards/framework"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
-// The keys a run with facade receivers adds to provenance metadata and the run
-// summary. Each count is written only when it is non-zero, so a run without
-// facade receivers records what it always did.
-const (
-	facadeProposedCountKey      = "facade_proposed_count"
-	facadeAssumedHeightCountKey = "facade_assumed_height_count"
-	facadeRejectedCountKey      = "facade_rejected_count"
-	allowUnconfirmedKey         = "allow_unconfirmed"
-)
+// allowUnconfirmedKey records in provenance that a run was let through over
+// receivers or sources nobody has confirmed.
+const allowUnconfirmedKey = "allow_unconfirmed"
 
 // FacadeRequest is the facade part of a run request: the --facade-* flags and
 // the opt-in.
@@ -36,89 +29,18 @@ type FacadeRequest struct {
 	AllowUnconfirmed bool `json:"allow_unconfirmed"`
 }
 
-// receiverSet is the receiver set a run computes at, as far as it is settled
-// before the standard's module runs. For an automatic grid that is only the
-// mode — the grid depends on the module's sources. For custom and facade
-// receivers it is the whole set, read or generated once by the pipeline, so
-// every module, the estimate and the gate see the same points.
-type receiverSet struct {
-	mode string
-
-	// listed is the set of a custom or facade run, in the order it is
-	// computed in.
-	listed []geo.PointReceiver
-
-	// facade holds the facade attributes of the listed receivers that carry
-	// any, by receiver id.
-	facade map[string]facadeset.Attributes
-
-	proposed      int
-	assumedHeight int
-	rejected      int
-
-	// sourceProposed and sourceRejected are the model's sources a review
-	// left in unconfirmed and left out (withSources). They ride here because
-	// these counts are what provenance and the run summary are stamped from.
-	sourceProposed int
-	sourceRejected int
-
-	// metadata is what provenance.json records about the set beyond its mode.
-	metadata map[string]string
-}
-
-// isListed reports whether the set is a list of points rather than a grid, so
-// the run writes a receiver table and no raster.
-func (s receiverSet) isListed() bool {
-	return s.mode == ReceiverModeCustom || s.mode == ReceiverModeFacade
-}
-
 // facadeListed is the set as facadeset counts and gates it.
-func (s receiverSet) facadeListed() facadeset.Listed {
-	return facadeset.Listed{Receivers: s.listed, Facade: s.facade}
+func facadeListed(set modules.ReceiverSet) facadeset.Listed {
+	return facadeset.Listed{Receivers: set.Listed, Facade: set.Facade}
 }
 
-// tableRecord adds a receiver's facade attributes to its table row. They go in
-// only as a complete set — rule, facade and storey — because that is the one
-// shape results.ReceiverTable accepts; a partial set stays in the model.
-func (s receiverSet) tableRecord(record results.ReceiverRecord) results.ReceiverRecord {
-	attrs, ok := s.facade[record.ID]
-	if !ok || !attrs.Complete() {
-		return record
-	}
-
-	key := attrs.Facade
-	storey := *attrs.Storey
-	record.PlacementRule = attrs.PlacementRule
-	record.Storey = &storey
-	record.Facade = &results.ReceiverFacade{
-		BuildingRef: key.BuildingRef,
-		Part:        key.Part,
-		Ring:        key.Ring,
-		Edge:        key.Edge,
-		From:        [2]float64{key.From.X, key.From.Y},
-		To:          [2]float64{key.To.X, key.To.Y},
-	}
-
-	return record
-}
-
-// decorateSummary stamps the counts of unconfirmed and rejected facade points
-// onto a run summary.
-func (s receiverSet) decorateSummary(summary map[string]any) {
-	for key, count := range s.counts() {
+// recordCounts writes the set's non-zero review counts into its provenance
+// metadata.
+func recordCounts(set modules.ReceiverSet) {
+	for key, count := range set.Counts() {
 		if count > 0 {
-			summary[key] = count
+			set.Metadata[key] = strconv.Itoa(count)
 		}
-	}
-}
-
-func (s receiverSet) counts() map[string]int {
-	return map[string]int{
-		facadeProposedCountKey:      s.proposed,
-		facadeAssumedHeightCountKey: s.assumedHeight,
-		facadeRejectedCountKey:      s.rejected,
-		sourceProposedCountKey:      s.sourceProposed,
-		sourceRejectedCountKey:      s.sourceRejected,
 	}
 }
 
@@ -131,13 +53,13 @@ func resolveRunReceivers(
 	request FacadeRequest,
 	standard framework.ResolvedProfile,
 	model modelgeojson.Model,
-) (receiverSet, error) {
+) (modules.ReceiverSet, error) {
 	err := request.validateFor(mode)
 	if err != nil {
-		return receiverSet{}, err
+		return modules.ReceiverSet{}, err
 	}
 
-	set := receiverSet{mode: mode, metadata: map[string]string{}}
+	set := modules.ReceiverSet{Mode: mode, Metadata: map[string]string{}}
 
 	switch mode {
 	case ReceiverModeCustom:
@@ -149,24 +71,20 @@ func resolveRunReceivers(
 	}
 
 	if err != nil {
-		return receiverSet{}, err
+		return modules.ReceiverSet{}, err
 	}
 
-	set.proposed, set.assumedHeight = set.facadeListed().CountUnconfirmed()
+	set.Proposed, set.AssumedHeight = facadeListed(set).CountUnconfirmed()
 
-	err = facadeset.Gate(set.facadeListed(), standard, model, request.AllowUnconfirmed)
+	err = facadeset.Gate(facadeListed(set), standard, model, request.AllowUnconfirmed)
 	if err != nil {
-		return receiverSet{}, fmt.Errorf("facade receivers: %w", err)
+		return modules.ReceiverSet{}, fmt.Errorf("facade receivers: %w", err)
 	}
 
-	for key, count := range set.counts() {
-		if count > 0 {
-			set.metadata[key] = strconv.Itoa(count)
-		}
-	}
+	recordCounts(set)
 
 	if request.AllowUnconfirmed {
-		set.metadata[allowUnconfirmedKey] = "true"
+		set.Metadata[allowUnconfirmedKey] = "true"
 	}
 
 	return set, nil
@@ -200,20 +118,20 @@ func (r FacadeRequest) validateFor(mode string) error {
 
 // customReceiverSet reads the model's receivers and their facade properties,
 // through facadeset.Custom, which drops and counts the rejected ones.
-func customReceiverSet(set receiverSet, model modelgeojson.Model) (receiverSet, error) {
-	receivers, err := extractExplicitReceivers(model)
+func customReceiverSet(set modules.ReceiverSet, model modelgeojson.Model) (modules.ReceiverSet, error) {
+	receivers, err := modules.ExplicitReceivers(model)
 	if err != nil {
-		return receiverSet{}, err
+		return modules.ReceiverSet{}, fmt.Errorf("%w", err)
 	}
 
 	listed, rejected, err := facadeset.Custom(receivers, model)
 	if err != nil {
-		return receiverSet{}, fmt.Errorf("custom receivers: %w", err)
+		return modules.ReceiverSet{}, fmt.Errorf("custom receivers: %w", err)
 	}
 
-	set.listed = listed.Receivers
-	set.facade = listed.Facade
-	set.rejected = rejected
+	set.Listed = listed.Receivers
+	set.Facade = listed.Facade
+	set.Rejected = rejected
 
 	return set, nil
 }
@@ -222,23 +140,23 @@ func customReceiverSet(set receiverSet, model modelgeojson.Model) (receiverSet, 
 // buildings at the standard's placement rule, through facadeset.Generate, and
 // records the request in provenance.
 func generatedFacadeReceiverSet(
-	set receiverSet,
+	set modules.ReceiverSet,
 	request FacadeRequest,
 	standard framework.ResolvedProfile,
 	model modelgeojson.Model,
-) (receiverSet, error) {
+) (modules.ReceiverSet, error) {
 	listed, metadata, err := facadeset.Generate(facadeset.Request{
 		Buildings:        request.Buildings,
 		SpacingM:         request.SpacingM,
 		IncludeCourtyard: request.IncludeCourtyard,
 	}, standard.StandardID, model)
 	if err != nil {
-		return receiverSet{}, fmt.Errorf("facade receivers: %w", err)
+		return modules.ReceiverSet{}, fmt.Errorf("facade receivers: %w", err)
 	}
 
-	set.listed = listed.Receivers
-	set.facade = listed.Facade
-	maps.Copy(set.metadata, metadata)
+	set.Listed = listed.Receivers
+	set.Facade = listed.Facade
+	maps.Copy(set.Metadata, metadata)
 
 	return set, nil
 }

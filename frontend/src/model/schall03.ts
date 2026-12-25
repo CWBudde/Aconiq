@@ -1,6 +1,6 @@
 // Schall 03 (Anlage 2) property names and vocabularies, for the map editor.
 //
-// This mirrors backend/internal/app/run/extract_schall03_normative.go for
+// This mirrors backend/internal/standards/modules/extract_schall03_normative.go for
 // the property names and backend/internal/standards/schall03/vocabulary.go for
 // the enumerations; `schall03.test.ts` pins both against those files so the
 // editor cannot offer a name the extractor does not know.

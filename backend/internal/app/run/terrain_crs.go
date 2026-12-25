@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/aconiq/backend/internal/geo/terrain"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 // newTerrainInComputeCRS wraps a terrain model when the run computes in a CRS
@@ -14,9 +15,9 @@ import (
 // browser mode needs the same adaptation, and `cmd/wasm/main.go` is
 // `//go:build js && wasm` and therefore unreachable from `go test`. What this
 // function owns is the CLI's own fact — that a project's terrain is stored in
-// the project CRS, and that a run only moves it when resolveComputeModel
+// the project CRS, and that a run only moves it when modules.ResolveComputeModel
 // projected the model.
-func newTerrainInComputeCRS(model terrain.Model, projection computeProjection) (terrain.Model, error) {
+func newTerrainInComputeCRS(model terrain.Model, projection modules.Projection) (terrain.Model, error) {
 	if model == nil || !projection.Applied {
 		return model, nil
 	}

@@ -5,10 +5,10 @@ import (
 	"math"
 	"slices"
 
-	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/soundplanimport"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 // Where the raster comparison's calculation area came from, as recorded in the
@@ -96,7 +96,7 @@ func calcAreaFromModel(model modelgeojson.Model) (*soundplanimport.CalcArea, str
 
 		// At most one exists — calcAreaTracker in modelgeojson/validate.go
 		// refuses a second — so the first match is the only match.
-		rings, err := run.ParsePolygonCoordinates(feature.Coordinates)
+		rings, err := modules.ParsePolygonCoordinates(feature.Coordinates)
 		if err != nil {
 			// Falling back beats failing: the comparison still has an answer
 			// from the import report, and a model whose geometry cannot be
@@ -133,7 +133,7 @@ func calcAreaFromModel(model modelgeojson.Model) (*soundplanimport.CalcArea, str
 		// is no longer true is the reverse claim this comment used to make,
 		// that a save from the map drops it in every case; the passthrough
 		// carries the area's own properties through now.
-		baseElevationM, _, err := run.FeaturePropertyFloat(feature, "soundplan_base_elevation_m")
+		baseElevationM, _, err := modules.FeaturePropertyFloat(feature, "soundplan_base_elevation_m")
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf(
 				"calculation area %q: %v; base elevation read as 0", feature.ID, err,
@@ -170,7 +170,7 @@ type rasterCalcArea struct {
 // resolveRasterCalcArea picks the calculation area the raster comparison uses.
 //
 // The model's calc-area feature wins. It is the extent a run actually computes
-// over — calcAreaExtent (app/run/input.go) feeds it to resolveGridReceivers — so
+// over — calcAreaExtent (standards/modules/input.go) feeds it to resolveGridReceivers — so
 // synthesizing receivers over anything else compares a run against a grid it did
 // not use. The import report's CalcArea is the fallback, for a project carrying
 // no calc-area feature: one imported before `aconiq import --soundplan` emitted

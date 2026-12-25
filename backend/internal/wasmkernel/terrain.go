@@ -14,7 +14,7 @@ import (
 
 // ComputeProjection is the CRS pair a browser-mode request computed in.
 //
-// It mirrors `run.computeProjection` field for field, and its two CRS keys are
+// It mirrors `modules.Projection` field for field, and its two CRS keys are
 // spelled the way every other CRS on a wire in this project is spelled — the
 // same `project_crs`/`compute_crs` a run's provenance carries, and the same
 // snake_case `aconiq.transform` takes. The browser already resolved this before

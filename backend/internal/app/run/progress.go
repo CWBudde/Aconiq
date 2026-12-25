@@ -70,10 +70,10 @@ func newRunProgress(ctx context.Context, store projectfs.Store, runID string, lo
 	}
 }
 
-// start records that a walk over total receivers has begun, and writes the
+// Start records that a walk over total receivers has begun, and writes the
 // 0-of-total report. Calling it is what makes a report's estimate measure the
 // walk alone, not the model load and scene preparation before it.
-func (p *runProgress) start(total int) {
+func (p *runProgress) Start(total int) {
 	if p == nil {
 		return
 	}
@@ -88,11 +88,11 @@ func (p *runProgress) start(total int) {
 	p.write(0, total, p.startedAt)
 }
 
-// report is the road.ProgressFunc of a run. It may be called from any
+// Report is the road.ProgressFunc of a run. It may be called from any
 // goroutine; it must not be called concurrently with itself, which the
 // compute pools guarantee, but it locks regardless so a module that does not
 // cannot corrupt the feed.
-func (p *runProgress) report(done, total int) {
+func (p *runProgress) Report(done, total int) {
 	if p == nil {
 		return
 	}
@@ -123,7 +123,7 @@ func (p *runProgress) write(done, total int, now time.Time) {
 	p.lastAt = now
 	p.lastDone = done
 
-	p.log.addAtf(now, "computed %d of %d receivers", done, total)
+	p.log.AddAtf(now, "computed %d of %d receivers", done, total)
 
 	_ = p.store.WriteRunProgress(p.runID, projectfs.NewRunProgress(done, total, p.startedAt, now))
 

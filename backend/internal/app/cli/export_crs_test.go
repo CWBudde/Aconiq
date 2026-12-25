@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/domain/project"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 func writeProvenanceWithMetadata(t *testing.T, metadata map[string]string) string {
@@ -47,7 +47,7 @@ func TestComputeCRSFromProvenance(t *testing.T) {
 	}{
 		{
 			name: "a run that recorded one",
-			path: writeProvenanceWithMetadata(t, map[string]string{run.ProvenanceComputeCRSKey: "EPSG:25832"}),
+			path: writeProvenanceWithMetadata(t, map[string]string{modules.ProvenanceComputeCRSKey: "EPSG:25832"}),
 			want: "EPSG:25832",
 		},
 		{

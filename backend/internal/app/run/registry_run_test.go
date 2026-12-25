@@ -3,6 +3,7 @@ package run
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -144,4 +145,20 @@ func executeResolved(t *testing.T, store projectfs.Store, resolved Resolved) Res
 	}
 
 	return result
+}
+
+// cliTestdataPath names a file of the command line's testdata: the models and
+// digest goldens of the end-to-end tests, which this package reads too.
+func cliTestdataPath(t *testing.T, parts ...string) string {
+	t.Helper()
+
+	_, filePath, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve test file path")
+	}
+
+	base := filepath.Join(filepath.Dir(filePath), "..", "cli", "testdata")
+	all := append([]string{base}, parts...)
+
+	return filepath.Join(all...)
 }

@@ -1,6 +1,6 @@
 // RLS-19 §3.4 Parkplatz extraction for browser mode.
 //
-// This mirrors backend/internal/app/run/extract_rls19_parking.go property
+// This mirrors backend/internal/standards/modules/extract_rls19_parking.go property
 // for property and message for message. The two extractors feed the same
 // kernel, so a model that runs in the CLI must run in the browser and produce
 // the same scene; src/wasm/parking-vocabulary.test.ts pins the names against

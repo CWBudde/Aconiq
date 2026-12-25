@@ -18,7 +18,7 @@
 // startRun itself all run for real against the real kernel.
 //
 // The fixtures and goldens belong to the Go tree — see
-// backend/internal/app/run/parity_golden_test.go, which writes them through the
+// backend/internal/standards/modules/parity_golden_test.go, which writes them through the
 // CLI's own extraction. `just update-golden` regenerates them.
 
 import { readFileSync } from "node:fs";
@@ -55,7 +55,7 @@ import type {
 // fileURLToPath then refuses.
 const PARITY_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../backend/internal/app/run/testdata/parity",
+  "../../../backend/internal/standards/modules/testdata/parity",
 );
 
 const skipReason = kernelSkipReason();

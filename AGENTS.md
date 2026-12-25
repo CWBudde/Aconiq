@@ -228,7 +228,7 @@ worth knowing before writing browser-mode code:
   model itself, through `transform`, so a compute request reaches the kernel as bare numbers that
   name no CRS either. The caller is the only one who knows. A request computing over a loaded
   terrain must therefore also carry `projection` (`project_crs`, `compute_crs`, `applied`) — the
-  same pair `run.computeProjection` records — and is refused without it rather than answered from
+  same pair `modules.Projection` records — and is refused without it rather than answered from
   a grid queried in the wrong CRS. `terrain.InComputeCRS` is the wrapper both targets use.
 
 The logic behind all four lives in `internal/wasmkernel`, which carries **no build tag** so that a
@@ -243,7 +243,7 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 | `app/config/`               | Config resolution (project path, cache dir, log level, JSON output)                                                |
 | `app/logging/`              | Structured logging baseline and per-command run logging                                                            |
 | `app/projectio/`            | What commands and runs share about project files: paths, whole-file JSON writes, artifact refs                     |
-| `app/run/`                  | The run pipeline: request, model input, extraction per standard, compute, persistence, estimate; no cobra          |
+| `app/run/`                  | The run pipeline: request, inputs, receivers, run record, log, progress; names no standard and imports no cobra    |
 | `assessment/bimschv16/`     | 16. BImSchV threshold tables and receiver assessment; emitted into export bundles                                  |
 | `assessment/talaerm/`       | TA Lärm Beurteilungspegel, area categories, periods and export envelope (library only; no CLI wiring yet)          |
 | `buildinfo/`                | Release identity (version, commit, build date), stamped at link time, used by `--version` and provenance           |
@@ -274,9 +274,10 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 | `roadsplit/`                | A line road split into its two direction groups, offset by their lanes, traffic divided by the forward share       |
 | `runestimate/`              | Run-time estimate: stratified kernel probe, extrapolation, chunk-schedule replay; standards opt in via `Kernel`    |
 | `sourcereview/`             | Which sources a run computes: rejected ones left out, a normative run over proposed ones refused without opt-in    |
-| `standards/`                | The registry that assembles the standards modules the CLI can run                                                  |
+| `standards/`                | The registry of descriptors, built from `standards/modules`                                                        |
 | `standards/descriptorjson/` | The one JSON encoding of a standards descriptor, shared by the HTTP API and the WASM kernel                        |
 | `standards/framework/`      | Standard descriptors, parameter schemas, version/profile resolution, registry type                                 |
+| `standards/modules/`        | One registration per standard: its parameters, extraction, compute, estimate, provenance and result files          |
 | `standards/<module>/`       | Individual standards modules — see the evidence-tier warning below                                                 |
 | `wasmkernel/`               | What the WASM kernel can run and what its JS entry points do, build-tag-free so host tests can reach it            |
 
@@ -390,7 +391,7 @@ See `docs/result-containers-v1.md`.
 
 ### Standards Architecture
 
-Standards are plug-in modules under `internal/standards/`, registered centrally in `internal/standards/registry.go` and described through `internal/standards/framework` (descriptor, parameter schema, version/profile). Each module is independently testable. `internal/assessment/` holds German assessment logic (16. BImSchV, TA Lärm) that consumes computed levels rather than producing them.
+Standards are plug-in modules under `internal/standards/`, described through `internal/standards/framework` (descriptor, parameter schema, version/profile) and registered once, in `internal/standards/modules/registry.go`. That registration is a `modules.Module`: the descriptor plus everything a run needs of the standard. `standards.NewRegistry` publishes the descriptors of exactly those modules and refuses one that leaves a part out, and `internal/app/run` names no standard. Each module is independently testable. `internal/assessment/` holds German assessment logic (16. BImSchV, TA Lärm) that consumes computed levels rather than producing them.
 
 **A module's name does not tell you how much its output can be trusted.** The registry currently exposes 13 standard IDs as peers — `dummy-freefield`, `cnossos-road`, `cnossos-rail`, `cnossos-industry`, `cnossos-aircraft`, `bub-road`, `bub-rail`, `bub-industry`, `buf-aircraft`, `beb-exposure`, `iso9613`, `rls19-road`, `schall03` — but they sit at very different evidence tiers:
 

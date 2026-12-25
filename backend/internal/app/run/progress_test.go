@@ -38,12 +38,12 @@ func TestRunProgressThrottlesBetweenTheFirstAndTheLastReport(t *testing.T) {
 	}), store, runID, log)
 	progress.now = func() time.Time { return clock }
 
-	progress.start(10)
+	progress.Start(10)
 
 	for done := 1; done <= 10; done++ {
 		clock = clock.Add(400 * time.Millisecond)
 
-		progress.report(done, 10)
+		progress.Report(done, 10)
 	}
 
 	// 0 at start; then 400 ms per receiver against a one-second interval

@@ -197,7 +197,7 @@ assumed; see the debt pass below.
    79 findings the rule was hiding by then are fixed in code, not re-excluded. See
    [Parameter-binding pass](#parameter-binding-pass--2026-09-12) below.
 3. **JSON output-contract keys** (`internal/app/cli/`, `internal/api/httpv1/`,
-   `internal/report/export/`, and `internal/app/run/` since the run pipeline moved there; 29 findings). Group 1 above, unchanged: `run_id`, `status`,
+   `internal/report/export/`, `internal/app/run/` and `internal/standards/modules/` since the run pipeline moved there; 29 findings). Group 1 above, unchanged: `run_id`, `status`,
    `command`, `output_hash`, `receiver_count`, … are a public output contract emitted from
    `map[string]any` literals. Scoped to the emitting packages _and_ to the enumerated key set.
    PLAN.md Priority 7 (typed response payloads instead of map literals) owns the structural fix.

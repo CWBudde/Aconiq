@@ -10,6 +10,7 @@ import (
 	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/runestimate"
 	"github.com/aconiq/backend/internal/standards/framework"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 // writeEvidenceTier states the standard's tier to a person at a terminal. Under
@@ -43,16 +44,16 @@ func logRunCompleted(logger *slog.Logger, result run.Result) {
 func writeRunResult(w io.Writer, jsonMode bool, result run.Result) error {
 	if jsonMode {
 		return writeCommandOutput(w, true, map[string]any{
-			"command":           runCommandName,
-			"run_id":            result.RunID,
-			"status":            result.Status,
-			"scenario":          result.ScenarioID,
-			"standard":          result.Standard.ID,
-			"standard_version":  result.Standard.Version,
-			"standard_profile":  result.Standard.Profile,
-			run.EvidenceTierKey: string(result.EvidenceTier),
-			"provenance_path":   result.ProvenancePath,
-			"results_path":      result.ResultsPath,
+			"command":               runCommandName,
+			"run_id":                result.RunID,
+			"status":                result.Status,
+			"scenario":              result.ScenarioID,
+			"standard":              result.Standard.ID,
+			"standard_version":      result.Standard.Version,
+			"standard_profile":      result.Standard.Profile,
+			modules.EvidenceTierKey: string(result.EvidenceTier),
+			"provenance_path":       result.ProvenancePath,
+			"results_path":          result.ResultsPath,
 		})
 	}
 
@@ -68,13 +69,13 @@ func writeRunResult(w io.Writer, jsonMode bool, result run.Result) error {
 func writeRunEstimate(w io.Writer, jsonMode bool, standard framework.ResolvedProfile, estimate runestimate.Estimate) error {
 	if jsonMode {
 		return writeCommandOutput(w, true, map[string]any{
-			"command":           runCommandName,
-			"mode":              "estimate",
-			"standard":          standard.StandardID,
-			"standard_version":  standard.Version,
-			"standard_profile":  standard.Profile,
-			run.EvidenceTierKey: string(standard.EvidenceTier),
-			"estimate":          estimate,
+			"command":               runCommandName,
+			"mode":                  "estimate",
+			"standard":              standard.StandardID,
+			"standard_version":      standard.Version,
+			"standard_profile":      standard.Profile,
+			modules.EvidenceTierKey: string(standard.EvidenceTier),
+			"estimate":              estimate,
 		})
 	}
 

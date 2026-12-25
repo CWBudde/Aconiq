@@ -2052,7 +2052,7 @@ async function prepareRLS19Request(
   options: { maskFootprints: boolean },
 ) {
   // Project the whole workspace once, before anything reads a coordinate off
-  // it, mirroring `run.resolveComputeModel`. Never per builder:
+  // it, mirroring `modules.ResolveComputeModel`. Never per builder:
   // `buildParkingSources` computes a shoelace area in m² and a centroid, and
   // `resolveGridExtent` feeds a receiver grid whose padding and resolution are
   // metres by contract. Every one of them needs the model already in metres.
@@ -2121,7 +2121,7 @@ async function prepareRLS19Request(
       );
     }
     // Model order, not id order: `extractExplicitReceivers`
-    // (backend/internal/app/run/input.go) walks `model.Features` and keeps
+    // (backend/internal/standards/modules/input.go) walks `model.Features` and keeps
     // whatever order the model gives it. The receiver table's row order is
     // what `output_hash` is computed over, so sorting here made the same model
     // hash differently in the two targets.
