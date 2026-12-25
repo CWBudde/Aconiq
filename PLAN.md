@@ -736,8 +736,8 @@ be reused for it, or courtyards go dark.
 ### Open
 
 The geographic refusal is no longer written out twice. `crstransform.GeographicRefusal` is the
-one place that sentence exists; `resolveTarget` and `app/cli/run_crs.go` both call it, and
-`cli.TestGeographicRefusalReadsTheSameOnAllThreeSurfaces` compares CLI, API and kernel byte for
+one place that sentence exists; `resolveTarget` and `app/run/crs.go` both call it, and
+`run.TestGeographicRefusalReadsTheSameOnAllThreeSurfaces` compares CLI, API and kernel byte for
 byte at both refusal sites. Four things it leaves live:
 
 - **The CLI names the CRS as `geo.ParseCRS` canonicalises it**, not as the caller typed it. That
@@ -1070,8 +1070,8 @@ unless `max-same-issues: 0` is set. The true figure is 108, of which **47 are no
 number when the rule was first waved through**. All growth is in `_test.go` files, covered by a
 separate exclusion that was never part of the question. That is a growing test suite, not creeping
 exposure, and the opposite of G301. Recorded with the evidence and with what would overturn it in
-`docs/lint-triage.md`. **G702** at the run executor stands unchanged and is removed outright by
-Priority 7's "move the run pipeline out of `app/cli`".
+`docs/lint-triage.md`. **G702** at the run executor stands: API runs stay in a child process
+(Priority 7, owner decision).
 
 **FlatGeobuf.** The `Verify`-versus-`recover()` question answered itself: flatbuffers v23.5.26 ships
 no verifier — `grep "Verif"` over its `go/` package returns nothing — and the generated flatgeobuf
@@ -1103,16 +1103,16 @@ the page, or in its own tab behind a policy that runs no scripts.
 ## Priority 7 — Architecture: make standards actually pluggable
 
 `AGENTS.md` claims standards are plug-in modules. The dispatch is now one: `runModuleTable` in
-`app/cli` maps a standard id onto a `runModule`, nine of the thirteen built from a single generic
+`app/run` maps a standard id onto a `runModule`, nine of the thirteen built from a single generic
 `receiverRunModule[Opt, Src, Out]`, and `TestRunModuleTableMatchesTheRegistry` pins the table
 against the registry in both directions. The 562-line `switch` and its five-linter suppression are
-gone, and `run_pipeline.go` is 238 lines rather than 887.
+gone.
 
 What is not done is the half that makes the claim true. `framework.StandardDescriptor` still
-carries only metadata: the contract lives in `app/cli` because the halves it binds do — option
-parsing, extraction and persistence are all `app/cli` files, and `framework` cannot import them
-without a cycle. `internal/app/cli` is 13 014 non-test LOC, and adding a standard still means
-editing several of its files rather than one package of its own.
+carries only metadata: the contract lives in `app/run` because the halves it binds do — option
+parsing, extraction and persistence are all `app/run` files, and `framework` cannot import them
+without a cycle. Adding a standard still means editing several of its files rather than one package
+of its own.
 
 - [x] **The shared acoustics core is finished.** (2026-12-24, #176) `internal/acoustics` owns the END
       indicator model and `EnergySum`, with one pair of sentinels, `SilenceDB` and
@@ -1164,13 +1164,10 @@ editing several of its files rather than one package of its own.
       `docs/policies/determinism.md` §3 exempts; the outer one grows with the model. The asymmetry
       is now stated on the kernel so it is not “fixed” by someone who reads only half of it.
 - [ ] **Move the module contract into `framework` and register implementations.** The dispatch
-      exists and the switch is gone; what is still CLI-side is the contract. A standard's four
-      halves — its options (`run_options.go`), its extraction (`run_extract_*.go`), its compute
-      (its own package) and its persistence (`run_persist.go`) — are bound in `runModuleTable`
+      exists and the switch is gone; what is still in `app/run` is the contract. A standard's four
+      halves — its options (`options.go`), its extraction (`extract_*.go`), its compute
+      (its own package) and its persistence (`persist.go`) — are bound in `runModuleTable`
       instead of in the module itself, so `standards.NewRegistry` still registers bare descriptors.
-      This bullet and "move the run pipeline out of `app/cli`" below are one piece of work in two
-      orders: move the per-standard halves into `internal/standards/modules`, and the contract
-      follows them into `framework`.
       The output oracle stays what it is: `run_results_digest_test.go` runs every registered
       standard end to end twice and pins a SHA-256 over every file under
       `.noise/runs/<id>/results/`, plus the normalized `run-summary.json` and `provenance.json`,
@@ -1183,14 +1180,20 @@ editing several of its files rather than one package of its own.
       Owner decision (2026-12-22): the contract goes into a new `internal/standards/modules`, not into
       `framework`: it needs `facadeset`, which imports `framework`, and `wasmkernel` links
       `framework`. Today a standard is bound in up to five tables; one registration replaces them.
-- [ ] **Move the run pipeline out of `app/cli`** into `internal/engine` (or `internal/app/run`) as
-      `Run(ctx, store, req) (RunResult, error)`. Today `api/httpv1` reaches it by fork/exec'ing its
-      own binary (`handler.go:408-478`, parsing exit code 2 back into a typed error) — fork/exec
-      used as dependency inversion. Delete `newCLIProcessRunExecutor` once this lands.
-      Owner decision (2026-12-22): the pipeline moves to `internal/app/run`, but **API runs stay in a
-      child process**, with a typed JSON request and error instead of flags and stderr parsing. A panic
-      or an out-of-memory in one run must not end the server, and a run that ignores cancellation must
-      stay killable. `newCLIProcessRunExecutor` is therefore rewritten, not deleted.
+- [x] **The run pipeline is a package of its own, `internal/app/run`**, and imports no cobra.
+      (2026-12-25, #179) `app/cli` keeps the flags and the output; what both need of a project's files
+      is `internal/app/projectio`. Three constraints are live. **Error operations keep their `cli.…`
+      names**, because API clients read them; renaming them is a visible change. **The tests that drive
+      the commands stay in `app/cli`**, digest goldens included, so `app/run` reads their models and
+      goldens from there, while `testdata/parity` moved and the frontend reads it at its new path. And
+      **coverage counts a package's own tests only**, so the pipeline's share is what
+      `TestEveryRegisteredStandardRunsFromARequest` and the unit tests reach.
+- [ ] **Give the API's child process a typed exchange.** `api/httpv1` reaches the pipeline by starting
+      its own binary with flags and reading the refusal back off stderr.
+      Owner decision (2026-12-22): **API runs stay in a child process**, with a typed JSON request and
+      error instead of flags and stderr parsing. A panic or an out-of-memory in one run must not end
+      the server, and a run that ignores cancellation must stay killable. `newCLIProcessRunExecutor` is
+      therefore rewritten, not deleted; estimates go the same way.
 - [x] **The in-process manifest read-modify-write is serialised.** (2026-09-19, #74)
       Two constraints are live. **The `Handler` mutex must stay a pointer**: `mux.HandleFunc` takes
       a method value, which copies the `Handler` once per route, so a `sync.Mutex` value becomes
@@ -1318,11 +1321,11 @@ editing several of its files rather than one package of its own.
       tests reach its testdata by relative path** (`raster-bin.parity.test.ts`,
       `receiver-csv.parity.test.ts`), so moving it again breaks `fe-test`, not `go test`.
 - [x] **The commands take an explicit `app` struct**, not a value looked up in the context, and the
-      run core knows no cobra. (2026-12-25, #178) `resolveRun(req)` settles a plain `runRequest`;
-      `executeRun` and `estimateRun` take it with a store and return values, and only
-      `run_output.go` writes them out. Two constraints for the move below. **The two steps stay
+      run core knows no cobra. (2026-12-25, #178) `run.Resolve(req)` settles a plain `run.Request`;
+      `run.Execute` and `run.Estimate` take it with a store and return values, and only
+      `run_output.go` writes them out. Two constraints are live. **The two steps stay
       separate**, because the evidence tier is printed between them, before the project is opened.
-      And the defaults live in `newRunRequest`, filled in once: an emptied field is refused, not
+      And the defaults live in `run.NewRequest`, filled in once: an emptied field is refused, not
       defaulted.
 - [ ] Give `domain/errors` real reach into the domain. It appears in 20 files, essentially all at
       the CLI/API boundary, so classification is retrofitted at the edge instead of carried from
@@ -2684,7 +2687,7 @@ Three things it leaves live:
       checks" on this branch while the coverage was fine.
       Diagnosed rather than guessed. `go tool cover -func` reports **functions**, so it attributes
       nothing from a file holding only package-level declarations —
-      `internal/app/cli/run_modules_table.go` has zero top-level `func`s, being the `runModuleTable`
+      `internal/app/run/modules_table.go` has zero top-level `func`s, being the `runModuleTable`
       var of function literals. The profile carries 233 files, `-func` 232. The two numbers are
       therefore both correct over different populations, and the gap is the dropped file's weight:
       0.0048 pp on `main` (78.9048 exact vs 78.9 printed), 0.0638 pp here (79.1638 vs 79.1). `main`

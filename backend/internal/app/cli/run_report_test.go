@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/domain/project"
 )
 
@@ -21,7 +22,7 @@ func TestRunCompletionEventCarriesTheOutputHash(t *testing.T) {
 
 	var logs bytes.Buffer
 
-	logRunCompleted(slog.New(slog.NewJSONHandler(&logs, nil)), runResult{
+	logRunCompleted(slog.New(slog.NewJSONHandler(&logs, nil)), run.Result{
 		RunID:      "run-1",
 		Standard:   project.StandardRef{ID: "cnossos-road"},
 		OutputHash: outputHash,

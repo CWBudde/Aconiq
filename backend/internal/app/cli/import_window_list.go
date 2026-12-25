@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/facadeset"
 	"github.com/aconiq/backend/internal/geo"
@@ -27,7 +28,7 @@ func mergeWindowListIfGiven(cmd *cobra.Command, a *app, store projectfs.Store, p
 	}
 
 	return map[string]any{
-		"windows_input": relativePath(store.Root(), resolvePath(store.Root(), path)),
+		"windows_input": projectio.RelativePath(store.Root(), projectio.ResolvePath(store.Root(), path)),
 		"window_count":  count,
 	}, nil
 }
@@ -42,7 +43,7 @@ func mergeWindowListIfGiven(cmd *cobra.Command, a *app, store projectfs.Store, p
 func mergeWindowList(cmd *cobra.Command, a *app, store projectfs.Store, path string) (int, error) {
 	const op = "cli.import"
 
-	listPath := resolvePath(store.Root(), path)
+	listPath := projectio.ResolvePath(store.Root(), path)
 
 	rows, err := windowimport.ReadFile(listPath)
 	if err != nil {
@@ -77,12 +78,12 @@ func mergeWindowList(cmd *cobra.Command, a *app, store projectfs.Store, path str
 
 	windows, err := placeWindowRows(model, rows)
 	if err != nil {
-		return 0, domainerrors.New(domainerrors.KindUserInput, op, "window list "+relativePath(store.Root(), listPath), err)
+		return 0, domainerrors.New(domainerrors.KindUserInput, op, "window list "+projectio.RelativePath(store.Root(), listPath), err)
 	}
 
 	merged, replaced, err := facadeset.MergeWindows(model, windows, facadeset.ReplaceWindows)
 	if err != nil {
-		return 0, domainerrors.New(domainerrors.KindUserInput, op, "window list "+relativePath(store.Root(), listPath), err)
+		return 0, domainerrors.New(domainerrors.KindUserInput, op, "window list "+projectio.RelativePath(store.Root(), listPath), err)
 	}
 
 	_, err = store.SaveModelIf(&proj, merged, modelgeojson.Validate(merged), hash)
@@ -105,7 +106,7 @@ func mergeWindowList(cmd *cobra.Command, a *app, store projectfs.Store, path str
 		}
 	}
 
-	a.Logger.Info("window list merged", "list", relativePath(store.Root(), listPath),
+	a.Logger.Info("window list merged", "list", projectio.RelativePath(store.Root(), listPath),
 		"windows", len(windows), "sensitive", sensitive, "replaced", replaced)
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Windows imported: %d (%d sensitive, %d replaced)\n", len(windows), sensitive, replaced)

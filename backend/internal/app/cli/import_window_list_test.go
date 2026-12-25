@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/projectfs"
@@ -91,7 +92,7 @@ func TestImportWindowsAndRunAtThem(t *testing.T) {
 	// (its only window is rejected), the free west facade's; the party wall
 	// none. 1 + 3 × 3 + 2 × 3 = 16 points, all proposed.
 	args := facadeRunArgs(projectDir, "rls19-road",
-		"--receiver-mode", receiverModeFacade, "--facade-building", "a", "--facade-spacing-m", "4")
+		"--receiver-mode", run.ReceiverModeFacade, "--facade-building", "a", "--facade-spacing-m", "4")
 	requireErrorContaining(t, runCLI(args...), "16 proposed", "--allow-unconfirmed")
 
 	mustRunCLI(t, append(args, "--allow-unconfirmed")...)
@@ -134,7 +135,7 @@ func TestImportWindowsAndRunAtThem(t *testing.T) {
 	isoProject := facadeProject(t, facadeModel(buildingMaskPointSource, facadeHouses))
 	mustRunCLI(t, "--project", isoProject, "import", "--windows", writeWindowList(t, isoProject, "w.csv", houseAWindows))
 	mustRunCLI(t, facadeRunArgs(isoProject, "iso9613",
-		"--receiver-mode", receiverModeFacade, "--facade-building", "a", "--facade-spacing-m", "4", "--allow-unconfirmed")...)
+		"--receiver-mode", run.ReceiverModeFacade, "--facade-building", "a", "--facade-spacing-m", "4", "--allow-unconfirmed")...)
 
 	metadata, resultsDir = facadeRunOutputs(t, isoProject)
 	if metadata["facade_placement_rule"] != geo.PlacementTALaermWindow {

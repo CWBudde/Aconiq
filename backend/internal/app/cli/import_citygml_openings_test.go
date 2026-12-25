@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/citygmlimport"
@@ -87,7 +88,7 @@ func TestImportCityGMLLoD3Windows(t *testing.T) {
 	confirmSouthWindowAndAddASource(t, projectDir)
 
 	mustRunCLI(t, facadeRunArgs(projectDir, "iso9613",
-		"--receiver-mode", receiverModeFacade, "--facade-building", "Musterstraße 1", "--facade-spacing-m", "4")...)
+		"--receiver-mode", run.ReceiverModeFacade, "--facade-building", "Musterstraße 1", "--facade-spacing-m", "4")...)
 
 	_, resultsDir := facadeRunOutputs(t, projectDir)
 

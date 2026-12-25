@@ -21,7 +21,7 @@ Status date: 2026-03-06
 Two directories are exceptions to "the package that owns the tests owns its
 snapshots". Both are written by a Go test and read by a frontend test:
 
-- `backend/internal/app/cli/testdata/parity/` — `*.geojson` models and
+- `backend/internal/app/run/testdata/parity/` — `*.geojson` models and
   `*.golden.json` levels, written by `parity_golden_test.go` and read by
   `frontend/src/api/browser-parity.test.ts`, which checks that browser mode
   builds the same scene out of the same model that the CLI does.

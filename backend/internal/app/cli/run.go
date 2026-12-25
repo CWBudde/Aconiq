@@ -2,8 +2,11 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/aconiq/backend/internal/app/run"
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/runestimate"
 	"github.com/spf13/cobra"
@@ -23,7 +26,7 @@ func newRunCommand(a *app) *cobra.Command {
 	)
 
 	// The flags write into the request, and take their defaults from it.
-	req := newRunRequest()
+	req := run.NewRequest()
 
 	cmd := &cobra.Command{
 		Use:   runCommandName,
@@ -78,15 +81,15 @@ func newRunCommand(a *app) *cobra.Command {
 
 // runRunCommand is `aconiq run`: it settles the request, runs it and reports
 // what came of it.
-func runRunCommand(cmd *cobra.Command, a *app, req runRequest, rawParams []string) error {
+func runRunCommand(cmd *cobra.Command, a *app, req run.Request, rawParams []string) error {
 	store, resolved, err := openRun(cmd, a, req, rawParams)
 	if err != nil {
 		return err
 	}
 
-	result, err := executeRun(cmd.Context(), store, resolved)
+	result, err := run.Execute(cmd.Context(), store, resolved)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w", err)
 	}
 
 	logRunCompleted(a.Logger, result)
@@ -96,34 +99,34 @@ func runRunCommand(cmd *cobra.Command, a *app, req runRequest, rawParams []strin
 
 // runEstimateCommand is `aconiq run --estimate`: the same request, priced
 // instead of run.
-func runEstimateCommand(cmd *cobra.Command, a *app, req runRequest, rawParams []string, budget time.Duration) error {
+func runEstimateCommand(cmd *cobra.Command, a *app, req run.Request, rawParams []string, budget time.Duration) error {
 	store, resolved, err := openRun(cmd, a, req, rawParams)
 	if err != nil {
 		return err
 	}
 
-	estimate, err := estimateRun(cmd.Context(), store, resolved, budget)
+	estimate, err := run.Estimate(cmd.Context(), store, resolved, budget)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w", err)
 	}
 
-	return writeRunEstimate(cmd.OutOrStdout(), a.Config.JSONLogs, resolved.standard, estimate)
+	return writeRunEstimate(cmd.OutOrStdout(), a.Config.JSONLogs, resolved.Standard, estimate)
 }
 
 // openRun resolves the request, states its evidence tier and opens the project
 // it is for. How far the numbers about to be produced may be trusted is stated
 // before the run starts, not buried in the artifacts it leaves behind.
-func openRun(cmd *cobra.Command, a *app, req runRequest, rawParams []string) (projectfs.Store, resolvedRun, error) {
+func openRun(cmd *cobra.Command, a *app, req run.Request, rawParams []string) (projectfs.Store, run.Resolved, error) {
 	resolved, err := resolveRunFlags(a, req, rawParams)
 	if err != nil {
-		return projectfs.Store{}, resolvedRun{}, err
+		return projectfs.Store{}, run.Resolved{}, err
 	}
 
-	writeEvidenceTier(cmd.OutOrStdout(), a.Config.JSONLogs, resolved.standard)
+	writeEvidenceTier(cmd.OutOrStdout(), a.Config.JSONLogs, resolved.Standard)
 
 	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return projectfs.Store{}, resolvedRun{}, fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
+		return projectfs.Store{}, run.Resolved{}, fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	return store, resolved, nil
@@ -131,14 +134,40 @@ func openRun(cmd *cobra.Command, a *app, req runRequest, rawParams []string) (pr
 
 // resolveRunFlags completes a request with what only the command line knows,
 // the --param pairs and the cache directory, and resolves it.
-func resolveRunFlags(a *app, req runRequest, rawParams []string) (resolvedRun, error) {
+func resolveRunFlags(a *app, req run.Request, rawParams []string) (run.Resolved, error) {
 	params, err := parseKeyValueFlags(rawParams)
 	if err != nil {
-		return resolvedRun{}, err
+		return run.Resolved{}, err
 	}
 
 	req.Params = params
 	req.CacheDir = a.Config.CacheDir
 
-	return resolveRun(req)
+	resolved, err := run.Resolve(req)
+	if err != nil {
+		return run.Resolved{}, fmt.Errorf("%w", err)
+	}
+
+	return resolved, nil
+}
+
+func parseKeyValueFlags(values []string) (map[string]string, error) {
+	params := make(map[string]string, len(values))
+	for _, item := range values {
+		parts := strings.SplitN(item, "=", 2)
+		if len(parts) != 2 {
+			return nil, domainerrors.New(domainerrors.KindUserInput, "cli.parseKeyValueFlags", fmt.Sprintf("invalid --param %q (expected key=value)", item), nil)
+		}
+
+		key := strings.TrimSpace(parts[0])
+		value := strings.TrimSpace(parts[1])
+
+		if key == "" {
+			return nil, domainerrors.New(domainerrors.KindUserInput, "cli.parseKeyValueFlags", fmt.Sprintf("invalid --param %q (empty key)", item), nil)
+		}
+
+		params[key] = value
+	}
+
+	return params, nil
 }

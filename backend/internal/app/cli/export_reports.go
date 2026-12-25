@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/report/reporting"
@@ -37,12 +38,12 @@ func buildExportReports(in exportReportInputs, summary *exportSummary) ([]projec
 	}
 
 	if builtAssessment {
-		summary.GeneratedAssessments = []string{relativePath(in.bundleDir, assessmentPath)}
+		summary.GeneratedAssessments = []string{projectio.RelativePath(in.bundleDir, assessmentPath)}
 		reportArtifacts = append(reportArtifacts, project.ArtifactRef{
 			ID:        fmt.Sprintf("artifact-export-%s-assessment-16bimschv", in.exportID),
 			RunID:     in.run.ID,
 			Kind:      project.ArtifactKindExportAssessment16BImSchV,
-			Path:      relativePath(in.storeRoot, assessmentPath),
+			Path:      projectio.RelativePath(in.storeRoot, assessmentPath),
 			CreatedAt: nowUTC(),
 		})
 	}
@@ -83,13 +84,13 @@ func buildReportBundleArtifacts(
 	}
 
 	generatedReports := []string{
-		relativePath(in.bundleDir, reportBundle.ContextPath),
-		relativePath(in.bundleDir, reportBundle.MarkdownPath),
-		relativePath(in.bundleDir, reportBundle.HTMLPath),
-		relativePath(in.bundleDir, reportBundle.TypstPath),
+		projectio.RelativePath(in.bundleDir, reportBundle.ContextPath),
+		projectio.RelativePath(in.bundleDir, reportBundle.MarkdownPath),
+		projectio.RelativePath(in.bundleDir, reportBundle.HTMLPath),
+		projectio.RelativePath(in.bundleDir, reportBundle.TypstPath),
 	}
 	if reportBundle.PDFPath != "" {
-		generatedReports = append(generatedReports, relativePath(in.bundleDir, reportBundle.PDFPath))
+		generatedReports = append(generatedReports, projectio.RelativePath(in.bundleDir, reportBundle.PDFPath))
 	}
 
 	summary.GeneratedReports = dedupeAndSort(generatedReports)
@@ -99,28 +100,28 @@ func buildReportBundleArtifacts(
 			ID:        fmt.Sprintf("artifact-export-%s-report-context", in.exportID),
 			RunID:     in.run.ID,
 			Kind:      project.ArtifactKindExportReportContextJSON,
-			Path:      relativePath(in.storeRoot, reportBundle.ContextPath),
+			Path:      projectio.RelativePath(in.storeRoot, reportBundle.ContextPath),
 			CreatedAt: nowUTC(),
 		},
 		{
 			ID:        fmt.Sprintf("artifact-export-%s-report-markdown", in.exportID),
 			RunID:     in.run.ID,
 			Kind:      project.ArtifactKindExportReportMarkdown,
-			Path:      relativePath(in.storeRoot, reportBundle.MarkdownPath),
+			Path:      projectio.RelativePath(in.storeRoot, reportBundle.MarkdownPath),
 			CreatedAt: nowUTC(),
 		},
 		{
 			ID:        fmt.Sprintf("artifact-export-%s-report-html", in.exportID),
 			RunID:     in.run.ID,
 			Kind:      project.ArtifactKindExportReportHTML,
-			Path:      relativePath(in.storeRoot, reportBundle.HTMLPath),
+			Path:      projectio.RelativePath(in.storeRoot, reportBundle.HTMLPath),
 			CreatedAt: nowUTC(),
 		},
 		{
 			ID:        fmt.Sprintf("artifact-export-%s-report-typst", in.exportID),
 			RunID:     in.run.ID,
 			Kind:      project.ArtifactKindExportReportTypst,
-			Path:      relativePath(in.storeRoot, reportBundle.TypstPath),
+			Path:      projectio.RelativePath(in.storeRoot, reportBundle.TypstPath),
 			CreatedAt: nowUTC(),
 		},
 	}
@@ -130,7 +131,7 @@ func buildReportBundleArtifacts(
 			ID:        fmt.Sprintf("artifact-export-%s-report-pdf", in.exportID),
 			RunID:     in.run.ID,
 			Kind:      project.ArtifactKindExportReportPDF,
-			Path:      relativePath(in.storeRoot, reportBundle.PDFPath),
+			Path:      projectio.RelativePath(in.storeRoot, reportBundle.PDFPath),
 			CreatedAt: nowUTC(),
 		})
 	}

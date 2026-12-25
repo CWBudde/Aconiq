@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aconiq/backend/internal/app/config"
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/standards/framework"
 )
@@ -23,17 +24,17 @@ func TestARunNeedsOnlyARequest(t *testing.T) {
 	projectDir := facadeProject(t, facadeModel(facadeHouses, facadeRoad, facadeReceiver("r1", "")))
 	store, _ := loadProjectManifest(t, projectDir)
 
-	req := newRunRequest()
+	req := run.NewRequest()
 	req.StandardID = "rls19-road"
-	req.ReceiverMode = receiverModeCustom
+	req.ReceiverMode = run.ReceiverModeCustom
 	req.RunID = "run-from-a-request"
 
-	resolved, err := resolveRun(req)
+	resolved, err := run.Resolve(req)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 
-	estimate, err := estimateRun(t.Context(), store, resolved, 50*time.Millisecond)
+	estimate, err := run.Estimate(t.Context(), store, resolved, 50*time.Millisecond)
 	if err != nil {
 		t.Fatalf("estimate: %v", err)
 	}
@@ -46,7 +47,7 @@ func TestARunNeedsOnlyARequest(t *testing.T) {
 		t.Fatalf("the estimate created %d runs", count)
 	}
 
-	result, err := executeRun(t.Context(), store, resolved)
+	result, err := run.Execute(t.Context(), store, resolved)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -75,26 +76,6 @@ func TestARunNeedsOnlyARequest(t *testing.T) {
 	}
 }
 
-// The defaults fill the request in once, up front. A field emptied afterwards
-// is judged as empty: `--standard ""` is refused, not run as the default.
-func TestAnEmptiedRequestFieldIsNotDefaulted(t *testing.T) {
-	t.Parallel()
-
-	req := newRunRequest()
-
-	_, err := resolveRun(req)
-	if err != nil {
-		t.Fatalf("the default request does not resolve: %v", err)
-	}
-
-	req.StandardID = ""
-
-	_, err = resolveRun(req)
-	if err == nil {
-		t.Fatal("a request that names no standard resolved")
-	}
-}
-
 // compare's own run is found by the id it was recorded under, over the model's
 // receivers, and is logged like any other. The end-to-end compare test needs a
 // licensed bundle, so the run is held here on its own.
@@ -115,13 +96,13 @@ func TestCompareRunsOverTheModelsReceivers(t *testing.T) {
 		scenarioID: "default",
 		standardID: "schall03",
 		rawParams:  []string{"schall03_engine=normative"},
-	}, defaultModelPath)
+	}, run.DefaultModelPath)
 	if err != nil {
 		t.Fatalf("compare run: %v", err)
 	}
 
 	_, proj := loadProjectManifest(t, projectDir)
-	if len(proj.Runs) != 1 || proj.Runs[0].ID != result.RunID || proj.Runs[0].ReceiverMode != receiverModeCustom {
+	if len(proj.Runs) != 1 || proj.Runs[0].ID != result.RunID || proj.Runs[0].ReceiverMode != run.ReceiverModeCustom {
 		t.Fatalf("result names run %q, manifest records %+v", result.RunID, proj.Runs)
 	}
 

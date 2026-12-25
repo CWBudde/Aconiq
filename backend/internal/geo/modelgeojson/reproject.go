@@ -70,8 +70,8 @@ func (m Model) Bounds() (geo.BBox, bool) {
 // its properties instead of its geometry: RLS-19 directional sources carry
 // their own centerline, Schall 03 track features carry a point each, and a
 // facade receiver carries the endpoints of the building edge it was placed on.
-// The first two are consumed as geometry by run_extract_rls19.go and
-// run_extract_schall03_normative.go, so a reprojection that moved only
+// The first two are consumed as geometry by extract_rls19.go and
+// extract_schall03_normative.go, so a reprojection that moved only
 // Feature.Coordinates would leave them in degrees while everything around them
 // moved into metres — placing directional sources millions of metres from
 // their own receivers, and pushing track features past the 25 m proximity

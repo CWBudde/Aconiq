@@ -49,7 +49,7 @@ func transformError(t *testing.T, req wasmkernel.TransformRequest) string {
 }
 
 // A projected source CRS is left exactly where it is, coordinate for
-// coordinate. cli.resolveComputeModel returns the model untouched in that case,
+// coordinate. run.resolveComputeModel returns the model untouched in that case,
 // so a round trip through an identity pipeline — which can move the last bit —
 // would make browser mode disagree with the CLI over a model neither of them
 // meant to change.
@@ -125,7 +125,7 @@ func TestAutoProjectsGeographicIntoTheZoneTheCLIWouldPick(t *testing.T) {
 
 // The zone comes from the centre of the whole batch, not from its first point.
 // A model straddling a zone boundary must land in one CRS, and it must be the
-// one cli.resolveComputeModel picks off Model.Bounds.
+// one run.resolveComputeModel picks off Model.Bounds.
 func TestAutoTakesTheZoneFromTheBatchCentre(t *testing.T) {
 	t.Parallel()
 
@@ -191,7 +191,7 @@ func TestExplicitTargetRoundTrips(t *testing.T) {
 }
 
 // A geographic model with no coordinates has no centre to resolve a zone from.
-// cli.resolveComputeModel returns early there and lets extraction report the
+// run.resolveComputeModel returns early there and lets extraction report the
 // empty model, which is the more useful of the two errors.
 func TestAutoWithNoCoordinatesIsNotApplied(t *testing.T) {
 	t.Parallel()

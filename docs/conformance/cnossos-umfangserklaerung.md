@@ -182,7 +182,7 @@ Wofür sie nicht taugen — abschließend:
 ## Erreichbarkeit über die CLI
 
 Die Registry (`backend/internal/standards/registry.go`) meldet alle acht Module an. Die
-Lauf-Pipeline (`backend/internal/app/cli/run_pipeline.go`) kennt jedoch nur sechs davon:
+Lauf-Pipeline (`backend/internal/app/run/pipeline.go`) kennt jedoch nur sechs davon:
 
 | Modul                                                                  | Über `aconiq run` erreichbar |
 | ---------------------------------------------------------------------- | ---------------------------- |

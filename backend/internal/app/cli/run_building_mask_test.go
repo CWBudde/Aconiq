@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -156,8 +157,8 @@ func TestGridReceiversInsideABuildingAreNoDataInTheRaster(t *testing.T) {
 			}
 
 			summary := readRunSummary(t, filepath.Join(resultsDir, "run-summary.json"))
-			if got := summary[gridMaskedCellsKey]; got != float64(buildingMaskMaskedCells) {
-				t.Errorf("run-summary %s = %v, want %d", gridMaskedCellsKey, got, buildingMaskMaskedCells)
+			if got := summary["grid_masked_cells"]; got != float64(buildingMaskMaskedCells) {
+				t.Errorf("run-summary %s = %v, want %d", "grid_masked_cells", got, buildingMaskMaskedCells)
 			}
 
 			logPayload, err := os.ReadFile(filepath.Join(runDir, "run.log"))
@@ -205,8 +206,8 @@ func TestMaskingABuildingLeavesTheReceiverTableAndOutputHashAlone(t *testing.T) 
 		t.Errorf("output_hash moved: %v masked, %v unmasked", masked["output_hash"], unmasked["output_hash"])
 	}
 
-	if _, ok := unmasked[gridMaskedCellsKey]; ok {
-		t.Errorf("a run with nothing masked must not carry %s", gridMaskedCellsKey)
+	if _, ok := unmasked["grid_masked_cells"]; ok {
+		t.Errorf("a run with nothing masked must not carry %s", "grid_masked_cells")
 	}
 }
 
@@ -215,4 +216,26 @@ func strictlyInsideTheBlock(x, y float64) bool {
 	inCourtyard := x >= 40 && x <= 60 && y >= 40 && y <= 60
 
 	return inBlock && !inCourtyard
+}
+
+func readRunSummary(t *testing.T, path string) map[string]any {
+	t.Helper()
+
+	if path == "" {
+		t.Fatal("no run summary was written")
+	}
+
+	payload, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		t.Fatalf("read run summary: %v", err)
+	}
+
+	var summary map[string]any
+
+	err = json.Unmarshal(payload, &summary)
+	if err != nil {
+		t.Fatalf("decode run summary: %v", err)
+	}
+
+	return summary
 }

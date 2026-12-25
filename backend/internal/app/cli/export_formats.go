@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aconiq/backend/internal/app/projectio"
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo"
@@ -345,7 +347,7 @@ func (c *formatExportContext) exportGeoTIFF(out map[string][]string) error {
 
 	relPaths := make([]string, len(paths))
 	for i, p := range paths {
-		relPaths[i] = relativePath(c.bundleDir, p)
+		relPaths[i] = projectio.RelativePath(c.bundleDir, p)
 	}
 
 	out[string(exportfmt.FormatGeoTIFF)] = relPaths
@@ -377,7 +379,7 @@ func (c *formatExportContext) exportCOG(out map[string][]string) error {
 
 	cogRelPaths := make([]string, len(cogPaths))
 	for i, p := range cogPaths {
-		cogRelPaths[i] = relativePath(c.bundleDir, p)
+		cogRelPaths[i] = projectio.RelativePath(c.bundleDir, p)
 	}
 
 	out[string(exportfmt.FormatCOG)] = cogRelPaths
@@ -419,7 +421,7 @@ func (c *formatExportContext) exportGeoPackage(ctx context.Context, out map[stri
 			return fmt.Errorf("geopackage export: %w", err)
 		}
 
-		gpkgPaths = append(gpkgPaths, relativePath(c.bundleDir, gpkgPath))
+		gpkgPaths = append(gpkgPaths, projectio.RelativePath(c.bundleDir, gpkgPath))
 	}
 
 	modelPath, err := c.exportModelGeoPackage(ctx)
@@ -457,7 +459,7 @@ func contoursInWGS84(contours []exportfmt.ContourLine, resultsCRS string) ([]exp
 		return contours, nil
 	}
 
-	from, ok := epsgCRS(resultsCRS)
+	from, ok := run.EPSGCRS(resultsCRS)
 	if !ok {
 		return contours, nil
 	}
@@ -517,7 +519,7 @@ func (c *formatExportContext) exportModelGeoPackage(ctx context.Context) (string
 		return "", fmt.Errorf("model geopackage export: %w", err)
 	}
 
-	return relativePath(c.bundleDir, modelGpkgPath), nil
+	return projectio.RelativePath(c.bundleDir, modelGpkgPath), nil
 }
 
 // generateContours traces the raster at the requested interval. An interval too
@@ -570,7 +572,7 @@ func (c *formatExportContext) exportContourGeoJSON(out map[string][]string) erro
 		return fmt.Errorf("contour geojson export: %w", err)
 	}
 
-	out[string(exportfmt.FormatContourGeoJSON)] = []string{relativePath(c.bundleDir, contourPath)}
+	out[string(exportfmt.FormatContourGeoJSON)] = []string{projectio.RelativePath(c.bundleDir, contourPath)}
 
 	return nil
 }
@@ -606,7 +608,7 @@ func (c *formatExportContext) exportContourGeoPackage(ctx context.Context, out m
 		return fmt.Errorf("contour geopackage export: %w", err)
 	}
 
-	out[string(exportfmt.FormatContourGeoPackage)] = []string{relativePath(c.bundleDir, contourGpkgPath)}
+	out[string(exportfmt.FormatContourGeoPackage)] = []string{projectio.RelativePath(c.bundleDir, contourGpkgPath)}
 
 	return nil
 }
@@ -671,7 +673,7 @@ func formatExportArtifacts(
 				ID:        fmt.Sprintf("artifact-export-%s-%s-%d", in.exportID, formatName, index),
 				RunID:     in.runID,
 				Kind:      kind,
-				Path:      relativePath(in.storeRoot, absolute),
+				Path:      projectio.RelativePath(in.storeRoot, absolute),
 				CreatedAt: in.createdAt,
 			})
 		}

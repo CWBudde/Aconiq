@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	exportfmt "github.com/aconiq/backend/internal/report/export"
 	"github.com/aconiq/backend/internal/results"
@@ -65,8 +64,8 @@ func writeSlopeDTM(t *testing.T, dir string, cellM float64) string {
 }
 
 // runOnSlope runs one standard over the slope sampled in cells of cellM and
-// returns the receiver levels, after checking that the ground the run stands
-// its receivers on is the slope's.
+// returns the receiver levels. That the ground under the receivers is the
+// slope's is held in the run package, by TestRunGroundIsTheSlope.
 func runOnSlope(t *testing.T, standard, model string, cellM float64) map[string]map[string]float64 {
 	t.Helper()
 
@@ -91,8 +90,6 @@ func runOnSlope(t *testing.T, standard, model string, cellM float64) map[string]
 	if err != nil {
 		t.Fatalf("load project: %v", err)
 	}
-
-	assertRunGroundIsTheSlope(t, store, cellM)
 
 	run := proj.Runs[len(proj.Runs)-1]
 
@@ -125,47 +122,6 @@ func runOnSlope(t *testing.T, standard, model string, cellM float64) map[string]
 	}
 
 	return levels
-}
-
-// assertRunGroundIsTheSlope loads the imported DTM as the run does and stands
-// receivers on it as a Schall 03 run does: on cell centres, on cell corners
-// and between, the elevation has to be the slope's formula.
-func assertRunGroundIsTheSlope(t *testing.T, store projectfs.Store, cellM float64) {
-	t.Helper()
-
-	proj, err := store.Load()
-	if err != nil {
-		t.Fatalf("load project: %v", err)
-	}
-
-	model, _, err := loadRunTerrain(store, proj, t.Logf)
-	if err != nil || model == nil {
-		t.Fatalf("the run would load no terrain: %v", err)
-	}
-
-	points := []geo.Point2D{{X: 200, Y: 60}, {X: 200, Y: 250}, {X: 200, Y: -60}, {X: 5, Y: 5}, {X: 10, Y: 10}, {X: 12.5, Y: -7.5}}
-	receivers := make([]geo.PointReceiver, 0, len(points))
-
-	for i, at := range points {
-		receivers = append(receivers, geo.PointReceiver{ID: fmt.Sprintf("r%d", i), Point: at, HeightM: 4})
-	}
-
-	inputs, sampled, err := schall03ReceiverInputs(receivers, model)
-	if err != nil {
-		t.Fatalf("schall03ReceiverInputs: %v", err)
-	}
-
-	if sampled != len(receivers) {
-		t.Fatalf("the DTM covers %d of %d receivers", sampled, len(receivers))
-	}
-
-	for _, input := range inputs {
-		want := rasterTypeSlope(input.Point.X, input.Point.Y)
-		if math.Abs(input.TerrainZ-want) > 1e-9 {
-			t.Errorf("%g m cells: the ground at (%g, %g) is %v m, the slope's is %v m (%+.4f m)",
-				cellM, input.Point.X, input.Point.Y, input.TerrainZ, want, input.TerrainZ-want)
-		}
-	}
 }
 
 // TestRunLevelsOnASlopeDoNotDependOnTheCellSize drives the placement of a

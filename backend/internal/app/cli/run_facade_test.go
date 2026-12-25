@@ -4,15 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/aconiq/backend/internal/facadeset"
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/projectfs"
-	"github.com/aconiq/backend/internal/results"
 )
 
 // Two terraced houses sharing the wall x = 10, north of a road at y = -20.
@@ -151,7 +149,7 @@ func TestFacadeModeRunsOverGeneratedReceiversOnlyWithTheOptIn(t *testing.T) {
 
 	projectDir := facadeProject(t, facadeModel(facadeRoad, facadeHouses))
 	args := facadeRunArgs(projectDir, "rls19-road",
-		"--receiver-mode", receiverModeFacade,
+		"--receiver-mode", run.ReceiverModeFacade,
 		"--facade-building", "a", "--facade-building", "b", "--facade-spacing-m", "4")
 
 	// Per house: two 10 m facades at 3 stations and one free 8 m facade at 2;
@@ -167,7 +165,7 @@ func TestFacadeModeRunsOverGeneratedReceiversOnlyWithTheOptIn(t *testing.T) {
 
 	metadata, resultsDir := facadeRunOutputs(t, projectDir)
 	for key, want := range map[string]string{
-		"receiver_mode":               receiverModeFacade,
+		"receiver_mode":               run.ReceiverModeFacade,
 		"facade_placement_rule":       geo.PlacementRLS19Facade,
 		"facade_buildings":            `["a","b"]`,
 		"facade_spacing_m":            "4",
@@ -183,7 +181,7 @@ func TestFacadeModeRunsOverGeneratedReceiversOnlyWithTheOptIn(t *testing.T) {
 
 	summary := readRunSummary(t, filepath.Join(resultsDir, "run-summary.json"))
 	if summary["facade_proposed_count"] != float64(48) || summary["facade_assumed_height_count"] != float64(24) ||
-		summary["receiver_mode"] != receiverModeFacade {
+		summary["receiver_mode"] != run.ReceiverModeFacade {
 		t.Errorf("run summary = %v", summary)
 	}
 
@@ -231,33 +229,33 @@ func TestFacadeModeRefusals(t *testing.T) {
 	}{
 		{
 			"standard without a rule", facadeRunArgs(projectDir, "cnossos-road",
-				"--receiver-mode", receiverModeFacade, "--facade-building", "a", "--facade-spacing-m", "4", "--experimental"),
+				"--receiver-mode", run.ReceiverModeFacade, "--facade-building", "a", "--facade-spacing-m", "4", "--experimental"),
 			[]string{"cnossos-road", "iso9613", "rls19-road", "schall03"},
 		},
 		{
 			// TA Lärm's rule places at windows only, and house a has none.
 			"window rule without windows", facadeRunArgs(projectDir, "iso9613",
-				"--receiver-mode", receiverModeFacade, "--facade-building", "a", "--facade-spacing-m", "4"),
+				"--receiver-mode", run.ReceiverModeFacade, "--facade-building", "a", "--facade-spacing-m", "4"),
 			[]string{"talaerm-window", "aconiq import --windows"},
 		},
 		{
 			"no spacing", facadeRunArgs(projectDir, "rls19-road",
-				"--receiver-mode", receiverModeFacade, "--facade-building", "a"),
+				"--receiver-mode", run.ReceiverModeFacade, "--facade-building", "a"),
 			[]string{"--facade-spacing-m"},
 		},
 		{
 			"no building", facadeRunArgs(projectDir, "rls19-road",
-				"--receiver-mode", receiverModeFacade, "--facade-spacing-m", "4"),
+				"--receiver-mode", run.ReceiverModeFacade, "--facade-spacing-m", "4"),
 			[]string{"--facade-building"},
 		},
 		{
 			"unknown building", facadeRunArgs(projectDir, "rls19-road",
-				"--receiver-mode", receiverModeFacade, "--facade-building", "nope", "--facade-spacing-m", "4", "--allow-unconfirmed"),
+				"--receiver-mode", run.ReceiverModeFacade, "--facade-building", "nope", "--facade-spacing-m", "4", "--allow-unconfirmed"),
 			[]string{"nope"},
 		},
 		{
 			"facade flags outside facade mode", facadeRunArgs(projectDir, "rls19-road",
-				"--receiver-mode", receiverModeAutoGrid, "--facade-building", "a"),
+				"--receiver-mode", run.ReceiverModeAutoGrid, "--facade-building", "a"),
 			[]string{"--receiver-mode facade"},
 		},
 	} {
@@ -279,10 +277,10 @@ func TestCustomFacadeReceiversFollowTheGate(t *testing.T) {
 		facadeReceiver("r-proposed", facadeProperties("proposed"))))
 
 	requireErrorContaining(t,
-		runCLI(facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom)...),
+		runCLI(facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", run.ReceiverModeCustom)...),
 		"1 proposed", "--allow-unconfirmed")
 
-	mustRunCLI(t, facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom, "--allow-unconfirmed")...)
+	mustRunCLI(t, facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", run.ReceiverModeCustom, "--allow-unconfirmed")...)
 
 	metadata, resultsDir := facadeRunOutputs(t, projectDir)
 	if metadata["facade_proposed_count"] != "1" || metadata["facade_assumed_height_count"] != "" {
@@ -303,7 +301,7 @@ func TestCustomFacadeReceiversRunUnderATestFixtureWithoutTheOptIn(t *testing.T) 
 	projectDir := facadeProject(t, facadeModel(facadePointSource, facadeHouses,
 		facadeReceiver("r-proposed", facadeProperties("proposed"))))
 
-	mustRunCLI(t, facadeRunArgs(projectDir, "dummy-freefield", "--receiver-mode", receiverModeCustom)...)
+	mustRunCLI(t, facadeRunArgs(projectDir, "dummy-freefield", "--receiver-mode", run.ReceiverModeCustom)...)
 
 	metadata, resultsDir := facadeRunOutputs(t, projectDir)
 	if metadata["facade_proposed_count"] != "1" {
@@ -325,7 +323,7 @@ func TestRejectedFacadeReceiversNeverEnterARun(t *testing.T) {
 		facadeReceiver("r-confirmed", facadeProperties("confirmed")),
 		facadeReceiver("r-rejected", facadeProperties("rejected"))))
 
-	mustRunCLI(t, facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom)...)
+	mustRunCLI(t, facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", run.ReceiverModeCustom)...)
 
 	metadata, resultsDir := facadeRunOutputs(t, projectDir)
 	if metadata["facade_proposed_count"] != "" || metadata["facade_rejected_count"] != "1" {
@@ -370,111 +368,12 @@ func TestBrokenFacadeLinksBlockANormativeRun(t *testing.T) {
 			projectDir := facadeProject(t, facadeModel(facadeRoad, facadeHouses, facadeReceiver("r1", tc.properties)))
 
 			requireErrorContaining(t,
-				runCLI(facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom, "--allow-unconfirmed")...),
+				runCLI(facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", run.ReceiverModeCustom, "--allow-unconfirmed")...),
 				tc.parts...)
 
 			// A test fixture assesses nothing, so it runs.
 			fixtureDir := facadeProject(t, facadeModel(facadePointSource, facadeHouses, facadeReceiver("r1", tc.properties)))
-			mustRunCLI(t, facadeRunArgs(fixtureDir, "dummy-freefield", "--receiver-mode", receiverModeCustom)...)
+			mustRunCLI(t, facadeRunArgs(fixtureDir, "dummy-freefield", "--receiver-mode", run.ReceiverModeCustom)...)
 		})
-	}
-}
-
-// The facade attributes reach a receiver table row only as a complete set,
-// which is the only shape results.ReceiverTable accepts.
-func TestFacadeAttributesReachTheTableOnlyComplete(t *testing.T) {
-	t.Parallel()
-
-	storey := 1
-	set := receiverSet{facade: map[string]facadeset.Attributes{
-		"full":    {PlacementRule: geo.PlacementRLS19Facade, Facade: &geo.FacadeKey{BuildingRef: "a"}, Storey: &storey},
-		"no-rule": {Facade: &geo.FacadeKey{BuildingRef: "a"}, Storey: &storey},
-	}}
-
-	full := set.tableRecord(results.ReceiverRecord{ID: "full"})
-	if full.Facade == nil || full.Facade.BuildingRef != "a" || *full.Storey != 1 || full.PlacementRule != geo.PlacementRLS19Facade {
-		t.Fatalf("full = %+v", full)
-	}
-
-	partial := set.tableRecord(results.ReceiverRecord{ID: "no-rule"})
-	if partial.Facade != nil || partial.Storey != nil || partial.PlacementRule != "" {
-		t.Fatalf("partial = %+v", partial)
-	}
-}
-
-// mustCustomReceiverSet resolves model's custom receiver set as a run would.
-func mustCustomReceiverSet(t *testing.T, model modelgeojson.Model) receiverSet {
-	t.Helper()
-
-	set, err := customReceiverSet(receiverSet{mode: receiverModeCustom, metadata: map[string]string{}}, model)
-	if err != nil {
-		t.Fatalf("resolve custom receivers: %v", err)
-	}
-
-	return set
-}
-
-// The facade link is what the own-facade rules of RLS-19 and Schall 03 read,
-// so it has to survive every step between the model and the compute.
-func TestFacadeLinksReachTheRoadAndRailCompute(t *testing.T) {
-	t.Parallel()
-
-	model := decodeNormativeModel(t, `[
-		{"id": "linked", "kind": "receiver", "height_m": 3, "geometry_type": "Point", "coordinates": [5, -0.05],
-		 "properties": {`+facadeKeyOfHouseAEdge0+`}},
-		{"id": "free", "kind": "receiver", "height_m": 3, "geometry_type": "Point", "coordinates": [5, -9], "properties": {}}
-	]`)
-
-	receivers, _, _, err := resolveGridReceivers(model, mustCustomReceiverSet(t, model), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	inputs, _, err := schall03ReceiverInputs(receivers, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(receivers) != 2 || len(inputs) != 2 {
-		t.Fatalf("got %d receivers and %d rail inputs, want 2 and 2", len(receivers), len(inputs))
-	}
-
-	want := geo.FacadeKey{BuildingRef: "a", To: geo.Point2D{X: 10}}
-
-	for what, got := range map[string]*geo.FacadeKey{"road": receivers[0].OwnFacade, "rail": inputs[0].OwnFacade} {
-		if got == nil || *got != want {
-			t.Errorf("%s: own facade = %+v, want %+v", what, got, want)
-		}
-	}
-
-	if receivers[1].OwnFacade != nil || inputs[1].OwnFacade != nil {
-		t.Errorf("an unlinked receiver carries a facade: %+v, %+v", receivers[1], inputs[1])
-	}
-}
-
-// A MultiPolygon's parts are buildings with ids of their own, and a facade
-// link names the feature.
-func TestRLS19BuildingPartsNameTheirFeature(t *testing.T) {
-	t.Parallel()
-
-	model := decodeNormativeModel(t, `[
-		{"id": "block", "kind": "building", "height_m": 8, "geometry_type": "MultiPolygon", "properties": {"height_m": 8},
-		 "coordinates": [[[[0,0],[5,0],[5,5],[0,5],[0,0]]], [[[9,0],[14,0],[14,5],[9,5],[9,0]]]]},
-		{"id": "house", "kind": "building", "height_m": 8, "geometry_type": "Polygon", "properties": {"height_m": 8},
-		 "coordinates": [[[20,0],[25,0],[25,5],[20,5],[20,0]]]}
-	]`)
-
-	buildings, err := extractRLS19Buildings(model)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got := make([]string, len(buildings))
-	for i, b := range buildings {
-		got[i] = b.ID + "|" + b.BuildingRef
-	}
-
-	if want := []string{"block-01|block", "block-02|block", "house|"}; !slices.Equal(got, want) {
-		t.Errorf("buildings = %v, want %v", got, want)
 	}
 }

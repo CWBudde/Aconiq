@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/engine"
 	"github.com/aconiq/backend/internal/geo"
@@ -196,9 +197,9 @@ func runBenchCommand(cmd *cobra.Command, a *app, scenarioNames []string, workers
 
 	summaryPath := filepath.Join(suiteDir, "summary.json")
 
-	err = writeJSONFile(summaryPath, summary)
+	err = projectio.WriteJSONFile(summaryPath, summary)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w", err)
 	}
 
 	if a.Config.JSONLogs {

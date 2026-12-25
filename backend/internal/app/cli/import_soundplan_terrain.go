@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/aconiq/backend/internal/app/projectio"
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/atomicfile"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
@@ -444,7 +446,7 @@ func soundPlanReceiverPoints(model modelgeojson.Model) ([]geo.Point2D, error) {
 			continue
 		}
 
-		point, err := parsePointCoordinate(feature.Coordinates)
+		point, err := run.ParsePointCoordinate(feature.Coordinates)
 		if err != nil {
 			return nil, fmt.Errorf("receiver %q: %w", feature.ID, err)
 		}
@@ -537,13 +539,13 @@ func (built *soundPlanTerrain) settle(store projectfs.Store, proj *project.Proje
 	}
 
 	if built.geotiff == nil {
-		built.report.TerrainPath = terrainArtifactPath(*proj)
+		built.report.TerrainPath = run.TerrainArtifactPath(*proj)
 		built.removeCandidate(store, "")
 
 		return nil
 	}
 
-	if terrainArtifactPath(*proj) != "" {
+	if run.TerrainArtifactPath(*proj) != "" {
 		return built.keepExisting(store, *proj)
 	}
 
@@ -574,7 +576,7 @@ func (built *soundPlanTerrain) settle(store projectfs.Store, proj *project.Proje
 	}
 
 	built.report.Status = soundPlanTerrainStored
-	built.report.TerrainPath = terrainArtifactPath(*proj)
+	built.report.TerrainPath = run.TerrainArtifactPath(*proj)
 	built.removeCandidate(store, "")
 
 	return nil
@@ -584,16 +586,16 @@ func (built *soundPlanTerrain) settle(store projectfs.Store, proj *project.Proje
 // the candidate file, unless the two are the same.
 func (built *soundPlanTerrain) keepExisting(store projectfs.Store, proj project.Project) error {
 	built.report.Status = soundPlanTerrainKept
-	built.report.TerrainPath = terrainArtifactPath(proj)
+	built.report.TerrainPath = run.TerrainArtifactPath(proj)
 
 	if built.report.TerrainPath == "" {
 		built.addReason(fmt.Sprintf("there is a %s, but the project does not list it, so no run reads it",
-			relativePath(store.Root(), store.TerrainPath())))
+			projectio.RelativePath(store.Root(), store.TerrainPath())))
 
 		return built.writeCandidate(store)
 	}
 
-	existing, err := os.ReadFile(resolvePath(store.Root(), filepath.FromSlash(built.report.TerrainPath)))
+	existing, err := os.ReadFile(projectio.ResolvePath(store.Root(), filepath.FromSlash(built.report.TerrainPath)))
 
 	switch {
 	case err != nil:
@@ -628,7 +630,7 @@ func (built *soundPlanTerrain) writeCandidate(store projectfs.Store) error {
 		return domainerrors.New(domainerrors.KindInternal, "cli.import", "write "+soundPlanTerrainFileName, err)
 	}
 
-	built.report.CandidatePath = relativePath(store.Root(), candidate)
+	built.report.CandidatePath = projectio.RelativePath(store.Root(), candidate)
 
 	return nil
 }
@@ -644,7 +646,7 @@ func soundPlanCandidatePath(store projectfs.Store) string {
 func (built *soundPlanTerrain) removeCandidate(store projectfs.Store, flagPath string) {
 	candidate := soundPlanCandidatePath(store)
 
-	if flagPath != "" && isSameFile(resolvePath(store.Root(), flagPath), candidate) {
+	if flagPath != "" && isSameFile(projectio.ResolvePath(store.Root(), flagPath), candidate) {
 		return
 	}
 
@@ -662,7 +664,7 @@ func (built *soundPlanTerrain) removeCandidate(store projectfs.Store, flagPath s
 		}
 
 		built.warn(fmt.Sprintf("%s is still there and is not from this import; it could not be removed: %v",
-			relativePath(store.Root(), candidate), cause))
+			projectio.RelativePath(store.Root(), candidate), cause))
 	}
 }
 
