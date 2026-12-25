@@ -57,7 +57,7 @@ func TestInitJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{"--json", "--project", projectDir, "init", "--name", "TestJSON"})
 
@@ -101,7 +101,7 @@ func TestValidateJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{"--json", "--project", projectDir, "validate"})
 
@@ -136,7 +136,7 @@ func TestImportJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{"--json", "--project", projectDir, "import", "--input", modelPath})
 
@@ -183,7 +183,7 @@ func TestImportSoundPlanJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{"--json", "--project", projectDir, "import", "--from-soundplan", soundPlanDir})
 
@@ -223,7 +223,7 @@ func TestRunJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{
 		"--json", "--project", projectDir, "run",
@@ -270,7 +270,7 @@ func TestCompareJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	// See TestCompareSoundPlanReceivers: SoundPLAN models carry no normative
 	// track data yet (PLAN.md Priority 13), so the preview chain is opted into.
@@ -331,7 +331,7 @@ func TestStatusJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{"--json", "--project", projectDir, "status"})
 
@@ -375,7 +375,7 @@ func TestExportJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{"--json", "--project", projectDir, "export"})
 
@@ -412,7 +412,7 @@ func TestBenchJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{"--json", "--project", projectDir, "bench", "--scenario", "micro"})
 

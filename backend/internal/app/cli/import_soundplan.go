@@ -84,7 +84,7 @@ type soundPlanImportRunSummary struct {
 
 func runSoundPlanImport(
 	cmd *cobra.Command,
-	state commandState,
+	a *app,
 	store projectfs.Store,
 	proj *project.Project,
 	soundPlanPath string,
@@ -133,14 +133,14 @@ func runSoundPlanImport(
 		outcome.ReplaceCommand = soundPlanReplaceCommand(store, outcome.CandidatePath)
 	}
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"soundplan import completed",
 		"input", relInput,
 		"feature_count", len(model.Features),
 		outputFieldWarnings, len(importReport.Warnings),
 		"normalized", relativePath(store.Root(), normalizedPath),
 	)
-	state.Logger.Info("soundplan terrain", soundPlanTerrainLogFields(outcome)...)
+	a.Logger.Info("soundplan terrain", soundPlanTerrainLogFields(outcome)...)
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported %d features from SoundPLAN project %s\n", len(model.Features), relInput)
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Normalized GeoJSON: %s\n", relativePath(store.Root(), normalizedPath))

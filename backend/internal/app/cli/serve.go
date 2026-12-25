@@ -20,7 +20,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newServeCommand() *cobra.Command {
+func newServeCommand(a *app) *cobra.Command {
 	var (
 		listenAddr      string
 		shutdownTimeout time.Duration
@@ -53,7 +53,7 @@ or scheme than the API's needs its origin in --cors-origins as well.
 State-changing requests must also carry a non-empty X-Aconiq-Client header and
 send their body as application/json (multipart/form-data for a terrain upload).`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServe(cmd, serveConfig{
+			return runServe(cmd, a, serveConfig{
 				listenAddr:      listenAddr,
 				shutdownTimeout: shutdownTimeout,
 				corsOrigins:     corsOrigins,
@@ -102,20 +102,15 @@ type serveConfig struct {
 	apiToken        string
 }
 
-func runServe(cmd *cobra.Command, cfg serveConfig) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.serve", "command state unavailable", nil)
-	}
-
+func runServe(cmd *cobra.Command, a *app, cfg serveConfig) error {
 	allowedHosts, err := httpv1.ParseAllowedHosts(cfg.allowedHosts)
 	if err != nil {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.serve", "--allowed-hosts: "+err.Error(), nil)
 	}
 
-	store, err := projectfs.New(state.Config.ProjectPath)
+	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	registry, err := standards.NewRegistry()
@@ -135,7 +130,7 @@ func runServe(cmd *cobra.Command, cfg serveConfig) error {
 	}
 
 	if interrupted > 0 {
-		state.Logger.Warn("closed interrupted runs", "count", interrupted)
+		a.Logger.Warn("closed interrupted runs", "count", interrupted)
 	}
 
 	handler := httpv1.NewServeHandler(store, nowUTC, registry, httpv1.ServeOptions{
@@ -143,7 +138,7 @@ func runServe(cmd *cobra.Command, cfg serveConfig) error {
 		ListenAddr:   cfg.listenAddr,
 		AllowedHosts: allowedHosts,
 		APIToken:     cfg.apiToken,
-		Logger:       state.Logger,
+		Logger:       a.Logger,
 	})
 
 	server := &http.Server{
@@ -172,7 +167,7 @@ func runServe(cmd *cobra.Command, cfg serveConfig) error {
 		errCh <- server.ListenAndServe()
 	}()
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"serve started",
 		"address", cfg.listenAddr,
 		"project", store.Root(),
@@ -182,16 +177,16 @@ func runServe(cmd *cobra.Command, cfg serveConfig) error {
 	)
 	// A closed stdout does not stop a server that is already listening; the
 	// log says the announcement was lost.
-	err = announceServe(cmd.OutOrStdout(), state.Config.JSONLogs, cfg.listenAddr)
+	err = announceServe(cmd.OutOrStdout(), a.Config.JSONLogs, cfg.listenAddr)
 	if err != nil {
-		state.Logger.Warn("serve announcement not written", "error", err)
+		a.Logger.Warn("serve announcement not written", "error", err)
 	}
 
 	select {
 	case err := <-errCh:
-		return stopAfterListenerError(server, handler, err, cfg.listenAddr, state)
+		return stopAfterListenerError(server, handler, err, cfg.listenAddr, a)
 	case <-runCtx.Done():
-		return shutdownServer(server, handler, errCh, cfg.shutdownTimeout, state)
+		return shutdownServer(server, handler, errCh, cfg.shutdownTimeout, a)
 	}
 }
 
@@ -231,7 +226,7 @@ func announceServe(out io.Writer, jsonOutput bool, listenAddr string) error {
 // left to the next `aconiq serve`, whose startup sweep closes it.
 const serveRunStopTimeout = 15 * time.Second
 
-func shutdownServer(server *http.Server, handler *httpv1.ServeHandler, errCh <-chan error, timeout time.Duration, state commandState) error {
+func shutdownServer(server *http.Server, handler *httpv1.ServeHandler, errCh <-chan error, timeout time.Duration, a *app) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
@@ -240,7 +235,7 @@ func shutdownServer(server *http.Server, handler *httpv1.ServeHandler, errCh <-c
 	// After Shutdown, so a request still waiting for its run to register has
 	// had its chance to be answered. And whether or not Shutdown met its
 	// deadline: the runs are not any request's, so nothing else stops them.
-	stopServeRuns(handler, state)
+	stopServeRuns(handler, a)
 
 	if shutdownErr != nil {
 		return domainerrors.New(domainerrors.KindInternal, "cli.serve", "graceful shutdown", shutdownErr)
@@ -251,7 +246,7 @@ func shutdownServer(server *http.Server, handler *httpv1.ServeHandler, errCh <-c
 		return domainerrors.New(domainerrors.KindInternal, "cli.serve", "server stop", err)
 	}
 
-	state.Logger.Info("serve stopped")
+	a.Logger.Info("serve stopped")
 
 	return nil
 }
@@ -269,11 +264,11 @@ type runStopper interface {
 // away left them running with nobody to close their rows. So the remaining
 // connections are closed and the runs stopped exactly as a signal stops them,
 // and the listener's error is what the command still reports.
-func stopAfterListenerError(server *http.Server, runs runStopper, listenErr error, listenAddr string, state commandState) error {
+func stopAfterListenerError(server *http.Server, runs runStopper, listenErr error, listenAddr string, a *app) error {
 	// The listener is gone; Close ends the connections it leaves behind.
 	_ = server.Close()
 
-	stopServeRuns(runs, state)
+	stopServeRuns(runs, a)
 
 	if errors.Is(listenErr, http.ErrServerClosed) {
 		return nil
@@ -285,12 +280,12 @@ func stopAfterListenerError(server *http.Server, runs runStopper, listenErr erro
 // stopServeRuns interrupts the server's runs and waits serveRunStopTimeout for
 // them to settle. What is still in flight after that is left to the next
 // `aconiq serve`, whose startup sweep closes it.
-func stopServeRuns(runs runStopper, state commandState) {
+func stopServeRuns(runs runStopper, a *app) {
 	ctx, cancel := context.WithTimeout(context.Background(), serveRunStopTimeout)
 	defer cancel()
 
 	err := runs.StopRuns(ctx)
 	if err != nil {
-		state.Logger.Warn("runs still in flight at exit; the next serve closes them", "error", err)
+		a.Logger.Warn("runs still in flight at exit; the next serve closes them", "error", err)
 	}
 }

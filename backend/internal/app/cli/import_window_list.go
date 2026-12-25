@@ -16,12 +16,12 @@ import (
 
 // mergeWindowListIfGiven merges the window list at path when there is one,
 // and returns what the JSON result reports about it: nothing without a list.
-func mergeWindowListIfGiven(cmd *cobra.Command, state commandState, store projectfs.Store, path string) (map[string]any, error) {
+func mergeWindowListIfGiven(cmd *cobra.Command, a *app, store projectfs.Store, path string) (map[string]any, error) {
 	if path == "" {
 		return map[string]any{}, nil
 	}
 
-	count, err := mergeWindowList(cmd, state, store, path)
+	count, err := mergeWindowList(cmd, a, store, path)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +39,7 @@ func mergeWindowListIfGiven(cmd *cobra.Command, state commandState, store projec
 // is refused on the first row that cannot be placed, and the model is written
 // as a compare-and-write against the one the windows were placed on. It
 // returns the number of windows written.
-func mergeWindowList(cmd *cobra.Command, state commandState, store projectfs.Store, path string) (int, error) {
+func mergeWindowList(cmd *cobra.Command, a *app, store projectfs.Store, path string) (int, error) {
 	const op = "cli.import"
 
 	listPath := resolvePath(store.Root(), path)
@@ -105,7 +105,7 @@ func mergeWindowList(cmd *cobra.Command, state commandState, store projectfs.Sto
 		}
 	}
 
-	state.Logger.Info("window list merged", "list", relativePath(store.Root(), listPath),
+	a.Logger.Info("window list merged", "list", relativePath(store.Root(), listPath),
 		"windows", len(windows), "sensitive", sensitive, "replaced", replaced)
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Windows imported: %d (%d sensitive, %d replaced)\n", len(windows), sensitive, replaced)

@@ -60,14 +60,14 @@ type stagedExportBundle struct {
 	model            modelExportInputs
 }
 
-func newExportCommand() *cobra.Command {
+func newExportCommand(a *app) *cobra.Command {
 	var opts exportOptions
 
 	cmd := &cobra.Command{
 		Use:   "export",
 		Short: "Export run artifacts into a portable bundle with offline report files",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runExportCommand(cmd, opts)
+			return runExportCommand(cmd, a, opts)
 		},
 	}
 
@@ -143,17 +143,12 @@ func openExportTarget(projectPath string, runID string) (projectfs.Store, projec
 	return store, proj, run, nil
 }
 
-func runExportCommand(cmd *cobra.Command, opts exportOptions) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.export", "command state unavailable", nil)
-	}
-
+func runExportCommand(cmd *cobra.Command, a *app, opts exportOptions) error {
 	if opts.skipReport && opts.generatePDF {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.export", "--pdf cannot be used together with --skip-report", nil)
 	}
 
-	store, proj, run, err := openExportTarget(state.Config.ProjectPath, opts.runID)
+	store, proj, run, err := openExportTarget(a.Config.ProjectPath, opts.runID)
 	if err != nil {
 		return err
 	}
@@ -215,7 +210,7 @@ func runExportCommand(cmd *cobra.Command, opts exportOptions) error {
 		return err
 	}
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"export completed",
 		"run_id", run.ID,
 		"bundle_dir", bundleDir,
@@ -224,7 +219,7 @@ func runExportCommand(cmd *cobra.Command, opts exportOptions) error {
 		"sample_files", len(summary.GeneratedSampleData),
 	)
 
-	if state.Config.JSONLogs {
+	if a.Config.JSONLogs {
 		return writeCommandOutput(cmd.OutOrStdout(), true, map[string]any{
 			"command":      "export",
 			"run_id":       run.ID,

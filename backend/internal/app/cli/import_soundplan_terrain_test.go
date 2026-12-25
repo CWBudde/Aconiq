@@ -797,7 +797,7 @@ func TestImportSoundPlanTerrainJSON(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	// Heights and extents no count, path or cell size contains by chance.
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetArgs([]string{"--project", projectDir, "--json", "import", "--from-soundplan", writeSoundPlanBundle(t, map[string][]byte{
 		"Höhen.txt": spHoehen([3]float64{7770, 0, 333.25}, [3]float64{7810, 0, 334.75}, [3]float64{7810, 8886, 335.5}),
 	})})

@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newMCPCommand() *cobra.Command {
+func newMCPCommand(a *app) *cobra.Command {
 	var (
 		allowWrites       bool
 		photoTransmission string
@@ -70,7 +70,7 @@ The server stops when stdin closes or on SIGINT/SIGTERM, and stops the runs it
 started first.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runMCP(cmd, allowWrites, photoTransmission)
+			return runMCP(cmd, a, allowWrites, photoTransmission)
 		},
 	}
 
@@ -82,12 +82,7 @@ started first.`,
 	return cmd
 }
 
-func runMCP(cmd *cobra.Command, allowWrites bool, photoTransmission string) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.mcp", "command state unavailable", nil)
-	}
-
+func runMCP(cmd *cobra.Command, a *app, allowWrites bool, photoTransmission string) error {
 	if cmd.Flags().Changed("photo-transmission") {
 		if !allowWrites {
 			return domainerrors.New(domainerrors.KindUserInput, "cli.mcp",
@@ -100,9 +95,9 @@ func runMCP(cmd *cobra.Command, allowWrites bool, photoTransmission string) erro
 		}
 	}
 
-	store, err := projectfs.New(state.Config.ProjectPath)
+	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	registry, err := standards.NewRegistry()
@@ -119,24 +114,24 @@ func runMCP(cmd *cobra.Command, allowWrites bool, photoTransmission string) erro
 	}
 
 	if interrupted > 0 {
-		state.Logger.Warn("closed interrupted runs", "count", interrupted)
+		a.Logger.Warn("closed interrupted runs", "count", interrupted)
 	}
 
-	handler := httpv1.NewServeHandler(store, nowUTC, registry, httpv1.ServeOptions{Logger: state.Logger})
+	handler := httpv1.NewServeHandler(store, nowUTC, registry, httpv1.ServeOptions{Logger: a.Logger})
 
 	server, err := mcpserver.New(handler, mcpserver.Options{
 		AllowWrites:       allowWrites,
 		Version:           buildinfo.Version(),
 		AuditPath:         store.MCPAuditLogPath(),
 		ProjectRoot:       store.Root(),
-		Logger:            state.Logger,
+		Logger:            a.Logger,
 		PhotoTransmission: photoTransmission,
 	})
 	if err != nil {
 		return domainerrors.New(domainerrors.KindInternal, "cli.mcp", "build MCP server", err)
 	}
 
-	state.Logger.Info("mcp started", "project", store.Root(), "allow_writes", allowWrites,
+	a.Logger.Info("mcp started", "project", store.Root(), "allow_writes", allowWrites,
 		"photo_transmission", photoTransmission != "")
 
 	// cobra's streams rather than mcp.StdioTransport, which binds os.Stdin and
@@ -152,13 +147,13 @@ func runMCP(cmd *cobra.Command, allowWrites bool, photoTransmission string) erro
 	// process exits, as `aconiq serve` stops its own.
 	runErr := server.Run(cmd.Context(), transport)
 
-	stopServeRuns(handler, state)
+	stopServeRuns(handler, a)
 
 	if runErr != nil && !errors.Is(runErr, context.Canceled) && !errors.Is(runErr, io.EOF) {
 		return domainerrors.New(domainerrors.KindInternal, "cli.mcp", "serve MCP session", runErr)
 	}
 
-	state.Logger.Info("mcp stopped")
+	a.Logger.Info("mcp stopped")
 
 	return nil
 }

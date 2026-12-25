@@ -11,7 +11,7 @@ import (
 // newDeleteRunCommand is the CLI twin of DELETE /api/v1/runs/{id}. Every other
 // mutating endpoint has one, and the command table is meant to say what the
 // tool can do — an operation reachable only over HTTP would make it lie.
-func newDeleteRunCommand() *cobra.Command {
+func newDeleteRunCommand(a *app) *cobra.Command {
 	var runID string
 
 	cmd := &cobra.Command{
@@ -24,7 +24,7 @@ func newDeleteRunCommand() *cobra.Command {
 			"refs were dropped are listed as retained.\n\n" +
 			"A run that is still pending or running is refused — its directory is being written.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runDeleteRunCommand(cmd, runID)
+			return runDeleteRunCommand(cmd, a, runID)
 		},
 	}
 
@@ -33,19 +33,14 @@ func newDeleteRunCommand() *cobra.Command {
 	return cmd
 }
 
-func runDeleteRunCommand(cmd *cobra.Command, runID string) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.delete-run", "command state unavailable", nil)
-	}
-
+func runDeleteRunCommand(cmd *cobra.Command, a *app, runID string) error {
 	if runID == "" {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.delete-run", "--run is required", nil)
 	}
 
-	store, err := projectfs.New(state.Config.ProjectPath)
+	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	result, err := store.DeleteRun(runID)
@@ -53,14 +48,14 @@ func runDeleteRunCommand(cmd *cobra.Command, runID string) error {
 		return fmt.Errorf("delete run %s: %w", runID, err)
 	}
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"run deleted",
 		"run_id", result.RunID,
 		"removed", len(result.RemovedPaths),
 		"retained", len(result.RetainedPaths),
 	)
 
-	if state.Config.JSONLogs {
+	if a.Config.JSONLogs {
 		return writeCommandOutput(cmd.OutOrStdout(), true, map[string]any{
 			"command":        "delete-run",
 			"run_id":         result.RunID,

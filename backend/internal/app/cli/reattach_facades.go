@@ -19,7 +19,7 @@ import (
 // facade receivers whose building changed under them
 // (facade-receivers.md, Decision: what keys a building). Validation reports
 // such a receiver and a normative run refuses it; nothing else re-keys it.
-func newReattachFacadesCommand() *cobra.Command {
+func newReattachFacadesCommand(a *app) *cobra.Command {
 	var (
 		maxShiftM float64
 		apply     bool
@@ -40,7 +40,7 @@ func newReattachFacadesCommand() *cobra.Command {
 			"a building re-imported under a new id, or one whose edges a CRS round trip renumbered. A wider " +
 			"tolerance follows real edits of a footprint, and the shift is reported for review.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runReattachFacadesCommand(cmd, maxShiftM, apply)
+			return runReattachFacadesCommand(cmd, a, maxShiftM, apply)
 		},
 	}
 
@@ -51,20 +51,15 @@ func newReattachFacadesCommand() *cobra.Command {
 	return cmd
 }
 
-func runReattachFacadesCommand(cmd *cobra.Command, maxShiftM float64, apply bool) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.reattach-facades", "command state unavailable", nil)
-	}
-
+func runReattachFacadesCommand(cmd *cobra.Command, a *app, maxShiftM float64, apply bool) error {
 	if !(maxShiftM > 0) || math.IsInf(maxShiftM, 0) {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.reattach-facades",
 			fmt.Sprintf("--max-shift-m %v must be a finite number of metres > 0", maxShiftM), nil)
 	}
 
-	store, err := projectfs.New(state.Config.ProjectPath)
+	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	proposal, err := proposeProjectReattachments(store, maxShiftM)
@@ -83,7 +78,7 @@ func runReattachFacadesCommand(cmd *cobra.Command, maxShiftM float64, apply bool
 
 	counts := proposal.counts()
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"facade receivers re-attached",
 		"flagged", len(proposal.reattachments),
 		modelgeojson.ReattachProposed, counts[modelgeojson.ReattachProposed],
@@ -93,7 +88,7 @@ func runReattachFacadesCommand(cmd *cobra.Command, maxShiftM float64, apply bool
 		"applied", applied,
 	)
 
-	if state.Config.JSONLogs {
+	if a.Config.JSONLogs {
 		// A model with nothing to re-attach answers an empty list, not null.
 		reattachments := proposal.reattachments
 		if reattachments == nil {

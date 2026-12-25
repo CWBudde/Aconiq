@@ -760,7 +760,7 @@ func mustRunCLI(t *testing.T, args ...string) {
 }
 
 func runCLI(args ...string) error {
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetArgs(args)
 
 	err := cmd.Execute()

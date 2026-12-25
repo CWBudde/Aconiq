@@ -43,7 +43,7 @@ type lglnImportSummary struct {
 // holds is skipped, so loading the same box twice changes nothing.
 func runLGLNImport(
 	cmd *cobra.Command,
-	state commandState,
+	a *app,
 	store projectfs.Store,
 	proj *project.Project,
 	lglnBBox string,
@@ -59,7 +59,7 @@ func runLGLNImport(
 		ctx = cmd.Root().Context()
 	}
 
-	cacheDir := filepath.Join(state.Config.CacheDir, "lgln")
+	cacheDir := filepath.Join(a.Config.CacheDir, "lgln")
 
 	result, err := newLGLNClient().Load(ctx, bb, cacheDir)
 	if err != nil {
@@ -111,7 +111,7 @@ func runLGLNImport(
 		summary.Tiles = append(summary.Tiles, tile.ID)
 	}
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"LGLN import completed",
 		"bbox", lglnBBox,
 		"added", summary.Added,

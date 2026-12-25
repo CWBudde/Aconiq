@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newStatusCommand() *cobra.Command {
+func newStatusCommand(a *app) *cobra.Command {
 	var (
 		limit     int
 		tailLines int
@@ -27,7 +27,7 @@ func newStatusCommand() *cobra.Command {
 		Use:   "status",
 		Short: "Show project status, run list, and recent logs",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runStatusCommand(cmd, limit, tailLines)
+			return runStatusCommand(cmd, a, limit, tailLines)
 		},
 	}
 
@@ -37,15 +37,10 @@ func newStatusCommand() *cobra.Command {
 	return cmd
 }
 
-func runStatusCommand(cmd *cobra.Command, limit, tailLines int) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.status", "command state unavailable", nil)
-	}
-
-	store, err := projectfs.New(state.Config.ProjectPath)
+func runStatusCommand(cmd *cobra.Command, a *app, limit, tailLines int) error {
+	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	proj, err := store.Load()
@@ -55,9 +50,9 @@ func runStatusCommand(cmd *cobra.Command, limit, tailLines int) error {
 
 	latestRun, hasLatest := latestRun(proj.Runs)
 	if hasLatest {
-		state.Logger.Info("status requested", "project_id", proj.ProjectID, "run_count", len(proj.Runs), "last_status", latestRun.Status)
+		a.Logger.Info("status requested", "project_id", proj.ProjectID, "run_count", len(proj.Runs), "last_status", latestRun.Status)
 	} else {
-		state.Logger.Info("status requested", "project_id", proj.ProjectID, "run_count", len(proj.Runs), "last_status", "none")
+		a.Logger.Info("status requested", "project_id", proj.ProjectID, "run_count", len(proj.Runs), "last_status", "none")
 	}
 
 	if limit <= 0 {
@@ -66,7 +61,7 @@ func runStatusCommand(cmd *cobra.Command, limit, tailLines int) error {
 
 	tiers := registeredEvidenceTiers()
 
-	if state.Config.JSONLogs {
+	if a.Config.JSONLogs {
 		return writeStatusJSON(cmd, store.Root(), proj, latestRun, hasLatest, limit, tiers)
 	}
 

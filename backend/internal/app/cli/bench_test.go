@@ -15,7 +15,7 @@ func TestBenchGeneratesSummaryAndReusesCache(t *testing.T) {
 	projectDir := t.TempDir()
 	cacheDir := filepath.Join(projectDir, ".noise", "cache")
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)

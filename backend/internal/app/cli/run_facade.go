@@ -26,11 +26,14 @@ const (
 // facadeRequest is the facade part of a run request: the --facade-* flags and
 // the opt-in.
 type facadeRequest struct {
-	buildings        []string
-	spacingM         float64
-	spacingSet       bool
-	includeCourtyard bool
-	allowUnconfirmed bool
+	Buildings []string
+	SpacingM  float64
+
+	// SpacingSet tells a spacing of 0, which the generator refuses, from one
+	// nobody gave.
+	SpacingSet       bool
+	IncludeCourtyard bool
+	AllowUnconfirmed bool
 }
 
 // receiverSet is the receiver set a run computes at, as far as it is settled
@@ -151,7 +154,7 @@ func resolveRunReceivers(
 
 	set.proposed, set.assumedHeight = set.facadeListed().CountUnconfirmed()
 
-	err = facadeset.Gate(set.facadeListed(), standard, model, request.allowUnconfirmed)
+	err = facadeset.Gate(set.facadeListed(), standard, model, request.AllowUnconfirmed)
 	if err != nil {
 		return receiverSet{}, fmt.Errorf("facade receivers: %w", err)
 	}
@@ -162,7 +165,7 @@ func resolveRunReceivers(
 		}
 	}
 
-	if request.allowUnconfirmed {
+	if request.AllowUnconfirmed {
 		set.metadata[allowUnconfirmedKey] = "true"
 	}
 
@@ -174,7 +177,7 @@ func resolveRunReceivers(
 // is sampled is the engineer's choice, and a default would make it for them.
 func (r facadeRequest) validateFor(mode string) error {
 	if mode != receiverModeFacade {
-		if len(r.buildings) > 0 || r.spacingSet || r.includeCourtyard {
+		if len(r.Buildings) > 0 || r.SpacingSet || r.IncludeCourtyard {
 			return domainerrors.New(domainerrors.KindUserInput, "cli.run",
 				"--facade-building, --facade-spacing-m and --facade-courtyard need --receiver-mode facade", nil)
 		}
@@ -182,12 +185,12 @@ func (r facadeRequest) validateFor(mode string) error {
 		return nil
 	}
 
-	if len(r.buildings) == 0 {
+	if len(r.Buildings) == 0 {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.run",
 			"receiver mode facade needs at least one --facade-building <building feature id or \"<street> <number>\">", nil)
 	}
 
-	if !r.spacingSet {
+	if !r.SpacingSet {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.run",
 			"receiver mode facade needs --facade-spacing-m, the station spacing along each facade; it has no default", nil)
 	}
@@ -225,9 +228,9 @@ func generatedFacadeReceiverSet(
 	model modelgeojson.Model,
 ) (receiverSet, error) {
 	listed, metadata, err := facadeset.Generate(facadeset.Request{
-		Buildings:        request.buildings,
-		SpacingM:         request.spacingM,
-		IncludeCourtyard: request.includeCourtyard,
+		Buildings:        request.Buildings,
+		SpacingM:         request.SpacingM,
+		IncludeCourtyard: request.IncludeCourtyard,
 	}, standard.StandardID, model)
 	if err != nil {
 		return receiverSet{}, fmt.Errorf("facade receivers: %w", err)

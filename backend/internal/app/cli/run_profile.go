@@ -10,7 +10,6 @@ import (
 	"runtime/pprof"
 
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
-	"github.com/spf13/cobra"
 )
 
 // runProfiles is the measurement hook behind `aconiq run --cpuprofile` and
@@ -171,13 +170,11 @@ func commitProfile(tmp *os.File, path string) error {
 // returned, and logs where they went. The run's own error wins: it is what
 // decides the exit code and what run.log already recorded, so a profile that
 // could not be written is joined to it rather than put in its place.
-func finishRunProfiles(cmd *cobra.Command, profiles *runProfiles, runErr error) error {
+func finishRunProfiles(logger *slog.Logger, profiles *runProfiles, runErr error) error {
 	written, err := profiles.stop()
 
-	if state, ok := stateFromCommand(cmd); ok {
-		for _, path := range written {
-			state.Logger.Info("profile written", slog.String("path", path))
-		}
+	for _, path := range written {
+		logger.Info("profile written", slog.String("path", path))
 	}
 
 	if err == nil {

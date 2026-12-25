@@ -17,48 +17,88 @@ import (
 	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/standards"
+	"github.com/aconiq/backend/internal/standards/dummy/freefield"
 	"github.com/aconiq/backend/internal/standards/framework"
-	"github.com/spf13/cobra"
 )
 
-type runCommandRequest struct {
-	scenarioID      string
-	standardID      string
-	standardVersion string
-	standardProfile string
-	modelPath       string
-	receiverMode    string
-	rawParams       []string
-	inputPaths      []string
-	experimental    bool
+// runRequest is everything that decides what a run computes and where it is
+// recorded, as plain values: it names no command, flag set or stream, so
+// whoever starts a run — `aconiq run`, `aconiq compare` — fills one in.
+// newRunRequest holds the defaults.
+type runRequest struct {
+	ScenarioID      string
+	StandardID      string
+	StandardVersion string
+	StandardProfile string
+	ModelPath       string
+	ReceiverMode    string
+	Params          map[string]string
 
-	// facade is the facade receiver set of --receiver-mode facade, and the
-	// --allow-unconfirmed opt-in that applies to custom receivers too.
-	facade facadeRequest
+	// InputPaths are further files to hash into provenance beside the model.
+	InputPaths []string
 
-	// workers is --workers: how many goroutines the compute walks receivers
-	// over, 0 meaning one per available CPU.
+	// Experimental acknowledges a standard whose tier needs an opt-in.
+	Experimental bool
+
+	// Facade is the facade receiver set of receiver mode facade, and the
+	// opt-in to unconfirmed points that applies to custom receivers too.
+	Facade facadeRequest
+
+	// Workers is how many goroutines the compute walks receivers over, 0
+	// meaning one per available CPU.
 	//
-	// It is a flag and not a --param on purpose. A declared run parameter
-	// lands in provenance.parameters, and recording a scheduling knob as an
-	// input to the calculation would say the result depends on it -- when the
-	// whole guarantee, and the 1-worker-vs-N hash test behind it, is that it
-	// does not. It goes in the run log instead.
-	workers int
+	// It is not one of Params on purpose. A declared run parameter lands in
+	// provenance.parameters, and recording a scheduling knob as an input to
+	// the calculation would say the result depends on it -- when the whole
+	// guarantee, and the 1-worker-vs-N hash test behind it, is that it does
+	// not. It goes in the run log instead.
+	Workers int
 
-	// runID is the hidden --run-id: the id to record the run under, chosen by
-	// the caller. `aconiq serve` is the caller — it mints the id before it
-	// starts this process, so it can answer 202 with the id, find the row, and
-	// close that one row should this process die without closing it. Empty
-	// mints one here. projectfs.CreateRun validates it, so a malformed or
+	// CacheDir is where the standards that cache their chunks keep them.
+	CacheDir string
+
+	// RunID is the id to record the run under, chosen by the caller. `aconiq
+	// serve` is the caller, through the hidden --run-id — it mints the id
+	// before it starts the process, so it can answer 202 with the id, find the
+	// row, and close that one row should the process die without closing it.
+	// Empty mints one here. projectfs.CreateRun validates it, so a malformed or
 	// already-used id is refused before anything is written.
-	runID string
+	RunID string
+}
 
-	// estimate is --estimate: resolve, load and prepare everything the run
-	// would, report what it would cost and stop — before a run row exists.
-	// estimateBudget is the probe's wall-clock budget.
-	estimate       bool
-	estimateBudget time.Duration
+// newRunRequest is a request with every default filled in. A field set to
+// empty afterwards stays empty and is judged as such: `--standard ""` names no
+// standard, it does not ask for the default one.
+func newRunRequest() runRequest {
+	return runRequest{
+		ScenarioID:   "default",
+		StandardID:   freefield.StandardID,
+		ModelPath:    defaultModelPath,
+		ReceiverMode: receiverModeAutoGrid,
+	}
+}
+
+// resolvedRun is a request whose standard and parameters are settled and which
+// the evidence-tier gate let through. Nothing of the project has been read yet.
+type resolvedRun struct {
+	request  runRequest
+	standard framework.ResolvedProfile
+	params   map[string]string
+}
+
+// runResult is what a completed run left behind. A run that did not complete
+// is an error, not a result.
+type runResult struct {
+	RunID        string
+	Status       string
+	ScenarioID   string
+	Standard     project.StandardRef
+	EvidenceTier framework.EvidenceTier
+
+	// ProvenancePath and ResultsPath are relative to the project.
+	ProvenancePath string
+	ResultsPath    string
+	OutputHash     string
 }
 
 // requireExperimentalOptIn refuses a run against a standard whose tier demands
@@ -98,63 +138,53 @@ type preparedRun struct {
 	receivers    receiverSet
 }
 
-func executeRunCommand(cmd *cobra.Command, req runCommandRequest) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.run", "command state unavailable", nil)
-	}
-
-	if req.estimate {
-		return executeRunEstimate(cmd, state, req)
-	}
-
-	prepared, err := prepareRun(cmd, state, req)
+// executeRun computes a resolved request in the project and records the run.
+// It writes to the project only: what a person or a caller is told about the
+// run is made from the result it returns.
+func executeRun(ctx context.Context, store projectfs.Store, resolved resolvedRun) (runResult, error) {
+	prepared, err := prepareRun(store, resolved)
 	if err != nil {
-		return err
+		return runResult{}, err
 	}
 
-	result, err := computeRun(cmd.Context(), prepared, state, req)
+	computed, err := computeRun(ctx, prepared, resolved.request)
 	if err != nil {
-		return err
+		return runResult{}, err
 	}
 
-	err = completeRun(prepared, result)
+	err = completeRun(prepared, computed)
 	if err != nil {
-		return err
+		return runResult{}, err
 	}
 
-	return reportRunCompletion(cmd, state, prepared, result)
+	return runResult{
+		RunID:          prepared.run.ID,
+		Status:         project.RunStatusCompleted,
+		ScenarioID:     prepared.run.ScenarioID,
+		Standard:       prepared.run.Standard,
+		EvidenceTier:   prepared.standard.EvidenceTier,
+		ProvenancePath: prepared.provenance.ManifestPath,
+		ResultsPath:    relativePath(store.Root(), filepath.Join(prepared.runDir, "results")),
+		OutputHash:     computed.outputHash,
+	}, nil
 }
 
-// prepareRun turns the request into a run the project knows about: it resolves
-// the standard, refuses what must be refused, and creates the manifest entry.
+// prepareRun turns a resolved request into a run the project knows about: it
+// loads the inputs, refuses what must be refused, and creates the manifest
+// entry.
 //
 // Every refusal here happens before store.CreateRun, so a rejected run leaves
 // the project exactly as it found it — no manifest entry, no run directory, no
 // log.
-func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (preparedRun, error) {
-	resolvedStandard, resolvedParams, err := resolveRunRequest(req)
-	if err != nil {
-		return preparedRun{}, err
-	}
-
-	// How far the numbers about to be produced may be trusted is stated before
-	// the run starts, not buried in the artifacts it leaves behind.
-	if !state.Config.JSONLogs {
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Evidence tier: %s\n", resolvedStandard.EvidenceTier.Headline())
-	}
-
-	store, err := projectfs.New(state.Config.ProjectPath)
-	if err != nil {
-		return preparedRun{}, fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
-	}
+func prepareRun(store projectfs.Store, resolved resolvedRun) (preparedRun, error) {
+	req, resolvedStandard, resolvedParams := resolved.request, resolved.standard, resolved.params
 
 	proj, err := store.Load()
 	if err != nil {
 		return preparedRun{}, fmt.Errorf("load project manifest: %w", err)
 	}
 
-	resolvedModelPath := resolvePath(store.Root(), req.modelPath)
+	resolvedModelPath := resolvePath(store.Root(), req.ModelPath)
 	relModelPath := relativePath(store.Root(), resolvedModelPath)
 
 	standardData, err := buildRunStandardData(resolvedStandard)
@@ -175,7 +205,7 @@ func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (
 
 	// The sources a person rejected are left out, and a normative run over
 	// sources nobody confirmed is refused, before the row exists.
-	inputs, sources, err := reviewRunSources(inputs, resolvedStandard, resolvedParams, req.facade.allowUnconfirmed)
+	inputs, sources, err := reviewRunSources(inputs, resolvedStandard, resolvedParams, req.Facade.AllowUnconfirmed)
 	if err != nil {
 		return preparedRun{}, err
 	}
@@ -183,28 +213,28 @@ func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (
 	// The receivers too: a facade set the standard has no rule for, and a
 	// normative run over facade points nobody confirmed, are refused before
 	// the row exists.
-	receivers, err := resolveRunReceivers(req.receiverMode, req.facade, resolvedStandard, inputs.model)
+	receivers, err := resolveRunReceivers(req.ReceiverMode, req.Facade, resolvedStandard, inputs.model)
 	if err != nil {
 		return preparedRun{}, err
 	}
 
-	receivers = receivers.withSources(sources, req.facade.allowUnconfirmed)
+	receivers = receivers.withSources(sources, req.Facade.AllowUnconfirmed)
 
 	run, provenance, err := store.CreateRun(projectfs.CreateRunSpec{
-		RunID:      req.runID,
-		ScenarioID: req.scenarioID,
+		RunID:      req.RunID,
+		ScenarioID: req.ScenarioID,
 		Standard: project.StandardRef{
 			Context: resolvedStandard.Context,
 			ID:      resolvedStandard.StandardID,
 			Version: resolvedStandard.Version,
 			Profile: resolvedStandard.Profile,
 		},
-		ReceiverMode:  req.receiverMode,
-		ReceiverSetID: receiverSetID(req.receiverMode),
+		ReceiverMode:  req.ReceiverMode,
+		ReceiverSetID: receiverSetID(req.ReceiverMode),
 		Parameters:    resolvedParams,
-		Metadata:      mergeMetadata(buildRunProvenanceMetadata(resolvedStandard, resolvedParams, req.receiverMode), receivers.metadata),
+		Metadata:      mergeMetadata(buildRunProvenanceMetadata(resolvedStandard, resolvedParams, req.ReceiverMode), receivers.metadata),
 		StandardData:  standardData,
-		InputPaths:    mergeInputPaths(append([]string{relModelPath}, req.inputPaths...)),
+		InputPaths:    mergeInputPaths(append([]string{relModelPath}, req.InputPaths...)),
 		InputHashes:   inputs.terrainHash,
 		Status:        project.RunStatusRunning,
 		LogLines: []string{
@@ -212,7 +242,7 @@ func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (
 		},
 	})
 	if err != nil {
-		return preparedRun{}, fmt.Errorf("create run for scenario %s: %w", req.scenarioID, err)
+		return preparedRun{}, fmt.Errorf("create run for scenario %s: %w", req.ScenarioID, err)
 	}
 
 	log := newRunLog(
@@ -220,7 +250,7 @@ func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (
 		fmt.Sprintf("%s standard=%s version=%s profile=%s", run.StartedAt.Format(time.RFC3339), resolvedStandard.StandardID, resolvedStandard.Version, resolvedStandard.Profile),
 		fmt.Sprintf("%s evidence_tier=%s", run.StartedAt.Format(time.RFC3339), resolvedStandard.EvidenceTier),
 		fmt.Sprintf("%s model=%s", run.StartedAt.Format(time.RFC3339), relModelPath),
-		fmt.Sprintf("%s receiver_mode=%s", run.StartedAt.Format(time.RFC3339), req.receiverMode),
+		fmt.Sprintf("%s receiver_mode=%s", run.StartedAt.Format(time.RFC3339), req.ReceiverMode),
 	)
 
 	// What loading the inputs had to say, in the order it said it.
@@ -246,43 +276,38 @@ func prepareRun(cmd *cobra.Command, state commandState, req runCommandRequest) (
 	}, nil
 }
 
-// resolveRunRequest settles what the request asks for: its parameters, its
-// receiver mode, the standard version and profile they resolve to, and the
+// resolveRun settles what the request asks for: its parameters, its receiver
+// mode, the standard version and profile they resolve to, and the
 // evidence-tier opt-in that standard needs. Every refusal is a user-input
 // error, made before anything is read from the project.
-func resolveRunRequest(req runCommandRequest) (framework.ResolvedProfile, map[string]string, error) {
-	params, err := parseKeyValueFlags(req.rawParams)
+func resolveRun(req runRequest) (resolvedRun, error) {
+	err := validateReceiverMode(req.ReceiverMode)
 	if err != nil {
-		return framework.ResolvedProfile{}, nil, err
-	}
-
-	err = validateReceiverMode(req.receiverMode)
-	if err != nil {
-		return framework.ResolvedProfile{}, nil, err
+		return resolvedRun{}, err
 	}
 
 	registry, err := standards.NewRegistry()
 	if err != nil {
-		return framework.ResolvedProfile{}, nil, domainerrors.New(domainerrors.KindInternal, "cli.run", "initialize standards registry", err)
+		return resolvedRun{}, domainerrors.New(domainerrors.KindInternal, "cli.run", "initialize standards registry", err)
 	}
 
-	resolvedStandard, err := registry.Resolve(req.standardID, req.standardVersion, req.standardProfile)
+	standard, err := registry.Resolve(req.StandardID, req.StandardVersion, req.StandardProfile)
 	if err != nil {
-		return framework.ResolvedProfile{}, nil, domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil)
+		return resolvedRun{}, domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil)
 	}
 
-	resolvedParams, err := resolvedStandard.RunParameterSchema.NormalizeAndValidate(params)
+	params, err := standard.RunParameterSchema.NormalizeAndValidate(req.Params)
 	if err != nil {
-		return framework.ResolvedProfile{}, nil, domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil)
+		return resolvedRun{}, domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil)
 	}
 
 	// A tier whose levels are invented may not be run by accident.
-	err = requireExperimentalOptIn(resolvedStandard, req.experimental)
+	err = requireExperimentalOptIn(standard, req.Experimental)
 	if err != nil {
-		return framework.ResolvedProfile{}, nil, err
+		return resolvedRun{}, err
 	}
 
-	return resolvedStandard, resolvedParams, nil
+	return resolvedRun{request: req, standard: standard, params: params}, nil
 }
 
 // runInputs is what a run computes from, loaded and checked before the run
@@ -364,7 +389,7 @@ func loadRunInputs(
 // computeRun loads the inputs and hands them to the standard's module. From
 // here on a failure is a failed run: it is recorded in the manifest and in the
 // log, rather than returned as if nothing had happened.
-func computeRun(ctx context.Context, prepared preparedRun, state commandState, req runCommandRequest) (runModuleResult, error) {
+func computeRun(ctx context.Context, prepared preparedRun, req runRequest) (runModuleResult, error) {
 	projection := prepared.inputs.projection
 
 	err := prepared.store.MergeRunProvenanceMetadata(prepared.run.ID, map[string]string{
@@ -383,10 +408,10 @@ func computeRun(ctx context.Context, prepared preparedRun, state commandState, r
 		model:      prepared.inputs.model,
 		terrain:    prepared.inputs.terrain,
 		receivers:  prepared.receivers,
-		workers:    req.workers,
+		workers:    req.Workers,
 		runDir:     prepared.runDir,
 		runID:      prepared.run.ID,
-		cacheDir:   state.Config.CacheDir,
+		cacheDir:   req.CacheDir,
 		log:        prepared.log,
 		progress:   newRunProgress(ctx, prepared.store, prepared.run.ID, prepared.log),
 		projection: projection,
@@ -475,46 +500,6 @@ func completeRun(prepared preparedRun, result runModuleResult) error {
 	prepared.log.addf("run completed")
 
 	return finalizeRun(prepared.store, prepared.run, project.RunStatusCompleted, result.finishedAt, prepared.log.all(), artifacts)
-}
-
-// reportRunCompletion writes what the operator sees, in whichever form they
-// asked for.
-func reportRunCompletion(cmd *cobra.Command, state commandState, prepared preparedRun, result runModuleResult) error {
-	run := prepared.run
-	resultsPath := relativePath(prepared.store.Root(), filepath.Join(prepared.runDir, "results"))
-
-	// output_hash belongs in the completion event: it is how an operator ties a
-	// structured log line back to the results on disk, and determinism is only
-	// auditable if the hash travels with every record of a run.
-	state.Logger.Info(
-		"run completed",
-		"run_id", run.ID,
-		"status", project.RunStatusCompleted,
-		"standard_id", run.Standard.ID,
-		"provenance", prepared.provenance.ManifestPath,
-		"output_hash", result.outputHash,
-	)
-
-	if state.Config.JSONLogs {
-		return writeCommandOutput(cmd.OutOrStdout(), true, map[string]any{
-			"command":          runCommandName,
-			"run_id":           run.ID,
-			"status":           string(project.RunStatusCompleted),
-			"scenario":         run.ScenarioID,
-			"standard":         run.Standard.ID,
-			"standard_version": run.Standard.Version,
-			"standard_profile": run.Standard.Profile,
-			evidenceTierKey:    string(prepared.standard.EvidenceTier),
-			"provenance_path":  prepared.provenance.ManifestPath,
-			"results_path":     resultsPath,
-		})
-	}
-
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Completed run %s (%s)\n", run.ID, project.RunStatusCompleted)
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Provenance: %s\n", prepared.provenance.ManifestPath)
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Results: %s\n", resultsPath)
-
-	return nil
 }
 
 // terrainArtifactPath returns the path of the terrain the project lists, or "" if

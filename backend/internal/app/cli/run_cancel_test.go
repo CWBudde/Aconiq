@@ -133,7 +133,7 @@ func TestACancellationDuringTheLastReceiverPersistsNothing(t *testing.T) {
 }
 
 func runCLIContext(ctx context.Context, args ...string) error {
-	cmd := newRootCommand() //nolint:contextcheck // the context reaches the command through ExecuteContext, as in Execute
+	cmd := newRootCommand(&app{}) //nolint:contextcheck // the context reaches the command through ExecuteContext, as in Execute
 	cmd.SetArgs(args)
 
 	return cmd.ExecuteContext(ctx)

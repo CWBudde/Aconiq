@@ -1,9 +1,9 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -127,7 +127,7 @@ type soundPlanCompareReport struct {
 // it makes that visible in the artifact.
 const statsScopeMatchedOnly = "matched_receivers_only"
 
-func newCompareCommand() *cobra.Command {
+func newCompareCommand(a *app) *cobra.Command {
 	var (
 		standardID       string
 		standardVersion  string
@@ -144,7 +144,7 @@ func newCompareCommand() *cobra.Command {
 		Use:   commandNameCompare,
 		Short: "Run a comparison against imported SoundPLAN receiver results",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runCompare(cmd, compareRequest{
+			return runCompare(cmd, a, compareRequest{
 				standardID:       standardID,
 				standardVersion:  standardVersion,
 				standardProfile:  standardProfile,
@@ -302,19 +302,14 @@ func buildCompareReport(
 	return report, nil
 }
 
-func runCompare(cmd *cobra.Command, req compareRequest) error {
+func runCompare(cmd *cobra.Command, a *app, req compareRequest) error {
 	if err := validateCompareFlags(req.standardID, req.toleranceDB); err != nil {
 		return err
 	}
 
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.compare", "command state unavailable", nil)
-	}
-
-	store, err := projectfs.New(state.Config.ProjectPath)
+	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	importReport, err := loadSoundPlanImportReport(store.Root())
@@ -350,20 +345,12 @@ func runCompare(cmd *cobra.Command, req compareRequest) error {
 
 	runModelPath := compareRunModelPath(store.Root(), req.modelPath, rasterPrep, hasRasterPrep)
 
-	run, err := executeCompareRun(cmd, runCommandRequest{
-		scenarioID:      req.scenarioID,
-		standardID:      req.standardID,
-		standardVersion: req.standardVersion,
-		standardProfile: req.standardProfile,
-		modelPath:       runModelPath,
-		receiverMode:    receiverModeCustom,
-		rawParams:       req.rawParams,
-	})
+	run, err := executeCompareRun(cmd.Context(), a, store, req, runModelPath)
 	if err != nil {
 		return err
 	}
 
-	report, err := buildCompareReport(store.Root(), req, inputs, receiverKeys, rasterPrep, run.ID)
+	report, err := buildCompareReport(store.Root(), req, inputs, receiverKeys, rasterPrep, run.RunID)
 	if err != nil {
 		return err
 	}
@@ -372,11 +359,11 @@ func runCompare(cmd *cobra.Command, req compareRequest) error {
 		return err
 	}
 
-	if state.Config.JSONLogs {
-		return writeCompareJSONOutput(cmd, run.ID, report)
+	if a.Config.JSONLogs {
+		return writeCompareJSONOutput(cmd, run.RunID, report)
 	}
 
-	printCompareSummary(cmd, run.ID, report)
+	printCompareSummary(cmd, run.RunID, report)
 
 	return nil
 }
@@ -422,33 +409,31 @@ func persistCompareReport(store projectfs.Store, report soundPlanCompareReport) 
 	return nil
 }
 
-func executeCompareRun(parent *cobra.Command, req runCommandRequest) (project.Run, error) {
-	runCmd := &cobra.Command{}
-	runCmd.SetContext(parent.Root().Context())
-	runCmd.SetOut(io.Discard)
+// executeCompareRun runs the comparison's own run: the request's standard over
+// the model's receivers. The run is logged as any other, and prints nothing —
+// stdout is the comparison.
+func executeCompareRun(ctx context.Context, a *app, store projectfs.Store, req compareRequest, modelPath string) (runResult, error) {
+	run := newRunRequest()
+	run.ScenarioID = req.scenarioID
+	run.StandardID = req.standardID
+	run.StandardVersion = req.standardVersion
+	run.StandardProfile = req.standardProfile
+	run.ModelPath = modelPath
+	run.ReceiverMode = receiverModeCustom
 
-	if err := executeRunCommand(runCmd, req); err != nil {
-		return project.Run{}, err
-	}
-
-	state, _ := stateFromCommand(parent)
-
-	store, err := projectfs.New(state.Config.ProjectPath)
+	resolved, err := resolveRunFlags(a, run, req.rawParams)
 	if err != nil {
-		return project.Run{}, fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return runResult{}, err
 	}
 
-	proj, err := store.Load()
+	result, err := executeRun(ctx, store, resolved)
 	if err != nil {
-		return project.Run{}, fmt.Errorf("load project manifest: %w", err)
+		return runResult{}, err
 	}
 
-	run, ok := latestRun(proj.Runs)
-	if !ok {
-		return project.Run{}, domainerrors.New(domainerrors.KindInternal, "cli.compare", "run completed but no latest run found", nil)
-	}
+	logRunCompleted(a.Logger, result)
 
-	return run, nil
+	return result, nil
 }
 
 func loadSoundPlanImportReport(root string) (soundPlanImportReport, error) {

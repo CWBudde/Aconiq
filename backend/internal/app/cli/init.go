@@ -5,13 +5,12 @@ import (
 	"log/slog"
 	"strings"
 
-	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/spf13/cobra"
 )
 
-func newInitCommand() *cobra.Command {
+func newInitCommand(a *app) *cobra.Command {
 	var (
 		projectName string
 		crs         string
@@ -21,14 +20,9 @@ func newInitCommand() *cobra.Command {
 		Use:   "init",
 		Short: "Initialize a project folder and manifest",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			state, ok := stateFromCommand(cmd)
-			if !ok {
-				return domainerrors.New(domainerrors.KindInternal, "cli.init", "command state unavailable", nil)
-			}
-
-			store, err := projectfs.New(state.Config.ProjectPath)
+			store, err := projectfs.New(a.Config.ProjectPath)
 			if err != nil {
-				return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+				return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 			}
 
 			proj, err := store.Init(projectName, crs)
@@ -36,16 +30,16 @@ func newInitCommand() *cobra.Command {
 				return fmt.Errorf("initialize project %s: %w", projectName, err)
 			}
 
-			state.Logger.Info(
+			a.Logger.Info(
 				"project initialized",
 				"project_id", proj.ProjectID,
 				"project", store.Root(),
 				"manifest", store.ManifestPath(),
 			)
 
-			warnUntransformableCRS(state.Logger, proj.CRS)
+			warnUntransformableCRS(a.Logger, proj.CRS)
 
-			if state.Config.JSONLogs {
+			if a.Config.JSONLogs {
 				return writeCommandOutput(cmd.OutOrStdout(), true, map[string]string{
 					"command":       "init",
 					"project_id":    proj.ProjectID,

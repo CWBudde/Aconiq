@@ -114,7 +114,7 @@ var defaultBenchScenarios = []benchScenarioSpec{
 	},
 }
 
-func newBenchCommand() *cobra.Command {
+func newBenchCommand(a *app) *cobra.Command {
 	var (
 		scenarioNames []string
 		workers       int
@@ -126,7 +126,7 @@ func newBenchCommand() *cobra.Command {
 		Use:   commandNameBench,
 		Short: "Run synthetic benchmark scenarios for engine runtime, memory, cache IO, and drift",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBenchCommand(cmd, scenarioNames, workers, chunkSize, keepLast)
+			return runBenchCommand(cmd, a, scenarioNames, workers, chunkSize, keepLast)
 		},
 	}
 
@@ -151,12 +151,7 @@ func validateBenchFlags(chunkSize int, keepLast int) error {
 	return nil
 }
 
-func runBenchCommand(cmd *cobra.Command, scenarioNames []string, workers int, chunkSize int, keepLast int) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.bench", "command state unavailable", nil)
-	}
-
+func runBenchCommand(cmd *cobra.Command, a *app, scenarioNames []string, workers int, chunkSize int, keepLast int) error {
 	err := validateBenchFlags(chunkSize, keepLast)
 	if err != nil {
 		return err
@@ -168,7 +163,7 @@ func runBenchCommand(cmd *cobra.Command, scenarioNames []string, workers int, ch
 	}
 
 	benchID := time.Now().UTC().Format("20060102T150405.000000000Z")
-	benchRoot := filepath.Join(state.Config.CacheDir, commandNameBench)
+	benchRoot := filepath.Join(a.Config.CacheDir, commandNameBench)
 	suiteDir := filepath.Join(benchRoot, benchID)
 
 	err = os.MkdirAll(suiteDir, 0o750)
@@ -206,7 +201,7 @@ func runBenchCommand(cmd *cobra.Command, scenarioNames []string, workers int, ch
 		return err
 	}
 
-	if state.Config.JSONLogs {
+	if a.Config.JSONLogs {
 		return writeCommandOutput(cmd.OutOrStdout(), true, map[string]any{
 			"command":      commandNameBench,
 			"bench_id":     summary.BenchID,
