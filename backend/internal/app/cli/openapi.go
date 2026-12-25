@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newOpenAPICommand() *cobra.Command {
+func newOpenAPICommand(a *app) *cobra.Command {
 	var (
 		outPath   string
 		serverURL string
@@ -19,23 +19,18 @@ func newOpenAPICommand() *cobra.Command {
 		Use:   "openapi",
 		Short: "Export OpenAPI contract for local API v1",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			state, ok := stateFromCommand(cmd)
-			if !ok {
-				return domainerrors.New(domainerrors.KindInternal, "cli.openapi", "command state unavailable", nil)
-			}
-
 			if outPath == "" {
 				outPath = filepath.Join(".noise", "api", "openapi.v1.json")
 			}
 
-			resolvedOut := resolvePath(state.Config.ProjectPath, outPath)
+			resolvedOut := resolvePath(a.Config.ProjectPath, outPath)
 
 			err := httpv1.WriteOpenAPISpec(resolvedOut, serverURL)
 			if err != nil {
 				return domainerrors.New(domainerrors.KindInternal, "cli.openapi", "write openapi spec", err)
 			}
 
-			if state.Config.JSONLogs {
+			if a.Config.JSONLogs {
 				return writeCommandOutput(cmd.OutOrStdout(), true, map[string]any{
 					"command": "openapi",
 					"out":     resolvedOut,

@@ -68,7 +68,7 @@ func TestRunDisclosesEvidenceTier(t *testing.T) {
 
 			var buf bytes.Buffer
 
-			cmd := newRootCommand()
+			cmd := newRootCommand(&app{})
 			cmd.SetOut(&buf)
 			cmd.SetArgs(testCase.runArgs("--project", projectDir, "run", "--standard", testCase.standardID))
 
@@ -124,7 +124,7 @@ func TestRunJSONOutputReportsEvidenceTier(t *testing.T) {
 
 			var buf bytes.Buffer
 
-			cmd := newRootCommand()
+			cmd := newRootCommand(&app{})
 			cmd.SetOut(&buf)
 			cmd.SetArgs(testCase.runArgs("--json", "--project", projectDir, "run", "--standard", testCase.standardID))
 
@@ -172,7 +172,7 @@ func TestStatusReportsEvidenceTier(t *testing.T) {
 
 			var human bytes.Buffer
 
-			cmd := newRootCommand()
+			cmd := newRootCommand(&app{})
 			cmd.SetOut(&human)
 			cmd.SetArgs([]string{"--project", projectDir, "status"})
 
@@ -228,7 +228,7 @@ func TestStatusReportsUnknownEvidenceTierForUnregisteredStandard(t *testing.T) {
 
 	var human bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&human)
 	cmd.SetArgs([]string{"--project", projectDir, "status"})
 
@@ -247,7 +247,7 @@ func statusRunEntriesJSON(t *testing.T, projectDir string) []statusRunEntry {
 
 	var buf bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&buf)
 	cmd.SetArgs([]string{"--json", "--project", projectDir, "status"})
 

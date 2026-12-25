@@ -44,7 +44,8 @@ func failCLI(t *testing.T, args ...string) (string, string, error) {
 
 	var stdout, stderr bytes.Buffer
 
-	cmd := newRootCommand()
+	a := &app{}
+	cmd := newRootCommand(a)
 	cmd.SetArgs(args)
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
@@ -54,12 +55,11 @@ func failCLI(t *testing.T, args ...string) (string, string, error) {
 		t.Fatalf("aconiq %v succeeded:\n%s", args, stdout.String())
 	}
 
-	state, ok := stateFromCommand(cmd)
-	if !ok {
+	if !a.started {
 		t.Fatalf("aconiq %v failed before it had a logger: %v", args, err)
 	}
 
-	state.Run.End(err)
+	a.Run.End(err)
 
 	return stdout.String(), stderr.String(), err
 }

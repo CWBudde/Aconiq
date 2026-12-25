@@ -28,7 +28,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newImportCommand() *cobra.Command {
+func newImportCommand(a *app) *cobra.Command {
 	var (
 		inputPath     string
 		soundPlanPath string
@@ -51,7 +51,7 @@ func newImportCommand() *cobra.Command {
 				windowsPath: windowsPath,
 			}
 
-			return runImport(cmd, sources, layerName, inputCRS, trafficPath, terrainPath, osmEndpoint)
+			return runImport(cmd, a, sources, layerName, inputCRS, trafficPath, terrainPath, osmEndpoint)
 		},
 	}
 
@@ -79,7 +79,7 @@ type importSources struct {
 	windowsPath   string
 }
 
-func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, trafficPath, terrainPath, osmEndpoint string) error {
+func runImport(cmd *cobra.Command, a *app, sources importSources, layerName, inputCRS, trafficPath, terrainPath, osmEndpoint string) error {
 	inputPath, soundPlanPath, osmBBox := sources.inputPath, sources.soundPlanPath, sources.osmBBox
 
 	err := validateImportFlags(sources, trafficPath, terrainPath)
@@ -87,14 +87,9 @@ func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, t
 		return err
 	}
 
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.import", "command state unavailable", nil)
-	}
-
-	store, err := projectfs.New(state.Config.ProjectPath)
+	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	proj, err := store.Load()
@@ -112,7 +107,7 @@ func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, t
 
 	// When JSON output is enabled, suppress human-readable output from
 	// sub-functions and emit a single JSON object at the end.
-	jsonMode := state.Config.JSONLogs
+	jsonMode := a.Config.JSONLogs
 
 	var origOut io.Writer
 	if jsonMode {
@@ -128,11 +123,11 @@ func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, t
 	if sources.lglnBBox != "" {
 		var summary lglnImportSummary
 
-		summary, err = runLGLNImport(cmd, state, store, &proj, sources.lglnBBox, normalizedPath)
+		summary, err = runLGLNImport(cmd, a, store, &proj, sources.lglnBBox, normalizedPath)
 		lglnSummary = &summary
 	} else {
 		soundPlanTerrain, err = runPrimaryImport(
-			cmd, state, store, &proj,
+			cmd, a, store, &proj,
 			inputPath, soundPlanPath, layerName, inputCRS, osmBBox, osmEndpoint, terrainPath,
 			normalizedPath, dumpPath, reportPath, soundPlanReportPath,
 		)
@@ -140,11 +135,11 @@ func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, t
 
 	var windowResult map[string]any
 	if err == nil {
-		windowResult, err = mergeIntoModel(cmd, state, store, trafficPath, sources.windowsPath)
+		windowResult, err = mergeIntoModel(cmd, a, store, trafficPath, sources.windowsPath)
 	}
 
 	if err == nil && terrainPath != "" {
-		err = runTerrainImport(cmd, state, store, &proj, terrainPath)
+		err = runTerrainImport(cmd, a, store, &proj, terrainPath)
 	}
 
 	if jsonMode && err == nil {
@@ -163,17 +158,17 @@ func runImport(cmd *cobra.Command, sources importSources, layerName, inputCRS, t
 // mergeIntoModel merges the traffic table and then the window list into the
 // model, each when given, and returns what the JSON result reports about the
 // window list.
-func mergeIntoModel(cmd *cobra.Command, state commandState, store projectfs.Store, trafficPath, windowsPath string) (map[string]any, error) {
+func mergeIntoModel(cmd *cobra.Command, a *app, store projectfs.Store, trafficPath, windowsPath string) (map[string]any, error) {
 	if trafficPath != "" {
 		paths := store.ModelArtifactPaths()
 
-		err := mergeTrafficCSV(cmd, state, trafficPath, paths.Normalized, paths.Dump, store.Root())
+		err := mergeTrafficCSV(cmd, a, trafficPath, paths.Normalized, paths.Dump, store.Root())
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	return mergeWindowListIfGiven(cmd, state, store, windowsPath)
+	return mergeWindowListIfGiven(cmd, a, store, windowsPath)
 }
 
 // addLGLNResult adds what an LGLN import reports to the JSON result; it adds
@@ -194,7 +189,7 @@ func addLGLNResult(result map[string]any, bbox string, summary *lglnImportSummar
 // that another terrain follows.
 func runPrimaryImport(
 	cmd *cobra.Command,
-	state commandState,
+	a *app,
 	store projectfs.Store,
 	proj *project.Project,
 	inputPath, soundPlanPath, layerName, inputCRS, osmBBox, osmEndpoint, terrainPath string,
@@ -202,7 +197,7 @@ func runPrimaryImport(
 ) (*soundPlanTerrainOutcome, error) {
 	switch {
 	case osmBBox != "":
-		return nil, runOSMImport(cmd, state, store, proj, osmBBox, osmEndpoint, normalizedPath, dumpPath, reportPath)
+		return nil, runOSMImport(cmd, a, store, proj, osmBBox, osmEndpoint, normalizedPath, dumpPath, reportPath)
 	case soundPlanPath != "":
 		if layerName != "" {
 			return nil, domainerrors.New(domainerrors.KindUserInput, "cli.import", "--layer is not supported with --from-soundplan", nil)
@@ -212,11 +207,11 @@ func runPrimaryImport(
 			return nil, domainerrors.New(domainerrors.KindUserInput, "cli.import", "--input-crs is not supported with --from-soundplan", nil)
 		}
 
-		outcome, err := runSoundPlanImport(cmd, state, store, proj, soundPlanPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath, terrainPath)
+		outcome, err := runSoundPlanImport(cmd, a, store, proj, soundPlanPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath, terrainPath)
 
 		return &outcome, err
 	case inputPath != "":
-		return nil, runGeometryImport(cmd, state, store, proj, inputPath, layerName, inputCRS, normalizedPath, dumpPath, reportPath)
+		return nil, runGeometryImport(cmd, a, store, proj, inputPath, layerName, inputCRS, normalizedPath, dumpPath, reportPath)
 	default:
 		return nil, nil //nolint:nilnil // no primary source is a valid command, and it has no terrain to speak of
 	}
@@ -318,7 +313,7 @@ func parseOSMBBox(s string) (osmimport.BBox, error) {
 
 func runOSMImport(
 	cmd *cobra.Command,
-	state commandState,
+	a *app,
 	store projectfs.Store,
 	proj *project.Project,
 	osmBBox string,
@@ -332,7 +327,7 @@ func runOSMImport(
 		return err
 	}
 
-	return writeOSMImportArtifacts(cmd, state, store, proj, model, report, osmBBox, normalizedPath, dumpPath, reportPath)
+	return writeOSMImportArtifacts(cmd, a, store, proj, model, report, osmBBox, normalizedPath, dumpPath, reportPath)
 }
 
 // overpassFailureMessage names the upstream status when there is one.
@@ -403,7 +398,7 @@ func fetchAndNormalizeOSM(
 // and prints a summary.
 func writeOSMImportArtifacts(
 	cmd *cobra.Command,
-	state commandState,
+	a *app,
 	store projectfs.Store,
 	proj *project.Project,
 	model modelgeojson.Model,
@@ -418,7 +413,7 @@ func writeOSMImportArtifacts(
 		return fmt.Errorf("persist model artifacts: %w", err)
 	}
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"OSM import completed",
 		"bbox", osmBBox,
 		"feature_count", len(model.Features),
@@ -440,7 +435,7 @@ func writeOSMImportArtifacts(
 
 func runGeometryImport(
 	cmd *cobra.Command,
-	state commandState,
+	a *app,
 	store projectfs.Store,
 	proj *project.Project,
 	inputPath string,
@@ -502,13 +497,13 @@ func runGeometryImport(
 		printCityGMLImportReport(cmd, *result.citygmlReport)
 	}
 
-	printImportSummary(cmd, state, model, report, relInput, effectiveCRS, store.Root(), normalizedPath, dumpPath, reportPath)
+	printImportSummary(cmd, a, model, report, relInput, effectiveCRS, store.Root(), normalizedPath, dumpPath, reportPath)
 
 	return nil
 }
 
 func printImportSummary(
-	cmd *cobra.Command, state commandState,
+	cmd *cobra.Command, a *app,
 	model modelgeojson.Model, report modelgeojson.ValidationReport,
 	relInput, effectiveCRS, root, normalizedPath, dumpPath, reportPath string,
 ) {
@@ -523,7 +518,7 @@ func printImportSummary(
 		logFields = append(logFields, "import_crs", model.ImportCRS, "project_crs", model.ProjectCRS)
 	}
 
-	state.Logger.Info("import completed", logFields...)
+	a.Logger.Info("import completed", logFields...)
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported %d features from %s\n", len(model.Features), relInput)
 
@@ -697,7 +692,7 @@ const defaultTerrainPath = ".noise/model/terrain.tif"
 // runTerrainImport validates a GeoTIFF DTM, copies it into the project, and registers it as an artifact.
 func runTerrainImport(
 	cmd *cobra.Command,
-	state commandState,
+	a *app,
 	store projectfs.Store,
 	proj *project.Project,
 	terrainPath string,
@@ -732,7 +727,7 @@ func runTerrainImport(
 		return fmt.Errorf("persist terrain artifact: %w", err)
 	}
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"terrain import completed",
 		"input", relativePath(store.Root(), absoluteTerrain),
 		"bounds", fmt.Sprintf("[%.2f, %.2f, %.2f, %.2f]", bounds[0], bounds[1], bounds[2], bounds[3]),
@@ -747,7 +742,7 @@ func runTerrainImport(
 }
 
 // mergeTrafficCSV reads a CSV file and merges its properties into the normalized model.
-func mergeTrafficCSV(cmd *cobra.Command, state commandState, trafficPath string, normalizedPath string, dumpPath string, root string) error {
+func mergeTrafficCSV(cmd *cobra.Command, a *app, trafficPath string, normalizedPath string, dumpPath string, root string) error {
 	absTraffic := resolvePath(root, trafficPath)
 
 	records, err := readCSVRecords(absTraffic)
@@ -767,9 +762,9 @@ func mergeTrafficCSV(cmd *cobra.Command, state commandState, trafficPath string,
 		return err
 	}
 
-	refreshDump(state, fc, dumpPath)
+	refreshDump(a, fc, dumpPath)
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"traffic CSV merged",
 		"csv", relativePath(root, absTraffic),
 		"matched", matched,
@@ -842,24 +837,24 @@ func applyCSVRecords(fc modelgeojson.FeatureCollection, records []csvimport.Reco
 	return matched, unmatched
 }
 
-func refreshDump(state commandState, fc modelgeojson.FeatureCollection, dumpPath string) {
+func refreshDump(a *app, fc modelgeojson.FeatureCollection, dumpPath string) {
 	updatedPayload, err := json.Marshal(fc)
 	if err != nil {
-		state.Logger.Warn("could not re-marshal model for dump update", "error", err)
+		a.Logger.Warn("could not re-marshal model for dump update", "error", err)
 
 		return
 	}
 
 	model, err := modelgeojson.Normalize(updatedPayload, "", "")
 	if err != nil {
-		state.Logger.Warn("could not re-normalize model for dump update", "error", err)
+		a.Logger.Warn("could not re-normalize model for dump update", "error", err)
 
 		return
 	}
 
 	writeErr := writeJSONFile(dumpPath, model.ToDump())
 	if writeErr != nil {
-		state.Logger.Warn("could not update model dump after traffic merge", "error", writeErr)
+		a.Logger.Warn("could not update model dump after traffic merge", "error", writeErr)
 	}
 }
 

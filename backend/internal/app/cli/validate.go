@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newValidateCommand() *cobra.Command {
+func newValidateCommand(a *app) *cobra.Command {
 	var (
 		inputPath   string
 		writeReport bool
@@ -22,7 +22,7 @@ func newValidateCommand() *cobra.Command {
 		Use:   "validate",
 		Short: "Validate GeoJSON model data for schema and geometry sanity",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runValidateCommand(cmd, inputPath, writeReport)
+			return runValidateCommand(cmd, a, inputPath, writeReport)
 		},
 	}
 
@@ -32,15 +32,10 @@ func newValidateCommand() *cobra.Command {
 	return cmd
 }
 
-func runValidateCommand(cmd *cobra.Command, inputPath string, writeReport bool) error {
-	state, ok := stateFromCommand(cmd)
-	if !ok {
-		return domainerrors.New(domainerrors.KindInternal, "cli.validate", "command state unavailable", nil)
-	}
-
-	store, err := projectfs.New(state.Config.ProjectPath)
+func runValidateCommand(cmd *cobra.Command, a *app, inputPath string, writeReport bool) error {
+	store, err := projectfs.New(a.Config.ProjectPath)
 	if err != nil {
-		return fmt.Errorf("open project %s: %w", state.Config.ProjectPath, err)
+		return fmt.Errorf("open project %s: %w", a.Config.ProjectPath, err)
 	}
 
 	proj, err := store.Load()
@@ -75,7 +70,7 @@ func runValidateCommand(cmd *cobra.Command, inputPath string, writeReport bool) 
 		}
 	}
 
-	state.Logger.Info(
+	a.Logger.Info(
 		"validation completed",
 		"input", relInput,
 		"feature_count", len(model.Features),
@@ -83,7 +78,7 @@ func runValidateCommand(cmd *cobra.Command, inputPath string, writeReport bool) 
 		outputFieldWarnings, report.WarningCount(),
 	)
 
-	if state.Config.JSONLogs {
+	if a.Config.JSONLogs {
 		jsonPayload := map[string]any{
 			"command":           "validate",
 			"input":             relInput,

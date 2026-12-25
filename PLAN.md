@@ -1317,8 +1317,13 @@ editing several of its files rather than one package of its own.
       move; the package name stayed `results`. The live constraint is that **two frontend parity
       tests reach its testdata by relative path** (`raster-bin.parity.test.ts`,
       `receiver-csv.parity.test.ts`), so moving it again breaks `fe-test`, not `go test`.
-- [ ] Replace `context.Value` dependency injection (`app/cli/root.go:127-149`) with an explicit
-      `app` struct.
+- [x] **The commands take an explicit `app` struct**, not a value looked up in the context, and the
+      run core knows no cobra. (2026-12-25, #178) `resolveRun(req)` settles a plain `runRequest`;
+      `executeRun` and `estimateRun` take it with a store and return values, and only
+      `run_output.go` writes them out. Two constraints for the move below. **The two steps stay
+      separate**, because the evidence tier is printed between them, before the project is opened.
+      And the defaults live in `newRunRequest`, filled in once: an emptied field is refused, not
+      defaulted.
 - [ ] Give `domain/errors` real reach into the domain. It appears in 20 files, essentially all at
       the CLI/API boundary, so classification is retrofitted at the edge instead of carried from
       where the failure occurs. There are 690 inline `errors.New` strings in non-test code and zero

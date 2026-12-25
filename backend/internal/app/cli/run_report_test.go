@@ -7,10 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aconiq/backend/internal/app/config"
 	"github.com/aconiq/backend/internal/domain/project"
-	"github.com/aconiq/backend/internal/io/projectfs"
-	"github.com/spf13/cobra"
 )
 
 // The completion event is how an operator ties a log line back to the results
@@ -24,30 +21,11 @@ func TestRunCompletionEventCarriesTheOutputHash(t *testing.T) {
 
 	var logs bytes.Buffer
 
-	store, err := projectfs.New(t.TempDir())
-	if err != nil {
-		t.Fatalf("new store: %v", err)
-	}
-
-	state := commandState{
-		Config: config.Config{},
-		Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
-	}
-
-	prepared := preparedRun{
-		store:      store,
-		run:        project.Run{ID: "run-1", ScenarioID: "scenario-1", Standard: project.StandardRef{ID: "cnossos-road"}},
-		provenance: project.ProvenanceManifest{ManifestPath: "provenance.json"},
-		runDir:     store.Root(),
-	}
-
-	cmd := &cobra.Command{}
-	cmd.SetOut(&bytes.Buffer{})
-
-	err = reportRunCompletion(cmd, state, prepared, runModuleResult{outputHash: outputHash})
-	if err != nil {
-		t.Fatalf("report run completion: %v", err)
-	}
+	logRunCompleted(slog.New(slog.NewJSONHandler(&logs, nil)), runResult{
+		RunID:      "run-1",
+		Standard:   project.StandardRef{ID: "cnossos-road"},
+		OutputHash: outputHash,
+	})
 
 	var event map[string]any
 
@@ -56,7 +34,7 @@ func TestRunCompletionEventCarriesTheOutputHash(t *testing.T) {
 		t.Fatal("no completion event was logged")
 	}
 
-	err = json.Unmarshal([]byte(line), &event)
+	err := json.Unmarshal([]byte(line), &event)
 	if err != nil {
 		t.Fatalf("decode completion event %q: %v", line, err)
 	}

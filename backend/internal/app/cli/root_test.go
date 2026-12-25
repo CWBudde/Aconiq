@@ -16,7 +16,7 @@ func TestRootCommandVersionFlagReportsBuildInfo(t *testing.T) {
 
 	var stdout bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stdout)
 	cmd.SetArgs([]string{"--version"})

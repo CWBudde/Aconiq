@@ -24,8 +24,8 @@ func (r *recordingStopper) StopRuns(context.Context) error {
 	return nil
 }
 
-func discardState() commandState {
-	return commandState{Logger: slog.New(slog.DiscardHandler)}
+func discardApp() *app {
+	return &app{Logger: slog.New(slog.DiscardHandler)}
 }
 
 // A listener that dies under a running server must not leave its runs behind:
@@ -37,7 +37,7 @@ func TestListenerErrorStopsTheRunsAndKeepsTheError(t *testing.T) {
 	listenErr := errors.New("accept tcp 127.0.0.1:8080: too many open files")
 	runs := &recordingStopper{}
 
-	err := stopAfterListenerError(&http.Server{}, runs, listenErr, "127.0.0.1:8080", discardState())
+	err := stopAfterListenerError(&http.Server{}, runs, listenErr, "127.0.0.1:8080", discardApp())
 
 	if runs.stopped != 1 {
 		t.Fatalf("runs stopped %d times, want once", runs.stopped)
@@ -54,7 +54,7 @@ func TestClosedServerStopsTheRunsAndReportsNothing(t *testing.T) {
 
 	runs := &recordingStopper{}
 
-	err := stopAfterListenerError(&http.Server{}, runs, http.ErrServerClosed, "127.0.0.1:8080", discardState())
+	err := stopAfterListenerError(&http.Server{}, runs, http.ErrServerClosed, "127.0.0.1:8080", discardApp())
 	if err != nil {
 		t.Fatalf("expected no error for a closed server, got %v", err)
 	}
@@ -132,7 +132,7 @@ func TestServeAnswersUnderAnAllowedHost(t *testing.T) {
 	addr := freeLoopbackAddr(t)
 	ctx, stop := context.WithCancel(t.Context())
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetArgs([]string{"--project", projectDir, "serve", "--listen", addr, "--allowed-hosts", "noise.internal"})
 
 	done := make(chan error, 1)

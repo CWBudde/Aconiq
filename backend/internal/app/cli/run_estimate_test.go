@@ -16,7 +16,7 @@ func runCLIOutput(t *testing.T, args ...string) string {
 
 	var out bytes.Buffer
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetArgs(args)
 	cmd.SetOut(&out)
 

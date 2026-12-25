@@ -200,7 +200,7 @@ func runMCPInProcess(t *testing.T, args ...string) (*mcpSession, <-chan error) {
 	stdinReader, stdinWriter := io.Pipe()
 	stdoutReader, stdoutWriter := io.Pipe()
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(&app{})
 	cmd.SetArgs(args)
 	cmd.SetIn(stdinReader)
 	cmd.SetOut(stdoutWriter)

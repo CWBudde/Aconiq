@@ -15,35 +15,43 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type commandState struct {
+// app is what every command works with: the resolved configuration, the logger
+// and the span of the command being run. One is made per command tree and
+// handed to each command's constructor. The root's PersistentPreRunE fills it
+// from the persistent flags, and cobra runs that before any command's RunE, so
+// a RunE can read it without asking whether it is there.
+type app struct {
 	Config config.Config
 	Logger *slog.Logger
 	Run    logging.CommandRun
-}
 
-type commandStateKey struct{}
+	// started is false until the fields above are filled. It stays false when
+	// the arguments do not parse or the configuration does not resolve, and
+	// then there is no logger to report the failure with.
+	started bool
+}
 
 // Execute runs the aconiq CLI and maps known user errors to a dedicated exit code.
 func Execute(args []string) int {
 	ctx, stop := interruptContext(context.Background())
 	defer stop()
 
-	rootCmd := newRootCommand()
+	a := &app{}
+	rootCmd := newRootCommand(a)
 	rootCmd.SetArgs(args)
 
 	err := rootCmd.ExecuteContext(ctx)
 
-	state, hasState := stateFromCommand(rootCmd)
-	if hasState {
-		state.Run.End(err)
+	if a.started {
+		a.Run.End(err)
 	}
 
 	if err == nil {
 		return 0
 	}
 
-	if hasState {
-		state.Logger.Error(
+	if a.started {
+		a.Logger.Error(
 			"command failed",
 			slog.Bool("user_error", domainerrors.IsUserError(err)),
 			slog.Any("error", err),
@@ -88,7 +96,7 @@ func interruptContext(parent context.Context) (context.Context, context.CancelFu
 	return ctx, func() { cancel(nil) }
 }
 
-func newRootCommand() *cobra.Command {
+func newRootCommand(a *app) *cobra.Command {
 	var (
 		projectPath string
 		cacheDir    string
@@ -111,13 +119,13 @@ func newRootCommand() *cobra.Command {
 			// Logs go to stderr, in text and JSON alike: stdout is the
 			// command's result, and under --json exactly one JSON document.
 			logger := logging.New(cmd.ErrOrStderr(), cfg.LogLevel, cfg.JSONLogs)
-			run := logging.Begin(logger, cmd.CommandPath(), args)
 
-			setState(cmd, commandState{
-				Config: cfg,
-				Logger: logger,
-				Run:    run,
-			})
+			*a = app{
+				Config:  cfg,
+				Logger:  logger,
+				Run:     logging.Begin(logger, cmd.CommandPath(), args),
+				started: true,
+			}
 
 			return nil
 		},
@@ -134,40 +142,20 @@ func newRootCommand() *cobra.Command {
 	rootCmd.PersistentFlags().BoolVar(&jsonLogs, "json", false, "Emit structured JSON output (stdout) and JSON logs (stderr)")
 
 	rootCmd.AddCommand(
-		newInitCommand(),
-		newImportCommand(),
-		newCompareCommand(),
-		newValidateCommand(),
-		newRunCommand(),
-		newStatusCommand(),
-		newDeleteRunCommand(),
-		newReattachFacadesCommand(),
-		newExportCommand(),
-		newServeCommand(),
-		newMCPCommand(),
-		newOpenAPICommand(),
-		newBenchCommand(),
+		newInitCommand(a),
+		newImportCommand(a),
+		newCompareCommand(a),
+		newValidateCommand(a),
+		newRunCommand(a),
+		newStatusCommand(a),
+		newDeleteRunCommand(a),
+		newReattachFacadesCommand(a),
+		newExportCommand(a),
+		newServeCommand(a),
+		newMCPCommand(a),
+		newOpenAPICommand(a),
+		newBenchCommand(a),
 	)
 
 	return rootCmd
-}
-
-func setState(cmd *cobra.Command, state commandState) {
-	ctx := context.WithValue(cmd.Root().Context(), commandStateKey{}, state)
-	cmd.Root().SetContext(ctx)
-	cmd.SetContext(ctx)
-}
-
-func stateFromCommand(cmd *cobra.Command) (commandState, bool) {
-	ctx := cmd.Root().Context()
-	if ctx == nil {
-		return commandState{}, false
-	}
-
-	state, ok := ctx.Value(commandStateKey{}).(commandState)
-	if !ok {
-		return commandState{}, false
-	}
-
-	return state, true
 }
