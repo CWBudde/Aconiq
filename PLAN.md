@@ -1188,7 +1188,7 @@ of its own.
       goldens from there, while `testdata/parity` moved and the frontend reads it at its new path. And
       **coverage counts a package's own tests only**, so the pipeline's share is what
       `TestEveryRegisteredStandardRunsFromARequest` and the unit tests reach.
-- [x] **The API's child process has a typed exchange.** (2026-12-25, #NNN) `aconiq run --child` reads
+- [x] **The API's child process has a typed exchange.** (2026-12-25, #180) `aconiq run --child` reads
       one `run.ChildRequest` from stdin and answers one `run.ChildResponse` on stdout, for runs and
       estimates alike; no request field reaches argv, and no log is parsed for an error.
       Owner decision (2026-12-22): **API runs stay in a child process**. A panic or an out-of-memory in
