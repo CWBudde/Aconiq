@@ -61,8 +61,8 @@ func writeSlopeDTM(t *testing.T, dir string, cellM float64) string {
 	return paths[0]
 }
 
-// TestRunGroundIsTheSlope loads a project's DTM as the run does and stands
-// receivers on it as a Schall 03 run does: on cell centres, on cell corners
+// TestRunGroundIsTheSlope loads a project's DTM as the run does and reads the
+// ground off it as a Schall 03 run does for its receivers: on cell centres, on cell corners
 // and between, the elevation has to be the slope's formula. What the levels
 // then are is held at the command line, by
 // TestRunLevelsOnASlopeDoNotDependOnTheCellSize.
@@ -109,26 +109,18 @@ func assertRunGroundIsTheSlope(t *testing.T, cellM float64) {
 	}
 
 	points := []geo.Point2D{{X: 200, Y: 60}, {X: 200, Y: 250}, {X: 200, Y: -60}, {X: 5, Y: 5}, {X: 10, Y: 10}, {X: 12.5, Y: -7.5}}
-	receivers := make([]geo.PointReceiver, 0, len(points))
+	for _, at := range points {
+		elevation, ok := model.ElevationAt(at.X, at.Y)
+		if !ok {
+			t.Errorf("%g m cells: the DTM has no ground at (%g, %g)", cellM, at.X, at.Y)
 
-	for i, at := range points {
-		receivers = append(receivers, geo.PointReceiver{ID: fmt.Sprintf("r%d", i), Point: at, HeightM: 4})
-	}
+			continue
+		}
 
-	inputs, sampled, err := schall03ReceiverInputs(receivers, model)
-	if err != nil {
-		t.Fatalf("schall03ReceiverInputs: %v", err)
-	}
-
-	if sampled != len(receivers) {
-		t.Fatalf("the DTM covers %d of %d receivers", sampled, len(receivers))
-	}
-
-	for _, input := range inputs {
-		want := rasterTypeSlope(input.Point.X, input.Point.Y)
-		if math.Abs(input.TerrainZ-want) > 1e-9 {
+		want := rasterTypeSlope(at.X, at.Y)
+		if math.Abs(elevation-want) > 1e-9 {
 			t.Errorf("%g m cells: the ground at (%g, %g) is %v m, the slope's is %v m (%+.4f m)",
-				cellM, input.Point.X, input.Point.Y, input.TerrainZ, want, input.TerrainZ-want)
+				cellM, at.X, at.Y, elevation, want, elevation-want)
 		}
 	}
 }

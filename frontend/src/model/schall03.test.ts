@@ -42,7 +42,9 @@ const repoFile = (relative: string): string =>
   readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
 
 const extractorGo = (): string =>
-  repoFile("../../../backend/internal/app/run/extract_schall03_normative.go");
+  repoFile(
+    "../../../backend/internal/standards/modules/extract_schall03_normative.go",
+  );
 
 const vocabularyGo = (): string =>
   repoFile("../../../backend/internal/standards/schall03/vocabulary.go");

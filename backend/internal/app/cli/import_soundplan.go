@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	"github.com/aconiq/backend/internal/app/projectio"
-	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/io/soundplanimport"
+	"github.com/aconiq/backend/internal/standards/modules"
 	"github.com/aconiq/backend/internal/standards/schall03"
 	"github.com/spf13/cobra"
 )
@@ -404,29 +404,29 @@ func buildSoundPlanRailSegmentFeature(
 	}
 
 	properties := map[string]any{
-		"soundplan_track_name":                         strings.TrimSpace(track.Name),
-		"soundplan_segment_index":                      segmentIndex + 1,
-		"soundplan_bridge_correction_db":               segment.Params.BridgeCorrection,
-		"soundplan_track_height_m":                     segment.Params.TrackHeight,
-		"elevation_m":                                  segment.Points[0].ZTrack,
-		run.ParamNames.RailTrainClass.Key():            coalesceString(trackSummary.TrainClass, schall03.TrainClassMixed),
-		run.ParamNames.RailTractionType.Key():          coalesceString(trackSummary.TractionType, schall03.TractionMixed),
-		run.ParamNames.RailTrackType.Key():             schall03.TrackTypeBallasted,
-		run.ParamNames.RailTrackForm.Key():             schall03.TrackFormMainline,
-		run.ParamNames.RailTrackRoughnessClass.Key():   schall03.RoughnessStandard,
-		run.ParamNames.RailAverageTrainSpeedKPH.Key():  speedKPH,
-		run.ParamNames.RailCurveRadiusM.Key():          defaultSoundPlanCurveRadiusM,
-		run.ParamNames.RailOnBridge.Key():              trackSummary.OnBridge || segment.Params.BridgeCorrection > -999.0,
-		run.ParamNames.TrafficDayTrainsPerHour.Key():   coalescePositive(trackSummary.TrafficDayPH, defaultSoundPlanTrafficDayPH),
-		run.ParamNames.TrafficNightTrainsPerHour.Key(): coalescePositive(trackSummary.TrafficNightPH, defaultSoundPlanTrafficNightPH),
-		"soundplan_placeholder_mapping":                placeholderMapping,
-		"soundplan_dominant_train_name":                trackSummary.DominantTrainName,
-		"soundplan_train_names":                        trackSummary.TrainNames,
-		"soundplan_day_train_count":                    trackSummary.DayTrainCount,
-		"soundplan_night_train_count":                  trackSummary.NightTrainCount,
-		"soundplan_track_vmax_kph":                     trackSummary.TrackVMaxKPH,
-		"soundplan_assessment_day_hours":               trackSummary.AssessmentDayHours,
-		"soundplan_assessment_night_h":                 trackSummary.AssessmentNightHrs,
+		"soundplan_track_name":                             strings.TrimSpace(track.Name),
+		"soundplan_segment_index":                          segmentIndex + 1,
+		"soundplan_bridge_correction_db":                   segment.Params.BridgeCorrection,
+		"soundplan_track_height_m":                         segment.Params.TrackHeight,
+		"elevation_m":                                      segment.Points[0].ZTrack,
+		modules.ParamNames.RailTrainClass.Key():            coalesceString(trackSummary.TrainClass, schall03.TrainClassMixed),
+		modules.ParamNames.RailTractionType.Key():          coalesceString(trackSummary.TractionType, schall03.TractionMixed),
+		modules.ParamNames.RailTrackType.Key():             schall03.TrackTypeBallasted,
+		modules.ParamNames.RailTrackForm.Key():             schall03.TrackFormMainline,
+		modules.ParamNames.RailTrackRoughnessClass.Key():   schall03.RoughnessStandard,
+		modules.ParamNames.RailAverageTrainSpeedKPH.Key():  speedKPH,
+		modules.ParamNames.RailCurveRadiusM.Key():          defaultSoundPlanCurveRadiusM,
+		modules.ParamNames.RailOnBridge.Key():              trackSummary.OnBridge || segment.Params.BridgeCorrection > -999.0,
+		modules.ParamNames.TrafficDayTrainsPerHour.Key():   coalescePositive(trackSummary.TrafficDayPH, defaultSoundPlanTrafficDayPH),
+		modules.ParamNames.TrafficNightTrainsPerHour.Key(): coalescePositive(trackSummary.TrafficNightPH, defaultSoundPlanTrafficNightPH),
+		"soundplan_placeholder_mapping":                    placeholderMapping,
+		"soundplan_dominant_train_name":                    trackSummary.DominantTrainName,
+		"soundplan_train_names":                            trackSummary.TrainNames,
+		"soundplan_day_train_count":                        trackSummary.DayTrainCount,
+		"soundplan_night_train_count":                      trackSummary.NightTrainCount,
+		"soundplan_track_vmax_kph":                         trackSummary.TrackVMaxKPH,
+		"soundplan_assessment_day_hours":                   trackSummary.AssessmentDayHours,
+		"soundplan_assessment_night_h":                     trackSummary.AssessmentNightHrs,
 	}
 
 	return modelgeojson.Feature{

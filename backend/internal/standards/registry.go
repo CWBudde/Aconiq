@@ -3,39 +3,28 @@ package standards
 import (
 	"fmt"
 
-	bebexposure "github.com/aconiq/backend/internal/standards/beb/exposure"
-	bubindustry "github.com/aconiq/backend/internal/standards/bub/industry"
-	bubrail "github.com/aconiq/backend/internal/standards/bub/rail"
-	bubroad "github.com/aconiq/backend/internal/standards/bub/road"
-	bufaircraft "github.com/aconiq/backend/internal/standards/buf/aircraft"
-	"github.com/aconiq/backend/internal/standards/cnossos/aircraft"
-	"github.com/aconiq/backend/internal/standards/cnossos/industry"
-	"github.com/aconiq/backend/internal/standards/cnossos/rail"
-	cnossosroad "github.com/aconiq/backend/internal/standards/cnossos/road"
-	"github.com/aconiq/backend/internal/standards/dummy/freefield"
 	"github.com/aconiq/backend/internal/standards/framework"
-	"github.com/aconiq/backend/internal/standards/iso9613"
-	rls19road "github.com/aconiq/backend/internal/standards/rls19/road"
-	"github.com/aconiq/backend/internal/standards/schall03"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
-// NewRegistry returns the local standards registry used by CLI runs.
+// NewRegistry returns the local standards registry used by CLI runs: the
+// descriptor of every module `aconiq run` can compute, and of nothing else. A
+// module whose registration leaves something out is refused here, so it cannot
+// be offered either.
 func NewRegistry() (framework.Registry, error) {
-	registry, err := framework.NewRegistry(
-		freefield.Descriptor(),
-		bebexposure.Descriptor(),
-		bubindustry.Descriptor(),
-		bubrail.Descriptor(),
-		aircraft.Descriptor(),
-		bufaircraft.Descriptor(),
-		bubroad.Descriptor(),
-		cnossosroad.Descriptor(),
-		rail.Descriptor(),
-		industry.Descriptor(),
-		iso9613.Descriptor(),
-		rls19road.Descriptor(),
-		schall03.Descriptor(),
-	)
+	registered := modules.All()
+	descriptors := make([]framework.StandardDescriptor, 0, len(registered))
+
+	for _, module := range registered {
+		err := module.Validate()
+		if err != nil {
+			return framework.Registry{}, fmt.Errorf("build standards registry: %w", err)
+		}
+
+		descriptors = append(descriptors, module.Descriptor)
+	}
+
+	registry, err := framework.NewRegistry(descriptors...)
 	if err != nil {
 		return framework.Registry{}, fmt.Errorf("build standards registry: %w", err)
 	}

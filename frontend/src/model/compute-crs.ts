@@ -18,7 +18,7 @@
  * builder. `buildParkingSources` computes a shoelace area in m² and a centroid,
  * and `resolveGridExtent` feeds a receiver grid whose padding and
  * resolution are metres by contract. All of them need the model already in
- * metres. This mirrors `run.resolveComputeModel`, which projects the model and
+ * metres. This mirrors `modules.ResolveComputeModel`, which projects the model and
  * then lets extraction run unchanged.
  */
 
@@ -100,7 +100,7 @@ const PROPERTY_GEOMETRIES = [
  * Projects the workspace into the CRS a run computes in.
  *
  * A workspace already in a projected CRS comes back untouched, reporting
- * `applied: false` — the same early return `run.resolveComputeModel` takes, so
+ * `applied: false` — the same early return `modules.ResolveComputeModel` takes, so
  * a project in EPSG:25832 runs through exactly the code it ran through before.
  */
 export async function resolveComputeModel(

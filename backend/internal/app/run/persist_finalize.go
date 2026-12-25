@@ -12,9 +12,10 @@ import (
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/io/projectfs"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
-func buildRunArtifacts(projectRoot string, runID string, persisted persistedRunOutputs) []project.ArtifactRef {
+func buildRunArtifacts(projectRoot string, runID string, persisted modules.Outputs) []project.ArtifactRef {
 	now := nowUTC()
 
 	artifacts := make([]project.ArtifactRef, 0, 5)

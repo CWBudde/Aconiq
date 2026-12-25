@@ -2,19 +2,11 @@ package run
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/aconiq/backend/internal/roadrail"
 	"github.com/aconiq/backend/internal/sourcereview"
 	"github.com/aconiq/backend/internal/standards/framework"
-)
-
-// The keys a run over reviewed sources adds to provenance metadata and the
-// run summary (P18 E2). Each is written only when it is non-zero, so a model
-// nobody mapped from imagery records what it always did.
-const (
-	sourceProposedCountKey = "source_proposed_count"
-	sourceRejectedCountKey = "source_rejected_count"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 // reviewRunSources leaves the model's rejected sources out and refuses a
@@ -43,23 +35,16 @@ func reviewRunSources(
 // withSources records what reviewing the sources found beside the receiver
 // set's own counts, so provenance and the run summary carry it as they carry
 // the facade counts. The metadata map is the set's own, so the returned set
-// and s share it.
-func (s receiverSet) withSources(review sourcereview.Result, allowUnconfirmed bool) receiverSet {
-	s.sourceProposed = review.Proposed
-	s.sourceRejected = len(review.Excluded)
+// and the one passed in share it.
+func withSources(set modules.ReceiverSet, review sourcereview.Result, allowUnconfirmed bool) modules.ReceiverSet {
+	set.SourceProposed = review.Proposed
+	set.SourceRejected = len(review.Excluded)
 
-	for key, count := range map[string]int{
-		sourceProposedCountKey: s.sourceProposed,
-		sourceRejectedCountKey: s.sourceRejected,
-	} {
-		if count > 0 {
-			s.metadata[key] = strconv.Itoa(count)
-		}
-	}
+	recordCounts(set)
 
 	if allowUnconfirmed && review.Proposed > 0 {
-		s.metadata[allowUnconfirmedKey] = "true"
+		set.Metadata[allowUnconfirmedKey] = "true"
 	}
 
-	return s
+	return set
 }

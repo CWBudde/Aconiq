@@ -5,7 +5,7 @@
  * is a hard ceiling. A spread call places one argument per stack slot, so past
  * roughly 125 000 elements V8 answers `RangeError: Maximum call stack size
  * exceeded` and the whole tab renders its error state instead of a table. The
- * auto receiver grid is capped at 250 000 (`app/run/options.go`) and the browser
+ * auto receiver grid is capped at 250 000 (`standards/modules/options.go`) and the browser
  * kernel's own grid builder is capped at nothing at all, so that ceiling sits
  * well inside the range this app is expected to produce.
  *

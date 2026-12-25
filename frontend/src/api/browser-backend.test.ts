@@ -3162,14 +3162,14 @@ describe("browserBackend.getArtifactBytes", () => {
  * distinguishable per receiver and per indicator, which is what makes the
  * plumbing legible.
  *
- * The fixture is `backend/internal/app/run/testdata/parity/`, written by
+ * The fixture is `backend/internal/standards/modules/testdata/parity/`, written by
  * `parity_golden_test.go` through the CLI's own extraction; `just update-golden`
  * regenerates it.
  */
 describe("browserBackend.startRun result assembly", () => {
   const PARITY_DIR = resolve(
     dirname(fileURLToPath(import.meta.url)),
-    "../../../backend/internal/app/run/testdata/parity",
+    "../../../backend/internal/standards/modules/testdata/parity",
   );
 
   interface GoldenReceiver {

@@ -6,9 +6,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/report/reporting"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 // evidenceTierFromProvenance reads the evidence tier the run recorded in its own
@@ -78,5 +78,5 @@ func computeCRSFromProvenance(path string) (string, error) {
 		return "", fmt.Errorf("decode provenance %s: %w", path, err)
 	}
 
-	return strings.TrimSpace(parsed.Metadata[run.ProvenanceComputeCRSKey]), nil
+	return strings.TrimSpace(parsed.Metadata[modules.ProvenanceComputeCRSKey]), nil
 }

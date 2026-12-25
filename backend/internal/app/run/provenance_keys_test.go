@@ -117,7 +117,7 @@ func TestProvenanceStampsEveryDeclaredParameter(t *testing.T) {
 		t.Run(descriptor.ID, func(t *testing.T) {
 			t.Parallel()
 
-			declared := declaredParameterNames(descriptor)
+			declared := framework.ParameterNames(descriptor)
 
 			params := make(map[string]string, len(declared))
 			for _, name := range declared {

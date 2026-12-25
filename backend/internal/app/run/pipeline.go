@@ -20,6 +20,17 @@ import (
 	"github.com/aconiq/backend/internal/standards"
 	"github.com/aconiq/backend/internal/standards/dummy/freefield"
 	"github.com/aconiq/backend/internal/standards/framework"
+	"github.com/aconiq/backend/internal/standards/modules"
+)
+
+// DefaultModelPath is where a project keeps its model.
+const DefaultModelPath = ".noise/model/model.normalized.geojson"
+
+// The receiver modes a Request takes.
+const (
+	ReceiverModeAutoGrid = modules.ReceiverModeAutoGrid
+	ReceiverModeCustom   = modules.ReceiverModeCustom
+	ReceiverModeFacade   = modules.ReceiverModeFacade
 )
 
 // Request is everything that decides what a run computes and where it is
@@ -137,7 +148,7 @@ type preparedRun struct {
 	runDir       string
 	log          *runLog
 	inputs       runInputs
-	receivers    receiverSet
+	receivers    modules.ReceiverSet
 }
 
 // Execute computes a resolved request in the project and records the run.
@@ -167,7 +178,7 @@ func Execute(ctx context.Context, store projectfs.Store, resolved Resolved) (Res
 		EvidenceTier:   prepared.standard.EvidenceTier,
 		ProvenancePath: prepared.provenance.ManifestPath,
 		ResultsPath:    projectio.RelativePath(store.Root(), filepath.Join(prepared.runDir, "results")),
-		OutputHash:     computed.outputHash,
+		OutputHash:     computed.OutputHash,
 	}, nil
 }
 
@@ -220,7 +231,7 @@ func prepareRun(store projectfs.Store, resolved Resolved) (preparedRun, error) {
 		return preparedRun{}, err
 	}
 
-	receivers = receivers.withSources(sources, req.Facade.AllowUnconfirmed)
+	receivers = withSources(receivers, sources, req.Facade.AllowUnconfirmed)
 
 	run, provenance, err := store.CreateRun(projectfs.CreateRunSpec{
 		RunID:      req.RunID,
@@ -232,9 +243,9 @@ func prepareRun(store projectfs.Store, resolved Resolved) (preparedRun, error) {
 			Profile: resolvedStandard.Profile,
 		},
 		ReceiverMode:  req.ReceiverMode,
-		ReceiverSetID: receiverSetID(req.ReceiverMode),
+		ReceiverSetID: receivers.SetID(),
 		Parameters:    resolvedParams,
-		Metadata:      mergeMetadata(buildRunProvenanceMetadata(resolvedStandard, resolvedParams, req.ReceiverMode), receivers.metadata),
+		Metadata:      mergeMetadata(buildRunProvenanceMetadata(resolvedStandard, resolvedParams, req.ReceiverMode), receivers.Metadata),
 		StandardData:  standardData,
 		InputPaths:    mergeInputPaths(append([]string{relModelPath}, req.InputPaths...)),
 		InputHashes:   inputs.terrainHash,
@@ -278,6 +289,15 @@ func prepareRun(store projectfs.Store, resolved Resolved) (preparedRun, error) {
 	}, nil
 }
 
+func validateReceiverMode(mode string) error {
+	switch mode {
+	case ReceiverModeAutoGrid, ReceiverModeCustom, ReceiverModeFacade:
+		return nil
+	default:
+		return domainerrors.New(domainerrors.KindUserInput, "cli.run", fmt.Sprintf("invalid receiver mode %q", mode), nil)
+	}
+}
+
 // Resolve settles what the request asks for: its parameters, its receiver
 // mode, the standard version and profile they resolve to, and the
 // evidence-tier opt-in that standard needs. Every refusal is a user-input
@@ -316,13 +336,13 @@ func Resolve(req Request) (Resolved, error) {
 // exists.
 type runInputs struct {
 	model      modelgeojson.Model
-	projection computeProjection
+	projection modules.Projection
 	terrain    terrain.Model
 	// terrainHash is the terrain's entry in provenance.json's input_hashes: its
 	// project-relative path to the SHA-256 of the bytes it was loaded from. Nil
 	// when the project has no terrain.
 	terrainHash map[string]string
-	module      runModule
+	module      modules.Module
 	// logLines is what loading them had to say, stamped when it was said, for
 	// the run log once there is one.
 	logLines []string
@@ -352,9 +372,9 @@ func loadRunInputs(
 		return runInputs{}, err
 	}
 
-	model, projection, err := resolveComputeModel(model, proj.CRS)
+	model, projection, err := modules.ResolveComputeModel(model, proj.CRS)
 	if err != nil {
-		return runInputs{}, err
+		return runInputs{}, fmt.Errorf("%w", err)
 	}
 
 	if projection.Applied {
@@ -374,9 +394,10 @@ func loadRunInputs(
 			"the project terrain cannot be queried in the compute CRS: "+err.Error(), err)
 	}
 
-	module, err := runModuleFor(standardID)
-	if err != nil {
-		return runInputs{}, err
+	module, ok := modules.For(standardID)
+	if !ok {
+		return runInputs{}, domainerrors.New(domainerrors.KindUserInput, "cli.run",
+			fmt.Sprintf("standard %q is registered but not wired in run pipeline yet", standardID), nil)
 	}
 
 	inputs.model = model
@@ -391,33 +412,33 @@ func loadRunInputs(
 // computeRun loads the inputs and hands them to the standard's module. From
 // here on a failure is a failed run: it is recorded in the manifest and in the
 // log, rather than returned as if nothing had happened.
-func computeRun(ctx context.Context, prepared preparedRun, req Request) (runModuleResult, error) {
+func computeRun(ctx context.Context, prepared preparedRun, req Request) (modules.Result, error) {
 	projection := prepared.inputs.projection
 
 	err := prepared.store.MergeRunProvenanceMetadata(prepared.run.ID, map[string]string{
-		provenanceProjectCRSKey: projection.ProjectCRS,
-		ProvenanceComputeCRSKey: projection.ComputeCRS,
+		modules.ProvenanceProjectCRSKey: projection.ProjectCRS,
+		modules.ProvenanceComputeCRSKey: projection.ComputeCRS,
 	})
 	if err != nil {
-		prepared.log.addf("failed to record compute CRS: %v", err)
+		prepared.log.Addf("failed to record compute CRS: %v", err)
 
-		return runModuleResult{}, finalizeRunFailure(prepared.store, prepared.run, prepared.log.all(), err)
+		return modules.Result{}, finalizeRunFailure(prepared.store, prepared.run, prepared.log.all(), err)
 	}
 
-	result, err := prepared.inputs.module(ctx, runModuleInput{
-		standard:   prepared.standard,
-		params:     prepared.params,
-		model:      prepared.inputs.model,
-		terrain:    prepared.inputs.terrain,
-		receivers:  prepared.receivers,
-		workers:    req.Workers,
-		runDir:     prepared.runDir,
-		runID:      prepared.run.ID,
-		cacheDir:   req.CacheDir,
-		log:        prepared.log,
-		progress:   newRunProgress(ctx, prepared.store, prepared.run.ID, prepared.log),
-		projection: projection,
-		mergeProvenance: func(metadata map[string]string) error {
+	result, err := prepared.inputs.module.Run(ctx, modules.Input{
+		Standard:   prepared.standard,
+		Params:     prepared.params,
+		Model:      prepared.inputs.model,
+		Terrain:    prepared.inputs.terrain,
+		Receivers:  prepared.receivers,
+		Workers:    req.Workers,
+		RunDir:     prepared.runDir,
+		RunID:      prepared.run.ID,
+		CacheDir:   req.CacheDir,
+		Log:        prepared.log,
+		Progress:   newRunProgress(ctx, prepared.store, prepared.run.ID, prepared.log),
+		Projection: projection,
+		MergeProvenance: func(metadata map[string]string) error {
 			return prepared.store.MergeRunProvenanceMetadata(prepared.run.ID, metadata)
 		},
 	})
@@ -427,20 +448,20 @@ func computeRun(ctx context.Context, prepared preparedRun, req Request) (runModu
 		// reading `running`, for `aconiq serve` to close later with no reason
 		// given. It is a failed run like any other now, with the refusal as
 		// the last thing its log says, so the run panel can show why.
-		var before beforeRunError
-		if errors.As(err, &before) {
-			prepared.log.addf("run refused: %v", before.err)
+		var refused modules.RefusedError
+		if errors.As(err, &refused) {
+			prepared.log.Addf("run refused: %v", refused.Err)
 
-			return runModuleResult{}, finalizeRunFailure(prepared.store, prepared.run, prepared.log.all(), before.err)
+			return modules.Result{}, finalizeRunFailure(prepared.store, prepared.run, prepared.log.all(), refused.Err)
 		}
 
 		// A cancellation is recorded as a failed run, as any other stop in the
 		// module is; the log says which it was, since the status cannot.
 		if errors.Is(err, context.Canceled) {
-			prepared.log.addf("run cancelled: %v", context.Cause(ctx))
+			prepared.log.Addf("run cancelled: %v", context.Cause(ctx))
 		}
 
-		return runModuleResult{}, finalizeRunFailure(prepared.store, prepared.run, prepared.log.all(), err)
+		return modules.Result{}, finalizeRunFailure(prepared.store, prepared.run, prepared.log.all(), err)
 	}
 
 	return result, nil
@@ -494,14 +515,14 @@ func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(strin
 
 // completeRun records the finished run: its artifacts, its closing log lines
 // and its status.
-func completeRun(prepared preparedRun, result runModuleResult) error {
-	artifacts := buildRunArtifacts(prepared.store.Root(), prepared.run.ID, result.persisted)
+func completeRun(prepared preparedRun, result modules.Result) error {
+	artifacts := buildRunArtifacts(prepared.store.Root(), prepared.run.ID, result.Outputs)
 
-	prepared.log.addf("output_hash=%s", result.outputHash)
-	prepared.log.addf("persisted=%s", projectio.RelativePath(prepared.store.Root(), result.persisted.SummaryPath))
-	prepared.log.addf("run completed")
+	prepared.log.Addf("output_hash=%s", result.OutputHash)
+	prepared.log.Addf("persisted=%s", projectio.RelativePath(prepared.store.Root(), result.Outputs.SummaryPath))
+	prepared.log.Addf("run completed")
 
-	return finalizeRun(prepared.store, prepared.run, project.RunStatusCompleted, result.finishedAt, prepared.log.all(), artifacts)
+	return finalizeRun(prepared.store, prepared.run, project.RunStatusCompleted, result.FinishedAt, prepared.log.all(), artifacts)
 }
 
 // TerrainArtifactPath returns the path of the terrain the project lists, or "" if

@@ -736,7 +736,7 @@ be reused for it, or courtyards go dark.
 ### Open
 
 The geographic refusal is no longer written out twice. `crstransform.GeographicRefusal` is the
-one place that sentence exists; `resolveTarget` and `app/run/crs.go` both call it, and
+one place that sentence exists; `resolveTarget` and `standards/modules/projection.go` both call it, and
 `run.TestGeographicRefusalReadsTheSameOnAllThreeSurfaces` compares CLI, API and kernel byte for
 byte at both refusal sites. Four things it leaves live:
 
@@ -1102,17 +1102,8 @@ the page, or in its own tab behind a policy that runs no scripts.
 
 ## Priority 7 — Architecture: make standards actually pluggable
 
-`AGENTS.md` claims standards are plug-in modules. The dispatch is now one: `runModuleTable` in
-`app/run` maps a standard id onto a `runModule`, nine of the thirteen built from a single generic
-`receiverRunModule[Opt, Src, Out]`, and `TestRunModuleTableMatchesTheRegistry` pins the table
-against the registry in both directions. The 562-line `switch` and its five-linter suppression are
-gone.
-
-What is not done is the half that makes the claim true. `framework.StandardDescriptor` still
-carries only metadata: the contract lives in `app/run` because the halves it binds do — option
-parsing, extraction and persistence are all `app/run` files, and `framework` cannot import them
-without a cycle. Adding a standard still means editing several of its files rather than one package
-of its own.
+A standard is one registration in `internal/standards/modules`, and the run pipeline names none.
+Adding a standard means writing its package and that registration.
 
 - [x] **The shared acoustics core is finished.** (2026-12-24, #176) `internal/acoustics` owns the END
       indicator model and `EnergySum`, with one pair of sentinels, `SilenceDB` and
@@ -1163,29 +1154,23 @@ of its own.
       heights × `NumBeiblattOctaveBands` terms, the fixed-length case
       `docs/policies/determinism.md` §3 exempts; the outer one grows with the model. The asymmetry
       is now stated on the kernel so it is not “fixed” by someone who reads only half of it.
-- [ ] **Move the module contract into `framework` and register implementations.** The dispatch
-      exists and the switch is gone; what is still in `app/run` is the contract. A standard's four
-      halves — its options (`options.go`), its extraction (`extract_*.go`), its compute
-      (its own package) and its persistence (`persist.go`) — are bound in `runModuleTable`
-      instead of in the module itself, so `standards.NewRegistry` still registers bare descriptors.
-      The output oracle stays what it is: `run_results_digest_test.go` runs every registered
-      standard end to end twice and pins a SHA-256 over every file under
-      `.noise/runs/<id>/results/`, plus the normalized `run-summary.json` and `provenance.json`,
-      against `testdata/digest/<standard>.golden.json`. Only four fields are normalized away
-      (`created_at`, `run_id`, `generated_at`, `tool_version`) and each must still be present, so
-      the harness cannot quietly stop pinning something. **Do not regenerate those goldens during
-      the move** — a diff there is the refactor changing output, not a snapshot needing an update.
-      The acceptance fixtures do not cover this: they import the standards packages directly and
-      never reach the CLI run path.
-      Owner decision (2026-12-22): the contract goes into a new `internal/standards/modules`, not into
-      `framework`: it needs `facadeset`, which imports `framework`, and `wasmkernel` links
-      `framework`. Today a standard is bound in up to five tables; one registration replaces them.
+- [x] **A standard is registered once, in `internal/standards/modules`.** (2026-12-25, #181)
+      One `modules.Module` holds the descriptor, the bound parameters, provenance, coefficient data, run
+      and estimate, in place of five tables; `standards.NewRegistry` is built from the same list, and
+      `Module.Validate` refuses a registration that leaves a part out. Extraction, options and persistence
+      moved there from `app/run`, which keeps the project, the receivers, the run record, the log and
+      progress. Owner decision (2026-12-22): not `framework`, because the contract needs `facadeset`,
+      which imports `framework`, and `wasmkernel` links `framework`. Three constraints are live. **A
+      standard with nothing to say in a part says so** (`noEstimate`), so an omission cannot pass for an
+      empty answer. **Tests inside `modules` cannot import `standards`**, which imports it; they walk
+      `modules.All()`. And **the output oracle is `run_results_digest_test.go`**: it pins every file of a
+      run of every standard, and a refactor that moves one of its goldens has changed output.
 - [x] **The run pipeline is a package of its own, `internal/app/run`**, and imports no cobra.
       (2026-12-25, #179) `app/cli` keeps the flags and the output; what both need of a project's files
       is `internal/app/projectio`. Three constraints are live. **Error operations keep their `cli.…`
       names**, because API clients read them; renaming them is a visible change. **The tests that drive
       the commands stay in `app/cli`**, digest goldens included, so `app/run` reads their models and
-      goldens from there, while `testdata/parity` moved and the frontend reads it at its new path. And
+      goldens from there, while `testdata/parity` is in `standards/modules` and the frontend reads it there. And
       **coverage counts a package's own tests only**, so the pipeline's share is what
       `TestEveryRegisteredStandardRunsFromARequest` and the unit tests reach.
 - [x] **The API's child process has a typed exchange.** (2026-12-25, #180) `aconiq run --child` reads
@@ -2690,8 +2675,8 @@ Three things it leaves live:
       checks" on this branch while the coverage was fine.
       Diagnosed rather than guessed. `go tool cover -func` reports **functions**, so it attributes
       nothing from a file holding only package-level declarations —
-      `internal/app/run/modules_table.go` has zero top-level `func`s, being the `runModuleTable`
-      var of function literals. The profile carries 233 files, `-func` 232. The two numbers are
+      the then `modules_table.go` had zero top-level `func`s, being one var of function literals (it is
+      gone since; any such file will do it again). The profile carries 233 files, `-func` 232. The two numbers are
       therefore both correct over different populations, and the gap is the dropped file's weight:
       0.0048 pp on `main` (78.9048 exact vs 78.9 printed), 0.0638 pp here (79.1638 vs 79.1). `main`
       passes by luck, not by construction, and any change to overall coverage can move an unrelated

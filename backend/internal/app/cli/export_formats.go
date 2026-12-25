@@ -20,13 +20,13 @@ import (
 	"time"
 
 	"github.com/aconiq/backend/internal/app/projectio"
-	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/report/contour"
 	exportfmt "github.com/aconiq/backend/internal/report/export"
 	"github.com/aconiq/backend/internal/results"
+	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 // formatExportContext holds the data shared by all per-format export helpers.
@@ -459,7 +459,7 @@ func contoursInWGS84(contours []exportfmt.ContourLine, resultsCRS string) ([]exp
 		return contours, nil
 	}
 
-	from, ok := run.EPSGCRS(resultsCRS)
+	from, ok := modules.EPSGCRS(resultsCRS)
 	if !ok {
 		return contours, nil
 	}

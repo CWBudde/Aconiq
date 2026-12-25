@@ -326,7 +326,7 @@ put both on one chain.
   declaration's evidence base, at the suite's own 1e-6 dB tolerance; and
   `frontend/src/api/browser-parity.test.ts` runs the browser's own model
   extraction over GeoJSON models the Go tree owns
-  (`backend/internal/app/run/testdata/parity/`) and compares against levels the
+  (`backend/internal/standards/modules/testdata/parity/`) and compares against levels the
   CLI computed from the same files, also at 1e-6 dB.
 - One divergence that comparison exposed is open and recorded in `PLAN.md`: in
   the `custom` receiver mode the CLI keeps receivers in model order while browser

@@ -181,19 +181,10 @@ Wofür sie nicht taugen — abschließend:
 
 ## Erreichbarkeit über die CLI
 
-Die Registry (`backend/internal/standards/registry.go`) meldet alle acht Module an. Die
-Lauf-Pipeline (`backend/internal/app/run/pipeline.go`) kennt jedoch nur sechs davon:
-
-| Modul                                                                  | Über `aconiq run` erreichbar |
-| ---------------------------------------------------------------------- | ---------------------------- |
-| `cnossos-road`, `cnossos-rail`, `cnossos-industry`, `cnossos-aircraft` | ja                           |
-| `bub-road`, `buf-aircraft`                                             | ja                           |
-| `bub-rail`, `bub-industry`                                             | **nein**                     |
-
-`bub-rail` und `bub-industry` sind angemeldet, aber nicht verdrahtet; ein Lauf endet im
-`default:`-Zweig mit „standard is registered but not wired in run pipeline yet“. Dass die Registry
-etwas anbietet, was der Ausführer nicht ausführen kann, ist als offener Punkt in `PLAN.md`
-vermerkt.
+Alle acht Module sind über `aconiq run` erreichbar, wegen ihrer Evidenzstufe nur mit
+`--experimental`. Registry und Lauf-Pipeline lesen dieselbe Liste
+(`backend/internal/standards/modules/registry.go`), sodass die Registry nichts anbieten kann, was
+sich nicht ausführen lässt.
 
 ## Koeffizienten und Datenpakete
 

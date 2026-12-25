@@ -23,6 +23,7 @@ import (
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/io/soundplanimport"
 	exportfmt "github.com/aconiq/backend/internal/report/export"
+	"github.com/aconiq/backend/internal/standards/modules"
 	"github.com/spf13/cobra"
 )
 
@@ -446,7 +447,7 @@ func soundPlanReceiverPoints(model modelgeojson.Model) ([]geo.Point2D, error) {
 			continue
 		}
 
-		point, err := run.ParsePointCoordinate(feature.Coordinates)
+		point, err := modules.ParsePointCoordinate(feature.Coordinates)
 		if err != nil {
 			return nil, fmt.Errorf("receiver %q: %w", feature.ID, err)
 		}
