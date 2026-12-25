@@ -1,18 +1,14 @@
 package httpv1
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
-	"regexp"
-	"strconv"
-	"strings"
 	"sync"
 )
 
-// maxChildOutputBytes bounds how much of a child's stderr is kept to find its
-// error in. The error is the last thing the run command logs, so the tail is
-// the part that matters, and a run that logs for an hour must not grow the
+// maxChildOutputBytes bounds how much of a child's stderr is kept to find in
+// it why a child died without an answer. That is the last thing it writes, and
+// a run that logs for an hour must not grow the
 // server's memory with it.
 const maxChildOutputBytes = 64 << 10
 
@@ -80,131 +76,22 @@ func (h *headBuffer) Bytes() ([]byte, bool) {
 	return bytes.Clone(h.buf), h.overflowed
 }
 
-// Patterns over one slog text record. A record begins with its time, or with
-// its level when the time is zero; the error attribute is the form the run
-// command's failure records carry their error in:
-// error="cli.loadValidatedModel: model file not found: …".
-var (
-	textRecordLevelPattern = regexp.MustCompile(`^(?:time=\S+ )?level=(\S+)`)
-	textRecordErrorPattern = regexp.MustCompile(`\berror=("(?:[^"\\]|\\.)*"|\S+)`)
-	textRecordUserPattern  = regexp.MustCompile(`\buser_error=true\b`)
-)
-
-// childFailure is what a failed run child's stderr says about its failure.
-type childFailure struct {
-	// message is the reason in the child's own words, or "" when stderr
-	// names none and the caller has only the process's exit to go by.
-	message string
-
-	// mayBeUserError says whether an exit status of 2 may be read as a user
-	// error. It is false when the child logged and never logged a refusal: a
-	// Go panic exits 2 as well, and a panic is not the user's doing.
-	mayBeUserError bool
-}
-
-// logRecord is the part of one slog record the failure is read from.
-type logRecord struct {
-	level     string
-	err       string
-	userError bool
-}
-
-// readChildFailure reads what the run command said was wrong, in its own
-// words, from its stderr.
+// childLastWords is what a child that gave no answer wrote to stderr beside its
+// log: the panic line the Go runtime prints above its trace, or the bare error
+// of a command that failed before it had a logger. It is "" when there is
+// nothing but log records, as after a kill.
 //
-// The command logs to stderr through slog — text records by default, JSON
-// records under --json — and ends a failed command with ERROR records that
-// carry the error and whether it was the user's. The reason is the error of
-// the last such record. Records at other levels are not the failure, even
-// with an error attribute: a WARN is something the command went on after.
-//
-// A child that logged but never logged a failure was stopped by something
-// other than itself. Killed, it says nothing more and the reason is "" — the
-// caller falls back to the exit status. Panicking, the runtime adds the panic
-// line and a trace, and the reason is the first line that is not a record.
-// A child with no record at all failed before it had a logger, and printed
-// the bare error; its first line is the reason.
-func readChildFailure(stderr []byte) childFailure {
-	var (
-		failure     childFailure
-		sawRecord   bool
-		sawUserErr  bool
-		firstNonLog string
-	)
-
-	scanner := bufio.NewScanner(bytes.NewReader(stderr))
-	scanner.Buffer(make([]byte, 0, 4096), maxChildOutputBytes)
-
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
+// The child runs under --json, so every record is a JSON object on a line of
+// its own.
+func childLastWords(stderr []byte) string {
+	for line := range bytes.Lines(stderr) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] == '{' && json.Valid(line) {
 			continue
 		}
 
-		record, isRecord := parseLogRecord(line)
-		if !isRecord {
-			if firstNonLog == "" {
-				firstNonLog = string(line)
-			}
-
-			continue
-		}
-
-		sawRecord = true
-
-		if strings.HasPrefix(record.level, "ERROR") && record.err != "" {
-			failure.message = record.err
-			sawUserErr = sawUserErr || record.userError
-		}
+		return string(line)
 	}
 
-	switch {
-	case failure.message != "":
-		failure.mayBeUserError = sawUserErr
-	case sawRecord:
-		failure.message = firstNonLog
-	default:
-		failure.message = firstNonLog
-		failure.mayBeUserError = true
-	}
-
-	return failure
-}
-
-// parseLogRecord reads one line as a slog record, JSON or text. A line that is
-// neither — a panic, a bare error — is not a record.
-func parseLogRecord(line []byte) (logRecord, bool) {
-	if bytes.HasPrefix(line, []byte("{")) {
-		var fields struct {
-			Level     string `json:"level"`
-			Error     any    `json:"error"`
-			UserError bool   `json:"user_error"`
-		}
-
-		err := json.Unmarshal(line, &fields)
-		if err == nil {
-			message, _ := fields.Error.(string)
-
-			return logRecord{level: fields.Level, err: message, userError: fields.UserError}, true
-		}
-	}
-
-	level := textRecordLevelPattern.FindSubmatch(line)
-	if level == nil {
-		return logRecord{}, false
-	}
-
-	record := logRecord{
-		level:     string(level[1]),
-		userError: textRecordUserPattern.Match(line),
-	}
-
-	if match := textRecordErrorPattern.FindSubmatch(line); match != nil {
-		record.err = string(match[1])
-		if unquoted, err := strconv.Unquote(record.err); err == nil {
-			record.err = unquoted
-		}
-	}
-
-	return record, true
+	return ""
 }

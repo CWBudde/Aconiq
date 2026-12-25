@@ -254,11 +254,12 @@ func writeRunCreateError(w http.ResponseWriter, err error) {
 	})
 }
 
-// The run executor turns a request into argv for the aconiq binary. The API is
-// unauthenticated and reachable cross-origin, so every field that becomes an
-// argument is constrained here rather than trusted: an entry starting with "-"
-// would be read as a flag, and an absolute or "../"-escaping path would let a
-// caller point a run at any file the server process can read.
+// The API is unauthenticated and reachable cross-origin, so every field that
+// reaches the run's child process is constrained here rather than trusted: an
+// absolute or "../"-escaping path would let a caller point a run at any file
+// the server process can read. The fields travel as JSON and no longer as
+// arguments; the rules that keep one from being read as a flag stay, because
+// they are part of what the API accepts.
 var (
 	// Standard, scenario and profile identifiers as the registry declares them
 	// ("rls19-road", "iso9613", "auto-grid").
@@ -331,11 +332,10 @@ func (req createRunRequest) validate() error {
 	return nil
 }
 
-// validateFacadeSet checks the facade fields that become arguments. An entry
+// validateFacadeSet checks the facade fields. An entry
 // is a model feature id or a "<street> <number>" address, so its spelling is
-// the model's and is not constrained beyond what argv needs: it is passed as
-// `--facade-building=<entry>`, so a leading "-" is a value, and a control
-// character is refused. Whether the set is complete, and whether the entries
+// the model's and is not constrained beyond that a control character is
+// refused. Whether the set is complete, and whether the entries
 // name buildings, is the run command's to decide.
 func (req createRunRequest) validateFacadeSet() error {
 	for _, id := range req.FacadeBuildings {
@@ -357,7 +357,7 @@ func (req createRunRequest) validateFacadeSet() error {
 
 // validateRunInputPath keeps a path inside the project root. filepath.IsLocal
 // rejects absolute paths, ".." escapes and the empty string; the leading-dash
-// check stops a path from being parsed as a flag instead.
+// check is as old as the days when a path was an argument.
 func validateRunInputPath(field, path string) error {
 	if strings.HasPrefix(path, "-") {
 		return fmt.Errorf("%s must not start with %q", field, "-")

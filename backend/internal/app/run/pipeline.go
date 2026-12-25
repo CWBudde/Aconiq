@@ -27,23 +27,23 @@ import (
 // whoever starts a run — `aconiq run`, `aconiq compare` — fills one in.
 // NewRequest holds the defaults.
 type Request struct {
-	ScenarioID      string
-	StandardID      string
-	StandardVersion string
-	StandardProfile string
-	ModelPath       string
-	ReceiverMode    string
-	Params          map[string]string
+	ScenarioID      string            `json:"scenario_id"`
+	StandardID      string            `json:"standard_id"`
+	StandardVersion string            `json:"standard_version"`
+	StandardProfile string            `json:"standard_profile"`
+	ModelPath       string            `json:"model_path"`
+	ReceiverMode    string            `json:"receiver_mode"`
+	Params          map[string]string `json:"params"`
 
 	// InputPaths are further files to hash into provenance beside the model.
-	InputPaths []string
+	InputPaths []string `json:"input_paths"`
 
 	// Experimental acknowledges a standard whose tier needs an opt-in.
-	Experimental bool
+	Experimental bool `json:"experimental"`
 
 	// Facade is the facade receiver set of receiver mode facade, and the
 	// opt-in to unconfirmed points that applies to custom receivers too.
-	Facade FacadeRequest
+	Facade FacadeRequest `json:"facade"`
 
 	// Workers is how many goroutines the compute walks receivers over, 0
 	// meaning one per available CPU.
@@ -53,18 +53,19 @@ type Request struct {
 	// the calculation would say the result depends on it -- when the whole
 	// guarantee, and the 1-worker-vs-N hash test behind it, is that it does
 	// not. It goes in the run log instead.
-	Workers int
+	Workers int `json:"workers"`
 
-	// CacheDir is where the standards that cache their chunks keep them.
-	CacheDir string
+	// CacheDir is where the standards that cache their chunks keep them. It is
+	// configuration of the process that runs, so no ChildRequest carries it.
+	CacheDir string `json:"-"`
 
 	// RunID is the id to record the run under, chosen by the caller. `aconiq
-	// serve` is the caller, through the hidden --run-id — it mints the id
+	// serve` is the caller: it mints the id
 	// before it starts the process, so it can answer 202 with the id, find the
 	// row, and close that one row should the process die without closing it.
 	// Empty mints one here. projectfs.CreateRun validates it, so a malformed or
 	// already-used id is refused before anything is written.
-	RunID string
+	RunID string `json:"run_id"`
 }
 
 // NewRequest is a request with every default filled in. A field set to
@@ -90,16 +91,16 @@ type Resolved struct {
 // Result is what a completed run left behind. A run that did not complete
 // is an error, not a result.
 type Result struct {
-	RunID        string
-	Status       string
-	ScenarioID   string
-	Standard     project.StandardRef
-	EvidenceTier framework.EvidenceTier
+	RunID        string                 `json:"run_id"`
+	Status       string                 `json:"status"`
+	ScenarioID   string                 `json:"scenario_id"`
+	Standard     project.StandardRef    `json:"standard"`
+	EvidenceTier framework.EvidenceTier `json:"evidence_tier"`
 
 	// ProvenancePath and ResultsPath are relative to the project.
-	ProvenancePath string
-	ResultsPath    string
-	OutputHash     string
+	ProvenancePath string `json:"provenance_path"`
+	ResultsPath    string `json:"results_path"`
+	OutputHash     string `json:"output_hash"`
 }
 
 // requireExperimentalOptIn refuses a run against a standard whose tier demands

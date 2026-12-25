@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/io/projectfs"
 )
@@ -174,91 +175,48 @@ func TestRunEstimateEndpointTakesOneEstimateAtATime(t *testing.T) {
 	}
 }
 
-func TestEstimateCommandArgsAskForJSONAndNoRun(t *testing.T) {
+// Every field of an API request reaches the run request, and one the client
+// left out keeps the run's default. No field reaches argv.
+func TestChildRunRequestCarriesEveryField(t *testing.T) {
 	t.Parallel()
 
-	args := estimateCommandArgs("/p", createRunRequest{
-		StandardID: "rls19-road",
-		Params:     map[string]string{"b": "2", "a": "1"},
-	})
-
-	want := []string{
-		"--project", "/p", "--json", "run", "--standard", "rls19-road",
-		"--param", "a=1", "--param", "b=2", "--estimate",
+	if got := childRunRequest(createRunRequest{}); !reflect.DeepEqual(got, run.NewRequest()) {
+		t.Fatalf("an empty request became %+v, want the defaults", got)
 	}
-	if !slices.Equal(args, want) {
-		t.Fatalf("args %v, want %v", args, want)
-	}
-}
-
-// The facade receiver fields and the unconfirmed opt-in reach argv for a run
-// and an estimate alike. A building id goes in the `--flag=value` form, so one
-// that starts with "-" is the flag's value and never a flag of its own.
-func TestRunCommandArgsCarryFacadeModeAndAllowUnconfirmed(t *testing.T) {
-	t.Parallel()
 
 	spacing := 2.5
-	req := createRunRequest{
+	got := childRunRequest(createRunRequest{
+		ScenarioID:             "night",
 		StandardID:             "rls19-road",
+		StandardVersion:        "2019",
+		StandardProfile:        "city",
+		ModelPath:              "model.geojson",
 		ReceiverMode:           "facade",
+		Params:                 map[string]string{"a": "1"},
+		InputPaths:             []string{"traffic.csv"},
+		Experimental:           true,
 		FacadeBuildings:        []string{"osm-way-2", "-b1"},
 		FacadeSpacingM:         &spacing,
 		FacadeIncludeCourtyard: true,
 		AllowUnconfirmed:       true,
+	})
+
+	want := run.Request{
+		ScenarioID:      "night",
+		StandardID:      "rls19-road",
+		StandardVersion: "2019",
+		StandardProfile: "city",
+		ModelPath:       "model.geojson",
+		ReceiverMode:    "facade",
+		Params:          map[string]string{"a": "1"},
+		InputPaths:      []string{"traffic.csv"},
+		Experimental:    true,
+		Facade: run.FacadeRequest{
+			Buildings: []string{"osm-way-2", "-b1"}, SpacingM: spacing, SpacingSet: true,
+			IncludeCourtyard: true, AllowUnconfirmed: true,
+		},
 	}
-
-	want := []string{
-		"--standard", "rls19-road", "--receiver-mode", "facade",
-		"--facade-building=osm-way-2", "--facade-building=-b1",
-		"--facade-spacing-m", "2.5", "--facade-courtyard", "--allow-unconfirmed",
-	}
-
-	run := runCommandArgs("/p", "run-1", req)
-	if got := run[5:]; !slices.Equal(got, want) {
-		t.Fatalf("run args %v, want %v", got, want)
-	}
-
-	estimate := estimateCommandArgs("/p", req)
-	if got := estimate[4 : len(estimate)-1]; !slices.Equal(got, want) {
-		t.Fatalf("estimate args %v, want %v", got, want)
-	}
-}
-
-// stdout under --json is the command's output and nothing else, so it is
-// decoded as one document.
-func TestReadEstimateOutputDecodesOneDocument(t *testing.T) {
-	t.Parallel()
-
-	stdout := `{
-  "command": "run",
-  "mode": "estimate",
-  "estimate": {"available": false, "reason": "no estimate available"}
-}
-`
-
-	estimate, err := readEstimateOutput([]byte(stdout))
-	if err != nil || !strings.Contains(string(estimate), "no estimate available") {
-		t.Fatalf("estimate %s, err %v", estimate, err)
-	}
-}
-
-// A log record on stdout — what this decoder used to skip — or any second
-// value is refused rather than skipped: it means stdout is no longer only the
-// result.
-func TestReadEstimateOutputRefusesAnythingButTheEstimate(t *testing.T) {
-	t.Parallel()
-
-	for name, stdout := range map[string]string{
-		"log record first": `{"level":"INFO","msg":"command started"}` + "\n" + `{"mode":"estimate","estimate":{}}`,
-		"log record after": `{"mode":"estimate","estimate":{}}` + "\n" + `{"level":"INFO","msg":"command finished"}`,
-		"text after":       `{"mode":"estimate","estimate":{}}` + "\nEvidence tier: normative\n",
-		"not an estimate":  `{"command":"run","mode":"run"}`,
-		"empty":            ``,
-		"cut off":          `{"mode":"estimate","estimate":{"avail`,
-	} {
-		_, err := readEstimateOutput([]byte(stdout))
-		if err == nil {
-			t.Errorf("%s: accepted %q", name, stdout)
-		}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("run request %+v, want %+v", got, want)
 	}
 }

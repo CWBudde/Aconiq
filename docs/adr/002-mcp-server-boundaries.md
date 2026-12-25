@@ -188,8 +188,8 @@ metadata plus a resource reference, never inline in a tool result.
    agent as a tool error with the API's own message.
 6. **No silent assumptions.** Tool inputs are validated, never corrected behind the agent's back,
    and anything the backend refuses is returned as an error with its `code` and `hint`. The HTTP
-   path leaves an omitted field out of the `aconiq run` argv so the CLI applies its default
-   (`runCommandArgs`, `api/httpv1/run_executor.go`); the MCP layer does not inherit that. Its
+   path gives an omitted field the run's own default
+   (`childRunRequest`, `api/httpv1/run_executor.go`); the MCP layer does not inherit that. Its
    `start_run` and `estimate_run` schemas **require** `scenario_id`, `standard_id`,
    `standard_version`, `standard_profile` and `receiver_mode`, so the choices that select a method
    are always the agent's own. Run parameters may be omitted: their defaults are declared in the
