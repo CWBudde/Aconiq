@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -47,14 +48,14 @@ func runValidateCommand(cmd *cobra.Command, a *app, inputPath string, writeRepor
 		inputPath = filepath.Join(".noise", "model", "model.normalized.geojson")
 	}
 
-	absoluteInput := resolvePath(store.Root(), inputPath)
+	absoluteInput := projectio.ResolvePath(store.Root(), inputPath)
 
 	payload, err := os.ReadFile(absoluteInput)
 	if err != nil {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.validate", "read input file: "+absoluteInput, err)
 	}
 
-	relInput := relativePath(store.Root(), absoluteInput)
+	relInput := projectio.RelativePath(store.Root(), absoluteInput)
 
 	model, err := modelgeojson.Normalize(payload, proj.CRS, relInput)
 	if err != nil {
@@ -89,7 +90,7 @@ func runValidateCommand(cmd *cobra.Command, a *app, inputPath string, writeRepor
 
 		if writeReport {
 			reportPath := filepath.Join(store.Root(), ".noise", "model", "validation-report.json")
-			jsonPayload["report_path"] = relativePath(store.Root(), reportPath)
+			jsonPayload["report_path"] = projectio.RelativePath(store.Root(), reportPath)
 		}
 
 		writeErr := writeCommandOutput(cmd.OutOrStdout(), true, jsonPayload)
@@ -110,15 +111,15 @@ func runValidateCommand(cmd *cobra.Command, a *app, inputPath string, writeRepor
 func persistValidationReport(store projectfs.Store, proj *project.Project, report modelgeojson.ValidationReport) error {
 	reportPath := filepath.Join(store.Root(), ".noise", "model", "validation-report.json")
 
-	err := writeJSONFile(reportPath, report)
+	err := projectio.WriteJSONFile(reportPath, report)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w", err)
 	}
 
 	saved, err := saveArtifactRefs(store, project.ArtifactRef{
 		ID:        project.ArtifactIDModelValidation,
 		Kind:      project.ArtifactKindModelValidationReport,
-		Path:      relativePath(store.Root(), reportPath),
+		Path:      projectio.RelativePath(store.Root(), reportPath),
 		CreatedAt: nowUTC(),
 	})
 	if err != nil {
@@ -140,5 +141,5 @@ func validationReportError(report modelgeojson.ValidationReport) error {
 		messages = append(messages, fmt.Sprintf("%s: %s", issue.Code, issue.Message))
 	}
 
-	return domainerrors.New(domainerrors.KindValidation, "cli.validate", summarizeValidationErrors(messages, 5), nil)
+	return domainerrors.New(domainerrors.KindValidation, "cli.validate", projectio.SummarizeValidationErrors(messages, 5), nil)
 }

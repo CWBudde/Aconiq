@@ -39,7 +39,7 @@ import { declaresLevels, unitFor } from "./result-units";
  * clears.
  *
  * It is not redundant with the receiver cap, because only one mode has one.
- * `cli.maxDummyReceivers` holds API-mode auto-grids to 250 000 cells, which no
+ * `run.maxDummyReceivers` holds API-mode auto-grids to 250 000 cells, which no
  * square grid can breach — but `buildReceiverGrid` in `browser-backend.ts`
  * divides the calculation area by the resolution and stops there, so a long
  * thin area at a fine resolution reaches a width in the tens of thousands with

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/report/reporting"
 )
@@ -77,5 +78,5 @@ func computeCRSFromProvenance(path string) (string, error) {
 		return "", fmt.Errorf("decode provenance %s: %w", path, err)
 	}
 
-	return strings.TrimSpace(parsed.Metadata[provenanceComputeCRSKey]), nil
+	return strings.TrimSpace(parsed.Metadata[run.ProvenanceComputeCRSKey]), nil
 }

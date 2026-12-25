@@ -89,7 +89,7 @@ func Transform(req Request) (Response, error) {
 
 	// Nothing to do: either the model is already metric, or it is geographic and
 	// carries no coordinate to take a centre from. Both mirror
-	// cli.resolveComputeModel's early returns, and both copy the input verbatim
+	// run.resolveComputeModel's early returns, and both copy the input verbatim
 	// rather than round-tripping it through an identity pipeline.
 	if auto && target.ID == source.ID {
 		return Response{
@@ -185,7 +185,7 @@ func resolveTarget(req Request, source geo.CRS) (geo.CRS, bool, error) {
 }
 
 // centre returns the middle of the batch's bounding box, matching what
-// cli.resolveComputeModel takes off modelgeojson.Model.Bounds.
+// run.resolveComputeModel takes off modelgeojson.Model.Bounds.
 func centre(coordinates []float64) (lon, lat float64, ok bool) {
 	if len(coordinates) < 2 {
 		return 0, 0, false

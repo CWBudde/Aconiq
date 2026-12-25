@@ -1,6 +1,6 @@
 // RLS-19 §3.4 Parkplatz extraction for browser mode.
 //
-// This mirrors backend/internal/app/cli/run_extract_rls19_parking.go property
+// This mirrors backend/internal/app/run/extract_rls19_parking.go property
 // for property and message for message. The two extractors feed the same
 // kernel, so a model that runs in the CLI must run in the browser and produce
 // the same scene; src/wasm/parking-vocabulary.test.ts pins the names against
@@ -15,7 +15,7 @@ import type {
 import { getFeatureNumber, getFeatureString } from "./source-acoustics";
 import type { ModelFeature } from "./types";
 
-// Property keys. Mirrors the const block in run_extract_rls19_parking.go.
+// Property keys. Mirrors the const block in extract_rls19_parking.go.
 export const PROP_PARKING_NUM_SPACES = "rls19_parking_num_spaces";
 export const PROP_PARKING_TYPE = "rls19_parking_type";
 export const PROP_PARKING_FACILITY_TYPE = "rls19_parking_facility_type";

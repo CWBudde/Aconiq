@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/io/projectfs"
 )
@@ -121,7 +122,7 @@ func TestRunProvenanceRecordsTheTerrain(t *testing.T) {
 
 	_, proj := loadProjectManifest(t, projectDir)
 
-	artifactPath := terrainArtifactPath(proj)
+	artifactPath := run.TerrainArtifactPath(proj)
 	if artifactPath == "" {
 		t.Fatal("the import registered no terrain")
 	}

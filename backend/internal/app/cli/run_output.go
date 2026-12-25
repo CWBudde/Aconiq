@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/runestimate"
 	"github.com/aconiq/backend/internal/standards/framework"
 )
@@ -26,7 +27,7 @@ func writeEvidenceTier(w io.Writer, jsonMode bool, standard framework.ResolvedPr
 // output_hash belongs in it: it is how an operator ties a structured log line
 // back to the results on disk, and determinism is only auditable if the hash
 // travels with every record of a run.
-func logRunCompleted(logger *slog.Logger, result runResult) {
+func logRunCompleted(logger *slog.Logger, result run.Result) {
 	logger.Info(
 		"run completed",
 		"run_id", result.RunID,
@@ -39,19 +40,19 @@ func logRunCompleted(logger *slog.Logger, result runResult) {
 
 // writeRunResult writes what the operator sees of a completed run, in
 // whichever form they asked for.
-func writeRunResult(w io.Writer, jsonMode bool, result runResult) error {
+func writeRunResult(w io.Writer, jsonMode bool, result run.Result) error {
 	if jsonMode {
 		return writeCommandOutput(w, true, map[string]any{
-			"command":          runCommandName,
-			"run_id":           result.RunID,
-			"status":           result.Status,
-			"scenario":         result.ScenarioID,
-			"standard":         result.Standard.ID,
-			"standard_version": result.Standard.Version,
-			"standard_profile": result.Standard.Profile,
-			evidenceTierKey:    string(result.EvidenceTier),
-			"provenance_path":  result.ProvenancePath,
-			"results_path":     result.ResultsPath,
+			"command":           runCommandName,
+			"run_id":            result.RunID,
+			"status":            result.Status,
+			"scenario":          result.ScenarioID,
+			"standard":          result.Standard.ID,
+			"standard_version":  result.Standard.Version,
+			"standard_profile":  result.Standard.Profile,
+			run.EvidenceTierKey: string(result.EvidenceTier),
+			"provenance_path":   result.ProvenancePath,
+			"results_path":      result.ResultsPath,
 		})
 	}
 
@@ -67,13 +68,13 @@ func writeRunResult(w io.Writer, jsonMode bool, result runResult) error {
 func writeRunEstimate(w io.Writer, jsonMode bool, standard framework.ResolvedProfile, estimate runestimate.Estimate) error {
 	if jsonMode {
 		return writeCommandOutput(w, true, map[string]any{
-			"command":          runCommandName,
-			"mode":             "estimate",
-			"standard":         standard.StandardID,
-			"standard_version": standard.Version,
-			"standard_profile": standard.Profile,
-			evidenceTierKey:    string(standard.EvidenceTier),
-			"estimate":         estimate,
+			"command":           runCommandName,
+			"mode":              "estimate",
+			"standard":          standard.StandardID,
+			"standard_version":  standard.Version,
+			"standard_profile":  standard.Profile,
+			run.EvidenceTierKey: string(standard.EvidenceTier),
+			"estimate":          estimate,
 		})
 	}
 

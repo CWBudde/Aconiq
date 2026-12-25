@@ -3,6 +3,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/aconiq/backend/internal/app/run"
 )
 
 // End to end: the run selects house a by its address, and provenance records
@@ -14,7 +16,7 @@ func TestFacadeModeSelectsABuildingByItsAddress(t *testing.T) {
 	projectDir := facadeProject(t, facadeModel(facadeRoad, houses))
 
 	mustRunCLI(t, facadeRunArgs(projectDir, "rls19-road",
-		"--receiver-mode", receiverModeFacade, "--facade-building", "Musterstraße 1",
+		"--receiver-mode", run.ReceiverModeFacade, "--facade-building", "Musterstraße 1",
 		"--facade-spacing-m", "4", "--allow-unconfirmed")...)
 
 	metadata, _ := facadeRunOutputs(t, projectDir)

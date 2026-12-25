@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -68,7 +69,7 @@ func TestReattachFacadesEndToEnd(t *testing.T) {
 	t.Parallel()
 
 	projectDir := orphanedFacadeProject(t)
-	runArgs := facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom)
+	runArgs := facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", run.ReceiverModeCustom)
 
 	requireErrorContaining(t, runCLI(append(runArgs, "--allow-unconfirmed")...), modelgeojson.CodeReceiverFacadeUnresolved)
 

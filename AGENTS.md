@@ -228,7 +228,7 @@ worth knowing before writing browser-mode code:
   model itself, through `transform`, so a compute request reaches the kernel as bare numbers that
   name no CRS either. The caller is the only one who knows. A request computing over a loaded
   terrain must therefore also carry `projection` (`project_crs`, `compute_crs`, `applied`) — the
-  same pair `cli.computeProjection` records — and is refused without it rather than answered from
+  same pair `run.computeProjection` records — and is refused without it rather than answered from
   a grid queried in the wrong CRS. `terrain.InComputeCRS` is the wrapper both targets use.
 
 The logic behind all four lives in `internal/wasmkernel`, which carries **no build tag** so that a
@@ -239,9 +239,11 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 | Package                     | Responsibility                                                                                                     |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `api/httpv1/`               | Local HTTP API: handler/mux, CORS, and the hand-built OpenAPI document                                             |
-| `app/cli/`                  | Cobra commands and their run pipeline (input, extraction per standard, persistence, output)                        |
+| `app/cli/`                  | Cobra commands: flags, output, and everything that is not a run (import, export, compare, serve, bench)            |
 | `app/config/`               | Config resolution (project path, cache dir, log level, JSON output)                                                |
 | `app/logging/`              | Structured logging baseline and per-command run logging                                                            |
+| `app/projectio/`            | What commands and runs share about project files: paths, whole-file JSON writes, artifact refs                     |
+| `app/run/`                  | The run pipeline: request, model input, extraction per standard, compute, persistence, estimate; no cobra          |
 | `assessment/bimschv16/`     | 16. BImSchV threshold tables and receiver assessment; emitted into export bundles                                  |
 | `assessment/talaerm/`       | TA Lärm Beurteilungspegel, area categories, periods and export envelope (library only; no CLI wiring yet)          |
 | `buildinfo/`                | Release identity (version, commit, build date), stamped at link time, used by `--version` and provenance           |

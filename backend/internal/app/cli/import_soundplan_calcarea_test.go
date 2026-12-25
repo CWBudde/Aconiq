@@ -348,7 +348,7 @@ func TestSoundPlanImportThenRunUsesTheBundlesCalculationArea(t *testing.T) {
 		t.Fatalf("read run.log: %v", err)
 	}
 
-	if !strings.Contains(string(logPayload), "grid_extent="+gridExtentCalcArea) {
+	if !strings.Contains(string(logPayload), "grid_extent="+"calc_area") {
 		t.Fatalf("run.log does not record the calculation area as the grid extent:\n%s", logPayload)
 	}
 
@@ -380,7 +380,7 @@ func TestSoundPlanImportThenRunFallsBackToTheSourceExtent(t *testing.T) {
 		t.Fatalf("read run.log: %v", err)
 	}
 
-	if !strings.Contains(string(logPayload), "grid_extent="+gridExtentSource) {
+	if !strings.Contains(string(logPayload), "grid_extent="+"source_extent") {
 		t.Fatalf("run.log does not record the source extent as the grid extent:\n%s", logPayload)
 	}
 }

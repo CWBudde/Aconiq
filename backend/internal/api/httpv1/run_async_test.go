@@ -162,7 +162,7 @@ func (f *fakeChild) awaitProgress(t *testing.T) {
 	}
 }
 
-// closeFakeRun writes a terminal status the way cli.finalizeRun does.
+// closeFakeRun writes a terminal status the way run.finalizeRun does.
 func closeFakeRun(store projectfs.Store, runID, status string) error {
 	proj, err := store.Load()
 	if err != nil {

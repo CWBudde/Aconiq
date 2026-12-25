@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/facadeset"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/qa/golden"
@@ -53,7 +54,7 @@ func pilotProject(t *testing.T, source string) string {
 func pilotRun(t *testing.T, projectDir, standard string) []results.ReceiverRecord {
 	t.Helper()
 
-	mustRunCLI(t, facadeRunArgs(projectDir, standard, "--receiver-mode", receiverModeFacade,
+	mustRunCLI(t, facadeRunArgs(projectDir, standard, "--receiver-mode", run.ReceiverModeFacade,
 		"--facade-building", "pilot", "--facade-spacing-m", "5", "--allow-unconfirmed")...)
 
 	_, resultsDir := facadeRunOutputs(t, projectDir)
@@ -201,7 +202,7 @@ func pilotUnlinked(t *testing.T, standard, source, building string, at []results
 	}
 
 	projectDir := facadeProject(t, facadeModel(features...))
-	mustRunCLI(t, facadeRunArgs(projectDir, standard, "--receiver-mode", receiverModeCustom)...)
+	mustRunCLI(t, facadeRunArgs(projectDir, standard, "--receiver-mode", run.ReceiverModeCustom)...)
 
 	_, resultsDir := facadeRunOutputs(t, projectDir)
 

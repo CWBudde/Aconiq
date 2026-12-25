@@ -977,12 +977,12 @@ function toLineStrings(coords: unknown): Point2D[][] {
 }
 
 /**
- * The ids a run listing names: `cli.leftOutSourcesListed`.
+ * The ids a run listing names: `run.leftOutSourcesListed`.
  */
 const LEFT_OUT_SOURCES_LISTED = 20;
 
 /**
- * The run-log line `cli.logLeftOutSources` writes for the rail sources an
+ * The run-log line `run.logLeftOutSources` writes for the rail sources an
  * RLS-19 run left out — the count and the first 20 ids, `,…` past them — and
  * nothing when there are none. Which sources they are is the kernel's answer;
  * this only spells the line.
@@ -1363,7 +1363,7 @@ function computeReceiver(receiver: PointReceiver): PointReceiver {
 
 /**
  * The footprints a grid run's raster is masked with, holes and all — the
- * browser half of `cli.buildingNoDataCells`.
+ * browser half of `run.buildingNoDataCells`.
  *
  * Not {@link buildBuildings}: the mask takes plain polygons, not the kernel's
  * `Building`s, and needs no height or reflection loss. A feature whose
@@ -1508,7 +1508,7 @@ type ListedReceivers = FacadeReceiversResponse | CustomReceiversResponse;
 /**
  * The run's receiver table. A facade-linked row carries the placement rule,
  * facade and storey the kernel answered with — as a set, the one shape
- * `results.ReceiverTable` accepts — joined by id, as `cli.receiverSet`'s
+ * `results.ReceiverTable` accepts — joined by id, as `run.receiverSet`'s
  * `tableRecord` joins them on the CLI side.
  */
 function buildReceiverTable(
@@ -1815,7 +1815,7 @@ async function computeRLS19Road(
       source_count: sources.length,
       parking_source_count: parking.sources.length,
       receiver_count: outputs.length,
-      // `cli.gridMaskedCellsKey`, and like it written only when a building
+      // `run.gridMaskedCellsKey`, and like it written only when a building
       // masked something, so a model without buildings summarises as before.
       ...(maskedCells.length > 0
         ? { grid_masked_cells: maskedCells.length }
@@ -1828,16 +1828,16 @@ async function computeRLS19Road(
       // provenance file, so the summary carries them.
       ...(listed !== null ? listedSummary(listed) : undefined),
       // The sources the kernel's review left in unconfirmed and left out,
-      // and the opt-in, under `cli.receiverSet.withSources`'s keys, each only
+      // and the opt-in, under `run.receiverSet.withSources`'s keys, each only
       // when it applies.
       ...sourceReview.metadata,
       // The rail sources the run left out, under the key `aconiq run` writes
-      // (`cli.leftOutSourceCountKey`), and like it only when there are any.
+      // (`run.leftOutSourceCountKey`), and like it only when there are any.
       ...(sourceReview.left_out_ids.length > 0
         ? { left_out_source_count: sourceReview.left_out_ids.length }
         : undefined),
       reporting_precision_db: 0.1,
-      // The CLI's own key names (`cli.provenanceProjectCRSKey` and
+      // The CLI's own key names (`run.provenanceProjectCRSKey` and
       // `provenanceComputeCRSKey`), because results are expressed in the
       // compute CRS on both targets and a consumer that only ever sees a
       // receiver table has to be able to learn which CRS it is in. Not on
@@ -1881,7 +1881,7 @@ async function computeRLS19Road(
     );
     // `results/<standard-id>.json` / `.bin`, the CLI's own naming: the raster
     // files are named after the standard that produced them
-    // (`cli.endPersistSpec.export`), so a run bundle stays self-describing. It
+    // (`run.endPersistSpec.export`), so a run bundle stays self-describing. It
     // read `rls19-road` literally, which was the same string only by accident.
     // Nothing selects these by path — every reader goes by artifact kind — but
     // a second standard would have written its raster under RLS-19's name.
@@ -2019,7 +2019,7 @@ async function computeRLS19Road(
   });
 }
 
-/** The summary keys of a listed run; see `cli.receiverSet.decorateSummary`. */
+/** The summary keys of a listed run; see `run.receiverSet.decorateSummary`. */
 function listedSummary(
   listed: ListedReceivers,
 ): Record<string, string | number> {
@@ -2052,7 +2052,7 @@ async function prepareRLS19Request(
   options: { maskFootprints: boolean },
 ) {
   // Project the whole workspace once, before anything reads a coordinate off
-  // it, mirroring `cli.resolveComputeModel`. Never per builder:
+  // it, mirroring `run.resolveComputeModel`. Never per builder:
   // `buildParkingSources` computes a shoelace area in m² and a centroid, and
   // `resolveGridExtent` feeds a receiver grid whose padding and resolution are
   // metres by contract. Every one of them needs the model already in metres.
@@ -2121,7 +2121,7 @@ async function prepareRLS19Request(
       );
     }
     // Model order, not id order: `extractExplicitReceivers`
-    // (backend/internal/app/cli/run_input.go) walks `model.Features` and keeps
+    // (backend/internal/app/run/input.go) walks `model.Features` and keeps
     // whatever order the model gives it. The receiver table's row order is
     // what `output_hash` is computed over, so sorting here made the same model
     // hash differently in the two targets.

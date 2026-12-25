@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo"
@@ -135,7 +136,7 @@ func validateAndSaveModel(store projectfs.Store, proj *project.Project, model mo
 			messages = append(messages, issue.Code+": "+issue.Message)
 		}
 
-		return report, domainerrors.New(domainerrors.KindValidation, "cli.import", summarizeValidationErrors(messages, 3), nil)
+		return report, domainerrors.New(domainerrors.KindValidation, "cli.import", projectio.SummarizeValidationErrors(messages, 3), nil)
 	}
 
 	err := store.SaveModel(proj, model, report)
@@ -178,7 +179,7 @@ func printLGLNImportSummary(
 	}
 
 	_, _ = fmt.Fprintf(out, "Model features: %d\n", featureCount)
-	_, _ = fmt.Fprintf(out, "Normalized GeoJSON: %s\n", relativePath(store.Root(), normalizedPath))
+	_, _ = fmt.Fprintf(out, "Normalized GeoJSON: %s\n", projectio.RelativePath(store.Root(), normalizedPath))
 
 	if report.WarningCount() > 0 {
 		_, _ = fmt.Fprintf(out, "Validation warnings: %d\n", report.WarningCount())

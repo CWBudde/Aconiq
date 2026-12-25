@@ -80,7 +80,7 @@ try {
   const specPath = join(tmp, "openapi.v1.json");
 
   // `--out` is resolved against the project path unless it is absolute, which
-  // this is (resolvePath, backend/internal/app/cli/modelio_helpers.go). The
+  // this is (ResolvePath, backend/internal/app/projectio/projectio.go). The
   // command builds the document in memory and writes it; it needs no project.
   const exported = spawnSync(
     "go",

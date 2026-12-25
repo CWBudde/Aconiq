@@ -105,7 +105,7 @@ describe("RLS-19 Parkplatztyp vocabularies", () => {
 describe("RLS-19 Parkplatz property keys", () => {
   it("spells every key the way the CLI extractor does", () => {
     const source = repoFile(
-      "../../../backend/internal/app/cli/run_extract_rls19_parking.go",
+      "../../../backend/internal/app/run/extract_rls19_parking.go",
     );
     const goKeys = [
       ...source.matchAll(/^\s*propRLS19Parking\w+\s*=\s*"([^"]*)"/gm),

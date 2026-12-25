@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/aconiq/backend/internal/app/projectio"
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo"
@@ -40,18 +42,18 @@ type modelExportInputs struct {
 // newModelExportInputs records what the model formats need from the project
 // and the run. targetCRS is --target-crs, which reprojects the bundle's model
 // GeoJSON but not the project's DTM.
-func newModelExportInputs(storeRoot string, proj project.Project, run project.Run, targetCRS string) modelExportInputs {
+func newModelExportInputs(storeRoot string, proj project.Project, record project.Run, targetCRS string) modelExportInputs {
 	inputs := modelExportInputs{
 		modelCRS:   proj.CRS,
 		projectCRS: proj.CRS,
-		date:       run.FinishedAt,
+		date:       record.FinishedAt,
 	}
 
 	if targetCRS != "" {
 		inputs.modelCRS = targetCRS
 	}
 
-	if terrainPath := terrainArtifactPath(proj); terrainPath != "" {
+	if terrainPath := run.TerrainArtifactPath(proj); terrainPath != "" {
 		inputs.terrainPath = filepath.Join(storeRoot, filepath.FromSlash(terrainPath))
 	}
 
@@ -122,7 +124,7 @@ func (c *formatExportContext) exportSoundPLAN(out map[string][]string) error {
 
 	relPaths := make([]string, len(paths))
 	for i, p := range paths {
-		relPaths[i] = relativePath(c.bundleDir, p)
+		relPaths[i] = projectio.RelativePath(c.bundleDir, p)
 	}
 
 	out[string(exportfmt.FormatSoundPLANShapefile)] = relPaths

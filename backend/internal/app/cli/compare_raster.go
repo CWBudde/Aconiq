@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/projectio"
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/soundplanimport"
 	"github.com/aconiq/backend/internal/results"
@@ -200,10 +202,10 @@ func prepareSoundPlanRasterCompare(
 		},
 	}
 
-	soundPlanRoot := resolvePath(projectRoot, importReport.SourcePath)
-	baseModelPath := resolvePath(projectRoot, modelPath)
+	soundPlanRoot := projectio.ResolvePath(projectRoot, importReport.SourcePath)
+	baseModelPath := projectio.ResolvePath(projectRoot, modelPath)
 
-	baseModel, err := loadValidatedModel(baseModelPath, importReport.ProjectCRS, relativePath(projectRoot, baseModelPath))
+	baseModel, err := run.LoadValidatedModel(baseModelPath, importReport.ProjectCRS, projectio.RelativePath(projectRoot, baseModelPath))
 	if err != nil {
 		report.Warnings = append(report.Warnings, fmt.Sprintf("load normalized model for raster compare: %v", err))
 		return &rasterComparePreparation{report: report}, true, nil
@@ -249,8 +251,8 @@ func prepareSoundPlanRasterCompare(
 	tempModel := appendSyntheticRasterReceivers(baseModel, syntheticReceivers)
 
 	tempModelPath := filepath.Join(projectRoot, ".noise", "tmp", "soundplan-raster-compare-model.geojson")
-	if err := writeJSONFile(tempModelPath, tempModel.ToFeatureCollection()); err != nil {
-		return nil, false, err
+	if err := projectio.WriteJSONFile(tempModelPath, tempModel.ToFeatureCollection()); err != nil {
+		return nil, false, fmt.Errorf("%w", err)
 	}
 
 	report.Status = "heuristic_scanline_compare"
@@ -416,8 +418,8 @@ func finalizeSoundPlanRasterCompare(
 		})
 	}
 
-	if err := writeJSONFile(filepath.Join(projectRoot, filepath.FromSlash(defaultRasterCompareArtifactPath)), artifact); err != nil {
-		return prep.report, nil, err
+	if err := projectio.WriteJSONFile(filepath.Join(projectRoot, filepath.FromSlash(defaultRasterCompareArtifactPath)), artifact); err != nil {
+		return prep.report, nil, fmt.Errorf("%w", err)
 	}
 
 	prep.report.ArtifactPath = defaultRasterCompareArtifactPath

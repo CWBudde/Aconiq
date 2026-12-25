@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/app/run"
 	exportfmt "github.com/aconiq/backend/internal/report/export"
 	"github.com/aconiq/backend/internal/results"
 )
@@ -92,7 +93,7 @@ func TestRunWritesNoGeoreferenceForExplicitReceivers(t *testing.T) {
 
 	mustRunCLI(t, "--project", projectDir, "init", "--name", "Georeference", "--crs", "EPSG:25832")
 	mustRunCLI(t, "--project", projectDir, "import", "--input", testdataPath(t, "phase17", "rls19_parking_model.geojson"))
-	mustRunCLI(t, "--project", projectDir, "run", "--standard", "rls19-road", "--receiver-mode", receiverModeCustom)
+	mustRunCLI(t, "--project", projectDir, "run", "--standard", "rls19-road", "--receiver-mode", run.ReceiverModeCustom)
 
 	runID := digestRunRecord(t, projectDir, "rls19-road")
 	sidecar := filepath.Join(projectDir, ".noise", "runs", runID, "results", "rls19-road.json")

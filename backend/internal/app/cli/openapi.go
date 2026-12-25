@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/aconiq/backend/internal/api/httpv1"
+	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/spf13/cobra"
 )
@@ -23,7 +24,7 @@ func newOpenAPICommand(a *app) *cobra.Command {
 				outPath = filepath.Join(".noise", "api", "openapi.v1.json")
 			}
 
-			resolvedOut := resolvePath(a.Config.ProjectPath, outPath)
+			resolvedOut := projectio.ResolvePath(a.Config.ProjectPath, outPath)
 
 			err := httpv1.WriteOpenAPISpec(resolvedOut, serverURL)
 			if err != nil {

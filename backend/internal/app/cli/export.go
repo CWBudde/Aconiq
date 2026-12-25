@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/io/projectfs"
@@ -157,7 +158,7 @@ func runExportCommand(cmd *cobra.Command, a *app, opts exportOptions) error {
 		opts.outDir = filepath.Join(".noise", "exports")
 	}
 
-	outRoot := resolvePath(store.Root(), opts.outDir)
+	outRoot := projectio.ResolvePath(store.Root(), opts.outDir)
 	exportID := fmt.Sprintf("%s-%s", run.ID, time.Now().UTC().Format("20060102T150405Z"))
 
 	bundleDir := filepath.Join(outRoot, exportID)
@@ -246,16 +247,16 @@ func persistExportBundle(
 ) (string, error) {
 	summaryPath := filepath.Join(bundleDir, "export-summary.json")
 
-	err := writeJSONFile(summaryPath, summary)
+	err := projectio.WriteJSONFile(summaryPath, summary)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w", err)
 	}
 
 	refs := append([]project.ArtifactRef{{
 		ID:        fmt.Sprintf("artifact-export-%s-%d", run.ID, time.Now().UTC().UnixNano()),
 		RunID:     run.ID,
 		Kind:      project.ArtifactKindExportBundle,
-		Path:      relativePath(store.Root(), summaryPath),
+		Path:      projectio.RelativePath(store.Root(), summaryPath),
 		CreatedAt: nowUTC(),
 	}}, reportArtifacts...)
 

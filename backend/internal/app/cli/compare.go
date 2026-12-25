@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/projectio"
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -162,7 +164,7 @@ func newCompareCommand(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&standardID, "standard", schall03.StandardID, "Standard identifier")
 	cmd.Flags().StringVar(&standardVersion, "standard-version", "", "Standard version (defaults to standard default)")
 	cmd.Flags().StringVar(&standardProfile, "standard-profile", "", "Standard profile (defaults to version profile default)")
-	cmd.Flags().StringVar(&modelPath, "model", defaultModelPath, "Path to normalized GeoJSON model")
+	cmd.Flags().StringVar(&modelPath, "model", run.DefaultModelPath, "Path to normalized GeoJSON model")
 	cmd.Flags().Float64Var(&toleranceDB, "tolerance-db", 0.5, "Absolute delta threshold for tolerance exceedance counting")
 	cmd.Flags().StringVar(&soundPlanRun, "soundplan-run", "", "SoundPLAN receiver result run directory to compare against (default: inferred from the geometry each run used)")
 	// A separate flag rather than an overload of --soundplan-run: the receiver
@@ -222,7 +224,7 @@ func loadCompareInputs(
 	importReport soundPlanImportReport,
 	model modelgeojson.Model,
 ) (compareInputs, error) {
-	soundPlanRoot := resolvePath(root, importReport.SourcePath)
+	soundPlanRoot := projectio.ResolvePath(root, importReport.SourcePath)
 
 	resultRun, err := selectSoundPlanReceiverResultDir(soundPlanRoot, explicitRun, modelHasBarriers(model))
 	if err != nil {
@@ -245,7 +247,7 @@ func loadCompareInputs(
 // temporary model carrying synthetic raster receivers when one was prepared.
 func compareRunModelPath(root string, modelPath string, prep *rasterComparePreparation, hasPrep bool) string {
 	if hasPrep && strings.TrimSpace(prep.tempModelPath) != "" {
-		return relativePath(root, prep.tempModelPath)
+		return projectio.RelativePath(root, prep.tempModelPath)
 	}
 
 	return modelPath
@@ -322,9 +324,9 @@ func runCompare(cmd *cobra.Command, a *app, req compareRequest) error {
 	// temporary one the raster comparison hands the run: that copy carries
 	// thousands of synthetic raster receivers, which have no SoundPLAN
 	// identity and are filtered out of the receiver comparison anyway.
-	model, err := loadValidatedModel(resolvePath(store.Root(), req.modelPath), importReport.ProjectCRS, req.modelPath)
+	model, err := run.LoadValidatedModel(projectio.ResolvePath(store.Root(), req.modelPath), importReport.ProjectCRS, req.modelPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w", err)
 	}
 
 	inputs, err := loadCompareInputs(store.Root(), req.soundPlanRun, importReport, model)
@@ -372,8 +374,8 @@ func runCompare(cmd *cobra.Command, a *app, req compareRequest) error {
 // artifacts in the project manifest.
 func persistCompareReport(store projectfs.Store, report soundPlanCompareReport) error {
 	reportPath := filepath.Join(store.Root(), filepath.FromSlash(defaultCompareReportPath))
-	if err := writeJSONFile(reportPath, report); err != nil {
-		return err
+	if err := projectio.WriteJSONFile(reportPath, report); err != nil {
+		return fmt.Errorf("%w", err)
 	}
 
 	unlock, err := store.LockManifest()
@@ -387,14 +389,14 @@ func persistCompareReport(store projectfs.Store, report soundPlanCompareReport) 
 		return fmt.Errorf("load project manifest: %w", err)
 	}
 
-	proj.Artifacts = upsertArtifact(proj.Artifacts, project.ArtifactRef{
+	proj.Artifacts = projectio.UpsertArtifact(proj.Artifacts, project.ArtifactRef{
 		ID:        "artifact-soundplan-compare",
 		Kind:      "comparison.soundplan_receivers",
 		Path:      defaultCompareReportPath,
 		CreatedAt: nowUTC(),
 	})
 	if report.Raster != nil && strings.TrimSpace(report.Raster.ArtifactPath) != "" {
-		proj.Artifacts = upsertArtifact(proj.Artifacts, project.ArtifactRef{
+		proj.Artifacts = projectio.UpsertArtifact(proj.Artifacts, project.ArtifactRef{
 			ID:        "artifact-soundplan-raster-compare",
 			Kind:      "comparison.soundplan_raster",
 			Path:      report.Raster.ArtifactPath,
@@ -412,23 +414,23 @@ func persistCompareReport(store projectfs.Store, report soundPlanCompareReport) 
 // executeCompareRun runs the comparison's own run: the request's standard over
 // the model's receivers. The run is logged as any other, and prints nothing —
 // stdout is the comparison.
-func executeCompareRun(ctx context.Context, a *app, store projectfs.Store, req compareRequest, modelPath string) (runResult, error) {
-	run := newRunRequest()
-	run.ScenarioID = req.scenarioID
-	run.StandardID = req.standardID
-	run.StandardVersion = req.standardVersion
-	run.StandardProfile = req.standardProfile
-	run.ModelPath = modelPath
-	run.ReceiverMode = receiverModeCustom
+func executeCompareRun(ctx context.Context, a *app, store projectfs.Store, req compareRequest, modelPath string) (run.Result, error) {
+	request := run.NewRequest()
+	request.ScenarioID = req.scenarioID
+	request.StandardID = req.standardID
+	request.StandardVersion = req.standardVersion
+	request.StandardProfile = req.standardProfile
+	request.ModelPath = modelPath
+	request.ReceiverMode = run.ReceiverModeCustom
 
-	resolved, err := resolveRunFlags(a, run, req.rawParams)
+	resolved, err := resolveRunFlags(a, request, req.rawParams)
 	if err != nil {
-		return runResult{}, err
+		return run.Result{}, err
 	}
 
-	result, err := executeRun(ctx, store, resolved)
+	result, err := run.Execute(ctx, store, resolved)
 	if err != nil {
-		return runResult{}, err
+		return run.Result{}, fmt.Errorf("%w", err)
 	}
 
 	logRunCompleted(a.Logger, result)

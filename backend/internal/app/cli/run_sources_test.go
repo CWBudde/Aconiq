@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aconiq/backend/internal/app/run"
 )
 
 // roadSource is a road along y with the review_status given, "" for none: a
@@ -52,7 +54,7 @@ func TestProposedSourcesFollowTheGate(t *testing.T) {
 	projectDir := facadeProject(t, facadeModel(
 		roadSource("traced", "-20", "proposed"), roadSource("gone", "-40", "rejected"), plainReceiver,
 	))
-	args := facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom)
+	args := facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", run.ReceiverModeCustom)
 
 	requireErrorContaining(t, runCLI(args...), `"rls19-road" is normative`, "1 proposed source(s)", "--allow-unconfirmed")
 	requireErrorContaining(t, runCLI(append(args, "--estimate", "--estimate-budget", "50ms")...), "1 proposed source(s)")
@@ -64,12 +66,12 @@ func TestProposedSourcesFollowTheGate(t *testing.T) {
 	mustRunCLI(t, append(args, "--allow-unconfirmed")...)
 
 	metadata, resultsDir := facadeRunOutputs(t, projectDir)
-	if metadata[sourceProposedCountKey] != "1" || metadata[sourceRejectedCountKey] != "1" || metadata[allowUnconfirmedKey] != "true" {
+	if metadata["source_proposed_count"] != "1" || metadata["source_rejected_count"] != "1" || metadata["allow_unconfirmed"] != "true" {
 		t.Fatalf("provenance metadata = %v", metadata)
 	}
 
 	summary := runSummary(t, resultsDir)
-	if summary["source_count"] != 1.0 || summary[sourceProposedCountKey] != 1.0 || summary[sourceRejectedCountKey] != 1.0 {
+	if summary["source_count"] != 1.0 || summary["source_proposed_count"] != 1.0 || summary["source_rejected_count"] != 1.0 {
 		t.Fatalf("run summary = %v", summary)
 	}
 }
@@ -84,10 +86,10 @@ func TestConfirmedSourcesRunWithoutTheOptIn(t *testing.T) {
 		roadSource("gone", "-40", "rejected"), plainReceiver,
 	))
 
-	mustRunCLI(t, facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom)...)
+	mustRunCLI(t, facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", run.ReceiverModeCustom)...)
 
 	metadata, resultsDir := facadeRunOutputs(t, projectDir)
-	if metadata[sourceProposedCountKey] != "" || metadata[sourceRejectedCountKey] != "1" || metadata[allowUnconfirmedKey] != "" {
+	if metadata["source_proposed_count"] != "" || metadata["source_rejected_count"] != "1" || metadata["allow_unconfirmed"] != "" {
 		t.Fatalf("provenance metadata = %v", metadata)
 	}
 
@@ -115,18 +117,18 @@ func TestProposedSourcesAnRLS19RunLeavesOutAreNotGated(t *testing.T) {
 	projectDir := facadeProject(t, facadeModel(
 		roadSource("checked", "-20", "confirmed"), tracedSource("traced-rail", "-60", `"railway":"rail"`), plainReceiver,
 	))
-	args := facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", receiverModeCustom)
+	args := facadeRunArgs(projectDir, "rls19-road", "--receiver-mode", run.ReceiverModeCustom)
 
 	mustRunCLI(t, append(args, "--estimate", "--estimate-budget", "50ms")...)
 	mustRunCLI(t, args...)
 
 	metadata, resultsDir := facadeRunOutputs(t, projectDir)
-	if metadata[sourceProposedCountKey] != "" || metadata[allowUnconfirmedKey] != "" {
+	if metadata["source_proposed_count"] != "" || metadata["allow_unconfirmed"] != "" {
 		t.Fatalf("provenance metadata = %v, want no proposed source recorded", metadata)
 	}
 
 	summary := runSummary(t, resultsDir)
-	if summary[leftOutSourceCountKey] != 1.0 || summary[sourceProposedCountKey] != nil {
+	if summary["left_out_source_count"] != 1.0 || summary["source_proposed_count"] != nil {
 		t.Fatalf("run summary = %v, want the rail line left out and no proposed source", summary)
 	}
 
@@ -134,7 +136,7 @@ func TestProposedSourcesAnRLS19RunLeavesOutAreNotGated(t *testing.T) {
 		roadSource("checked", "-20", "confirmed"), tracedSource("traced-rail", "-60", `"railway":"rail"`),
 		tracedSource("traced-road", "-40", `"highway":"residential"`), plainReceiver,
 	))
-	requireErrorContaining(t, runCLI(facadeRunArgs(withRoad, "rls19-road", "--receiver-mode", receiverModeCustom)...),
+	requireErrorContaining(t, runCLI(facadeRunArgs(withRoad, "rls19-road", "--receiver-mode", run.ReceiverModeCustom)...),
 		`"rls19-road" is normative`, "1 proposed source(s)")
 }
 
@@ -146,7 +148,7 @@ func TestProposedSourcesANormativeSchall03RunLeavesOutAreNotGated(t *testing.T) 
 
 	projectDir := initRangierProject(t, rangierStreckeFeature, rangierReceiverFeatures,
 		tracedSource("traced-road", "40", `"highway":"residential","lane_count":2`))
-	args := facadeRunArgs(projectDir, "schall03", "--receiver-mode", receiverModeCustom)
+	args := facadeRunArgs(projectDir, "schall03", "--receiver-mode", run.ReceiverModeCustom)
 
 	requireErrorContaining(t, runCLI(append(args, "--param", "schall03_engine=preview")...),
 		`"schall03" is normative`, "1 proposed source(s)")
@@ -155,11 +157,11 @@ func TestProposedSourcesANormativeSchall03RunLeavesOutAreNotGated(t *testing.T) 
 	mustRunCLI(t, args...)
 
 	metadata, resultsDir := facadeRunOutputs(t, projectDir)
-	if metadata[sourceProposedCountKey] != "" || metadata[allowUnconfirmedKey] != "" {
+	if metadata["source_proposed_count"] != "" || metadata["allow_unconfirmed"] != "" {
 		t.Fatalf("provenance metadata = %v, want no proposed source recorded", metadata)
 	}
 
-	if summary := runSummary(t, resultsDir); summary[sourceProposedCountKey] != nil {
+	if summary := runSummary(t, resultsDir); summary["source_proposed_count"] != nil {
 		t.Fatalf("run summary = %v, want no proposed source", summary)
 	}
 

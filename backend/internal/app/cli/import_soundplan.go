@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/projectio"
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/projectfs"
@@ -94,8 +96,8 @@ func runSoundPlanImport(
 	importReportPath string,
 	terrainPath string,
 ) (soundPlanTerrainOutcome, error) {
-	absoluteInput := resolvePath(store.Root(), soundPlanPath)
-	relInput := relativePath(store.Root(), absoluteInput)
+	absoluteInput := projectio.ResolvePath(store.Root(), soundPlanPath)
+	relInput := projectio.RelativePath(store.Root(), absoluteInput)
 
 	bundle, err := soundplanimport.LoadProjectBundle(absoluteInput)
 	if err != nil {
@@ -111,7 +113,7 @@ func runSoundPlanImport(
 			messages = append(messages, issue.Code+": "+issue.Message)
 		}
 
-		return soundPlanTerrainOutcome{}, fmt.Errorf("soundplan import produced invalid model: %s", summarizeValidationErrors(messages, 5))
+		return soundPlanTerrainOutcome{}, fmt.Errorf("soundplan import produced invalid model: %s", projectio.SummarizeValidationErrors(messages, 5))
 	}
 
 	// Built before anything is written, so that nothing but the writing itself
@@ -138,15 +140,15 @@ func runSoundPlanImport(
 		"input", relInput,
 		"feature_count", len(model.Features),
 		outputFieldWarnings, len(importReport.Warnings),
-		"normalized", relativePath(store.Root(), normalizedPath),
+		"normalized", projectio.RelativePath(store.Root(), normalizedPath),
 	)
 	a.Logger.Info("soundplan terrain", soundPlanTerrainLogFields(outcome)...)
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported %d features from SoundPLAN project %s\n", len(model.Features), relInput)
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Normalized GeoJSON: %s\n", relativePath(store.Root(), normalizedPath))
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Model dump: %s\n", relativePath(store.Root(), dumpPath))
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Validation report: %s\n", relativePath(store.Root(), reportPath))
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "SoundPLAN import report: %s\n", relativePath(store.Root(), importReportPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Normalized GeoJSON: %s\n", projectio.RelativePath(store.Root(), normalizedPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Model dump: %s\n", projectio.RelativePath(store.Root(), dumpPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Validation report: %s\n", projectio.RelativePath(store.Root(), reportPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "SoundPLAN import report: %s\n", projectio.RelativePath(store.Root(), importReportPath))
 
 	if len(importReport.Warnings) > 0 {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Import warnings: %d\n", len(importReport.Warnings))
@@ -189,7 +191,12 @@ func persistSoundPlanImport(
 	importReport.TerrainSource = built.report.Source
 	importReport.addWarnings(built.importWarnings)
 
-	return writeJSONFile(importReportPath, *importReport)
+	err = projectio.WriteJSONFile(importReportPath, *importReport)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
 }
 
 // addWarnings adds the warnings that are not in the report yet. The terrain
@@ -397,29 +404,29 @@ func buildSoundPlanRailSegmentFeature(
 	}
 
 	properties := map[string]any{
-		"soundplan_track_name":                    strings.TrimSpace(track.Name),
-		"soundplan_segment_index":                 segmentIndex + 1,
-		"soundplan_bridge_correction_db":          segment.Params.BridgeCorrection,
-		"soundplan_track_height_m":                segment.Params.TrackHeight,
-		"elevation_m":                             segment.Points[0].ZTrack,
-		runParams.RailTrainClass.key():            coalesceString(trackSummary.TrainClass, schall03.TrainClassMixed),
-		runParams.RailTractionType.key():          coalesceString(trackSummary.TractionType, schall03.TractionMixed),
-		runParams.RailTrackType.key():             schall03.TrackTypeBallasted,
-		runParams.RailTrackForm.key():             schall03.TrackFormMainline,
-		runParams.RailTrackRoughnessClass.key():   schall03.RoughnessStandard,
-		runParams.RailAverageTrainSpeedKPH.key():  speedKPH,
-		runParams.RailCurveRadiusM.key():          defaultSoundPlanCurveRadiusM,
-		runParams.RailOnBridge.key():              trackSummary.OnBridge || segment.Params.BridgeCorrection > -999.0,
-		runParams.TrafficDayTrainsPerHour.key():   coalescePositive(trackSummary.TrafficDayPH, defaultSoundPlanTrafficDayPH),
-		runParams.TrafficNightTrainsPerHour.key(): coalescePositive(trackSummary.TrafficNightPH, defaultSoundPlanTrafficNightPH),
-		"soundplan_placeholder_mapping":           placeholderMapping,
-		"soundplan_dominant_train_name":           trackSummary.DominantTrainName,
-		"soundplan_train_names":                   trackSummary.TrainNames,
-		"soundplan_day_train_count":               trackSummary.DayTrainCount,
-		"soundplan_night_train_count":             trackSummary.NightTrainCount,
-		"soundplan_track_vmax_kph":                trackSummary.TrackVMaxKPH,
-		"soundplan_assessment_day_hours":          trackSummary.AssessmentDayHours,
-		"soundplan_assessment_night_h":            trackSummary.AssessmentNightHrs,
+		"soundplan_track_name":                         strings.TrimSpace(track.Name),
+		"soundplan_segment_index":                      segmentIndex + 1,
+		"soundplan_bridge_correction_db":               segment.Params.BridgeCorrection,
+		"soundplan_track_height_m":                     segment.Params.TrackHeight,
+		"elevation_m":                                  segment.Points[0].ZTrack,
+		run.ParamNames.RailTrainClass.Key():            coalesceString(trackSummary.TrainClass, schall03.TrainClassMixed),
+		run.ParamNames.RailTractionType.Key():          coalesceString(trackSummary.TractionType, schall03.TractionMixed),
+		run.ParamNames.RailTrackType.Key():             schall03.TrackTypeBallasted,
+		run.ParamNames.RailTrackForm.Key():             schall03.TrackFormMainline,
+		run.ParamNames.RailTrackRoughnessClass.Key():   schall03.RoughnessStandard,
+		run.ParamNames.RailAverageTrainSpeedKPH.Key():  speedKPH,
+		run.ParamNames.RailCurveRadiusM.Key():          defaultSoundPlanCurveRadiusM,
+		run.ParamNames.RailOnBridge.Key():              trackSummary.OnBridge || segment.Params.BridgeCorrection > -999.0,
+		run.ParamNames.TrafficDayTrainsPerHour.Key():   coalescePositive(trackSummary.TrafficDayPH, defaultSoundPlanTrafficDayPH),
+		run.ParamNames.TrafficNightTrainsPerHour.Key(): coalescePositive(trackSummary.TrafficNightPH, defaultSoundPlanTrafficNightPH),
+		"soundplan_placeholder_mapping":                placeholderMapping,
+		"soundplan_dominant_train_name":                trackSummary.DominantTrainName,
+		"soundplan_train_names":                        trackSummary.TrainNames,
+		"soundplan_day_train_count":                    trackSummary.DayTrainCount,
+		"soundplan_night_train_count":                  trackSummary.NightTrainCount,
+		"soundplan_track_vmax_kph":                     trackSummary.TrackVMaxKPH,
+		"soundplan_assessment_day_hours":               trackSummary.AssessmentDayHours,
+		"soundplan_assessment_night_h":                 trackSummary.AssessmentNightHrs,
 	}
 
 	return modelgeojson.Feature{
@@ -897,9 +904,9 @@ func coalesceString(value string, fallback string) string {
 // persistSoundPlanArtifacts writes the import report and hands the model to
 // the store.
 //
-// The three model files used to be written here, through cli.writeJSONFile,
+// The three model files used to be written here, through cli.WriteJSONFile,
 // because the importer registers a fourth artifact and wanted it in the same
-// manifest save. That cost more than the duplication: cli.writeJSONFile writes
+// manifest save. That cost more than the duplication: cli.WriteJSONFile writes
 // in place, so a SoundPLAN import left the model files replaceable only
 // non-atomically, while `POST /api/v1/model` wrote the same three files
 // through the store's temp-file-and-rename. SaveModel takes the extra ref now,
@@ -916,14 +923,14 @@ func persistSoundPlanArtifacts(
 	importReport soundPlanImportReport,
 	importReportPath string,
 ) error {
-	if err := writeJSONFile(importReportPath, importReport); err != nil {
-		return err
+	if err := projectio.WriteJSONFile(importReportPath, importReport); err != nil {
+		return fmt.Errorf("%w", err)
 	}
 
 	err := store.SaveModel(proj, model, report, project.ArtifactRef{
 		ID:        "artifact-soundplan-import-report",
 		Kind:      "model.soundplan_import_report",
-		Path:      relativePath(store.Root(), importReportPath),
+		Path:      projectio.RelativePath(store.Root(), importReportPath),
 		CreatedAt: nowUTC(),
 	})
 	if err != nil {

@@ -33,7 +33,7 @@ What the backend offers today, and what it does not, shaped every decision here:
   seeds one `default` scenario and nothing else appends to `Project.Scenarios`.
 - `provenance.json` (`project.ProvenanceManifest`) is not an artifact, so the API does not serve it.
   The run summary carries `project_crs` and `compute_crs` for exactly that reason (`addComputeCRS`
-  in `app/cli/run_persist.go`).
+  in `app/run/persist.go`).
 - There is no audit log of state-changing operations, and no MCP, JSON-RPC or JSON-Schema library in
   `go.mod`.
 

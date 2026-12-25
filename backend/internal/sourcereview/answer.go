@@ -29,7 +29,7 @@ type Request struct {
 
 // Response names the rejected sources a run leaves out, counts the proposed
 // ones it computes, and carries the metadata `aconiq run` records for both —
-// the keys cli.receiverSet.withSources writes.
+// the keys run.receiverSet.withSources writes.
 //
 // LeftOutIDs are the other sources the run leaves out, apart from the
 // rejected ones, by roadrail.RunLeaveOut: under rls19-road the rail sources,

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/io/soundplanimport"
@@ -240,7 +241,7 @@ func listedTerrain(t *testing.T, projectDir string) string {
 		t.Fatalf("load project: %v", err)
 	}
 
-	return terrainArtifactPath(proj)
+	return run.TerrainArtifactPath(proj)
 }
 
 // TestImportSoundPlanStoresATerrain drives each source through the command and

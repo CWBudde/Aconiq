@@ -157,7 +157,7 @@ linters:
       # payloads instead of map literals); until then the keys stay literal.
       # Scoped to the emitting packages and to the enumerated key set.
       - linters: [goconst]
-        path: (internal/app/cli/|internal/api/httpv1/|internal/report/export/)
+        path: (internal/app/cli/|internal/app/run/|internal/api/httpv1/|internal/report/export/)
         text: "string `(command|error|finished_at|kind|model_version|output_hash|path|receiver_count|receiver_mode|reporting_precision_db|run_id|scenario_id|source_count|standard_id|started_at|status|time|type)`"
 
       # gosec G304 (file inclusion via variable). Formerly hidden inside the

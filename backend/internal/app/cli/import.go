@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -223,12 +224,12 @@ func buildImportJSONResult(root, inputPath, soundPlanPath, osmBBox, trafficPath,
 	result := map[string]any{"command": "import"}
 
 	if inputPath != "" {
-		result["input"] = relativePath(root, resolvePath(root, inputPath))
+		result["input"] = projectio.RelativePath(root, projectio.ResolvePath(root, inputPath))
 	}
 
 	if soundPlanPath != "" {
-		result["soundplan_source"] = relativePath(root, resolvePath(root, soundPlanPath))
-		result["soundplan_report_path"] = relativePath(root, soundPlanReportPath)
+		result["soundplan_source"] = projectio.RelativePath(root, projectio.ResolvePath(root, soundPlanPath))
+		result["soundplan_report_path"] = projectio.RelativePath(root, soundPlanReportPath)
 		result["soundplan_terrain"] = soundPlanTerrain
 	}
 
@@ -236,9 +237,9 @@ func buildImportJSONResult(root, inputPath, soundPlanPath, osmBBox, trafficPath,
 		result["osm_bbox"] = osmBBox
 	}
 
-	result["normalized_path"] = relativePath(root, normalizedPath)
-	result["dump_path"] = relativePath(root, dumpPath)
-	result["report_path"] = relativePath(root, reportPath)
+	result["normalized_path"] = projectio.RelativePath(root, normalizedPath)
+	result["dump_path"] = projectio.RelativePath(root, dumpPath)
+	result["report_path"] = projectio.RelativePath(root, reportPath)
 
 	// Read feature count from the normalized model on disk.
 	data, readErr := os.ReadFile(normalizedPath)
@@ -253,11 +254,11 @@ func buildImportJSONResult(root, inputPath, soundPlanPath, osmBBox, trafficPath,
 	}
 
 	if trafficPath != "" {
-		result["traffic_input"] = relativePath(root, resolvePath(root, trafficPath))
+		result["traffic_input"] = projectio.RelativePath(root, projectio.ResolvePath(root, trafficPath))
 	}
 
 	if terrainPath != "" {
-		result["terrain_input"] = relativePath(root, resolvePath(root, terrainPath))
+		result["terrain_input"] = projectio.RelativePath(root, projectio.ResolvePath(root, terrainPath))
 		result["terrain_stored_path"] = defaultTerrainPath
 	}
 
@@ -388,7 +389,7 @@ func fetchAndNormalizeOSM(
 			messages = append(messages, issue.Code+": "+issue.Message)
 		}
 
-		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindValidation, "cli.import", summarizeValidationErrors(messages, 3), nil)
+		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindValidation, "cli.import", projectio.SummarizeValidationErrors(messages, 3), nil)
 	}
 
 	return model, report, nil
@@ -418,13 +419,13 @@ func writeOSMImportArtifacts(
 		"bbox", osmBBox,
 		"feature_count", len(model.Features),
 		outputFieldWarnings, report.WarningCount(),
-		"normalized", relativePath(store.Root(), normalizedPath),
+		"normalized", projectio.RelativePath(store.Root(), normalizedPath),
 	)
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported %d features from OSM bbox %s\n", len(model.Features), osmBBox)
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Normalized GeoJSON: %s\n", relativePath(store.Root(), normalizedPath))
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Model dump: %s\n", relativePath(store.Root(), dumpPath))
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Validation report: %s\n", relativePath(store.Root(), reportPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Normalized GeoJSON: %s\n", projectio.RelativePath(store.Root(), normalizedPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Model dump: %s\n", projectio.RelativePath(store.Root(), dumpPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Validation report: %s\n", projectio.RelativePath(store.Root(), reportPath))
 
 	if report.WarningCount() > 0 {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Validation warnings: %d\n", report.WarningCount())
@@ -445,8 +446,8 @@ func runGeometryImport(
 	dumpPath string,
 	reportPath string,
 ) error {
-	absoluteInput := resolvePath(store.Root(), inputPath)
-	relInput := relativePath(store.Root(), absoluteInput)
+	absoluteInput := projectio.ResolvePath(store.Root(), inputPath)
+	relInput := projectio.RelativePath(store.Root(), absoluteInput)
 
 	result, err := loadInputPayload(cmd.Context(), absoluteInput, layerName)
 	if err != nil {
@@ -478,7 +479,7 @@ func runGeometryImport(
 			messages = append(messages, issue.Code+": "+issue.Message)
 		}
 
-		return domainerrors.New(domainerrors.KindValidation, "cli.import", summarizeValidationErrors(messages, 3), nil)
+		return domainerrors.New(domainerrors.KindValidation, "cli.import", projectio.SummarizeValidationErrors(messages, 3), nil)
 	}
 
 	err = store.SaveModel(proj, model, report)
@@ -489,9 +490,9 @@ func runGeometryImport(
 	if result.citygmlReport != nil {
 		citygmlReportPath := filepath.Join(filepath.Dir(normalizedPath), "citygml-import-report.json")
 
-		err = writeJSONFile(citygmlReportPath, result.citygmlReport)
+		err = projectio.WriteJSONFile(citygmlReportPath, result.citygmlReport)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w", err)
 		}
 
 		printCityGMLImportReport(cmd, *result.citygmlReport)
@@ -511,7 +512,7 @@ func printImportSummary(
 		"input", relInput,
 		"feature_count", len(model.Features),
 		outputFieldWarnings, report.WarningCount(),
-		"normalized", relativePath(root, normalizedPath),
+		"normalized", projectio.RelativePath(root, normalizedPath),
 	}
 
 	if model.TransformApplied {
@@ -528,9 +529,9 @@ func printImportSummary(
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Input CRS: %s (matches project CRS, no transform needed)\n", effectiveCRS)
 	}
 
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Normalized GeoJSON: %s\n", relativePath(root, normalizedPath))
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Model dump: %s\n", relativePath(root, dumpPath))
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Validation report: %s\n", relativePath(root, reportPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Normalized GeoJSON: %s\n", projectio.RelativePath(root, normalizedPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Model dump: %s\n", projectio.RelativePath(root, dumpPath))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Validation report: %s\n", projectio.RelativePath(root, reportPath))
 
 	if report.WarningCount() > 0 {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Validation warnings: %d\n", report.WarningCount())
@@ -697,7 +698,7 @@ func runTerrainImport(
 	proj *project.Project,
 	terrainPath string,
 ) error {
-	absoluteTerrain := resolvePath(store.Root(), terrainPath)
+	absoluteTerrain := projectio.ResolvePath(store.Root(), terrainPath)
 
 	ext := strings.ToLower(filepath.Ext(absoluteTerrain))
 	if ext != ".tif" && ext != ".tiff" {
@@ -729,12 +730,12 @@ func runTerrainImport(
 
 	a.Logger.Info(
 		"terrain import completed",
-		"input", relativePath(store.Root(), absoluteTerrain),
+		"input", projectio.RelativePath(store.Root(), absoluteTerrain),
 		"bounds", fmt.Sprintf("[%.2f, %.2f, %.2f, %.2f]", bounds[0], bounds[1], bounds[2], bounds[3]),
 		"dest", defaultTerrainPath,
 	)
 
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported terrain DTM from %s\n", relativePath(store.Root(), absoluteTerrain))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported terrain DTM from %s\n", projectio.RelativePath(store.Root(), absoluteTerrain))
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Bounds: [%.2f, %.2f, %.2f, %.2f]\n", bounds[0], bounds[1], bounds[2], bounds[3])
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Stored: %s\n", defaultTerrainPath)
 
@@ -743,7 +744,7 @@ func runTerrainImport(
 
 // mergeTrafficCSV reads a CSV file and merges its properties into the normalized model.
 func mergeTrafficCSV(cmd *cobra.Command, a *app, trafficPath string, normalizedPath string, dumpPath string, root string) error {
-	absTraffic := resolvePath(root, trafficPath)
+	absTraffic := projectio.ResolvePath(root, trafficPath)
 
 	records, err := readCSVRecords(absTraffic)
 	if err != nil {
@@ -757,16 +758,16 @@ func mergeTrafficCSV(cmd *cobra.Command, a *app, trafficPath string, normalizedP
 
 	matched, unmatched := applyCSVRecords(fc, records)
 
-	err = writeModelJSONFile(normalizedPath, fc)
+	err = projectio.WriteModelJSONFile(normalizedPath, fc)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w", err)
 	}
 
 	refreshDump(a, fc, dumpPath)
 
 	a.Logger.Info(
 		"traffic CSV merged",
-		"csv", relativePath(root, absTraffic),
+		"csv", projectio.RelativePath(root, absTraffic),
 		"matched", matched,
 		"unmatched", unmatched,
 	)
@@ -852,7 +853,7 @@ func refreshDump(a *app, fc modelgeojson.FeatureCollection, dumpPath string) {
 		return
 	}
 
-	writeErr := writeJSONFile(dumpPath, model.ToDump())
+	writeErr := projectio.WriteJSONFile(dumpPath, model.ToDump())
 	if writeErr != nil {
 		a.Logger.Warn("could not update model dump after traffic merge", "error", writeErr)
 	}
