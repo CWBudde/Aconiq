@@ -5,118 +5,21 @@ import (
 	"testing"
 )
 
-// readChildFailure reads what a failed child said about its failure from
-// each stderr layout the run command produces.
-func TestReadChildFailure(t *testing.T) {
+func TestChildLastWords(t *testing.T) {
 	t.Parallel()
 
-	const refusal = `cli.loadValidatedModel: model file not found: /p/.noise/model/model.normalized.geojson: open "x": no such file or directory`
+	const record = `{"time":"t","level":"ERROR","msg":"command failed","error":"disk full"}` + "\n"
 
-	const quotedRefusal = `"cli.loadValidatedModel: model file not found: /p/.noise/model/model.normalized.geojson: open \"x\": no such file or directory"`
-
-	const (
-		textStarted = `time=2026-10-14T01:54:03.276+02:00 level=INFO msg="command started" command="aconiq run" args=[]`
-		textWarning = `time=2026-10-14T01:54:03.277+02:00 level=WARN msg="could not update model dump after traffic merge" error="open dump.json: permission denied"`
-		jsonStarted = `{"time":"t","level":"INFO","msg":"command started","command":"aconiq run"}`
-		jsonWarning = `{"time":"t","level":"WARN","msg":"could not update model dump after traffic merge","error":"open dump.json: permission denied"}`
-	)
-
-	for _, testCase := range []struct {
-		name   string
-		stderr []string
-		want   childFailure
-	}{
-		{
-			// A refusal is the error attribute of the last ERROR record,
-			// unquoted — the run command's own words.
-			name: "text refusal",
-			stderr: []string{
-				textStarted,
-				`time=t level=ERROR msg="command finished" status=error error=` + quotedRefusal,
-				`time=t level=ERROR msg="command failed" user_error=true error=` + quotedRefusal,
-			},
-			want: childFailure{message: refusal, mayBeUserError: true},
-		},
-		{
-			name: "JSON refusal",
-			stderr: []string{
-				jsonStarted,
-				`{"time":"t","level":"ERROR","msg":"command finished","status":"error","error":` + quotedRefusal + `}`,
-				`{"time":"t","level":"ERROR","msg":"command failed","user_error":true,"error":` + quotedRefusal + `}`,
-			},
-			want: childFailure{message: refusal, mayBeUserError: true},
-		},
-		{
-			// An internal failure is logged the same way, without the
-			// user-error flag.
-			name: "internal failure",
-			stderr: []string{
-				textStarted,
-				`time=t level=ERROR msg="command failed" user_error=false error="write results: disk full"`,
-			},
-			want: childFailure{message: "write results: disk full"},
-		},
-		{
-			// A warning carries an error attribute but did not fail the
-			// run; the failure is the ERROR record after it.
-			name:   "warning before the refusal",
-			stderr: []string{textStarted, textWarning, `time=t level=ERROR msg="command failed" user_error=true error=` + quotedRefusal},
-			want:   childFailure{message: refusal, mayBeUserError: true},
-		},
-		{
-			// Killed after a warning: nothing on stderr names the failure,
-			// so the caller falls back to how the process exited.
-			name:   "killed after a text warning",
-			stderr: []string{textStarted, textWarning},
-			want:   childFailure{},
-		},
-		{
-			name:   "killed after a JSON warning",
-			stderr: []string{jsonStarted, jsonWarning},
-			want:   childFailure{},
-		},
-		{
-			name:   "killed with only the start record",
-			stderr: []string{textStarted},
-			want:   childFailure{},
-		},
-		{
-			// A panic: the records, then the runtime's panic line and
-			// trace. The panic line is the reason, the trace is not.
-			name: "panic",
-			stderr: []string{
-				textStarted,
-				"panic: runtime error: index out of range [3] with length 3",
-				"",
-				"goroutine 1 [running]:",
-				"main.main()",
-				"\t/src/main.go:12 +0x1d",
-			},
-			want: childFailure{message: "panic: runtime error: index out of range [3] with length 3"},
-		},
-		{
-			// Before the command has a logger — config it cannot resolve —
-			// it prints the bare error, and exits 2 when the error is the
-			// user's. With no record at all, the bare line is the message
-			// and the exit status is believed.
-			name:   "bare error before the logger",
-			stderr: []string{"  config.FromFlags: failed to resolve runtime configuration "},
-			want:   childFailure{message: "config.FromFlags: failed to resolve runtime configuration", mayBeUserError: true},
-		},
-		{
-			name:   "nothing at all",
-			stderr: nil,
-			want:   childFailure{mayBeUserError: true},
-		},
+	for name, testCase := range map[string]struct{ stderr, want string }{
+		"records only": {record + record, ""},
+		"nothing":      {"", ""},
+		"panic":        {record + "panic: index out of range\n\ngoroutine 1 [running]:\n", "panic: index out of range"},
+		// A command that cannot resolve its configuration has no logger yet.
+		"bare error": {"  config.FromFlags: no working directory \n", "config.FromFlags: no working directory"},
 	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := readChildFailure([]byte(strings.Join(testCase.stderr, "\n") + "\n"))
-			if got != testCase.want {
-				t.Fatalf("got %+v, want %+v", got, testCase.want)
-			}
-		})
+		if got := childLastWords([]byte(testCase.stderr)); got != testCase.want {
+			t.Errorf("%s: %q, want %q", name, got, testCase.want)
+		}
 	}
 }
 

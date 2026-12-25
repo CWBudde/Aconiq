@@ -1,4 +1,4 @@
-package run
+package run_test
 
 import (
 	"encoding/json"
@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aconiq/backend/internal/api/httpv1"
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/projectfs"
@@ -94,7 +95,7 @@ func cliRefusalMessage(t *testing.T, projectCRS string, lon, lat float64) string
 		}},
 	}
 
-	_, _, err := resolveComputeModel(model, projectCRS)
+	_, _, err := run.ResolveComputeModel(model, projectCRS)
 	if err == nil {
 		t.Fatalf("resolveComputeModel projected a site at %v, %v; it must refuse it", lon, lat)
 	}

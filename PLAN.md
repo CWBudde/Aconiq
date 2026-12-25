@@ -1188,12 +1188,15 @@ of its own.
       goldens from there, while `testdata/parity` moved and the frontend reads it at its new path. And
       **coverage counts a package's own tests only**, so the pipeline's share is what
       `TestEveryRegisteredStandardRunsFromARequest` and the unit tests reach.
-- [ ] **Give the API's child process a typed exchange.** `api/httpv1` reaches the pipeline by starting
-      its own binary with flags and reading the refusal back off stderr.
-      Owner decision (2026-12-22): **API runs stay in a child process**, with a typed JSON request and
-      error instead of flags and stderr parsing. A panic or an out-of-memory in one run must not end
-      the server, and a run that ignores cancellation must stay killable. `newCLIProcessRunExecutor` is
-      therefore rewritten, not deleted; estimates go the same way.
+- [x] **The API's child process has a typed exchange.** (2026-12-25, #180) `aconiq run --child` reads
+      one `run.ChildRequest` from stdin and answers one `run.ChildResponse` on stdout, for runs and
+      estimates alike; no request field reaches argv, and no log is parsed for an error.
+      Owner decision (2026-12-22): **API runs stay in a child process**. A panic or an out-of-memory in
+      one run must not end the server, and a run that ignores cancellation must stay killable. Two
+      constraints are live. **The child refuses a request field it does not know**, because a server
+      outlives the file it was started from. And **`awaitChild` flattens every refusal to a user error**,
+      so the API's status stays 400; the child's own kind already crosses, and correcting the statuses
+      below is a change there. `serve --cache-dir` still does not reach the child.
 - [x] **The in-process manifest read-modify-write is serialised.** (2026-09-19, #74)
       Two constraints are live. **The `Handler` mutex must stay a pointer**: `mux.HandleFunc` takes
       a method value, which copies the `Handler` once per route, so a `sync.Mutex` value becomes

@@ -5,16 +5,10 @@ package httpv1
 //
 // # Why a child process, as a run is
 //
-// The estimate is `aconiq run --estimate --json`, spawned the way
-// newCLIProcessRunExecutor spawns `aconiq run`, rather than a call into the
-// standards code from this process. Three reasons, in order of weight:
+// The estimate is computed in a child, spawned the way newCLIProcessRunExecutor
+// spawns one for a run, rather than by a call from this process. Two
+// reasons, in order of weight:
 //
-//   - One pipeline. The estimate has to price the run the same request would
-//     start — the same parameter resolution, the same model load and CRS
-//     projection, the same receiver grid and the same prepared scene — and
-//     refuse what that run would refuse, in its words. In the child it does,
-//     because it is the run command's own code up to the scene. In process it
-//     would be a second assembly of the CLI's run pipeline inside httpv1.
 //   - Memory. A probe prepares the scene a run prepares, and on a city extract
 //     that is the better part of a gigabyte held for a few seconds. In a child
 //     it is returned when the child exits; in `aconiq serve` it would be heap
@@ -29,29 +23,21 @@ package httpv1
 // estimate whenever a setting changes — or a newer estimate kills the child.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"sync"
 	"time"
+
+	"github.com/aconiq/backend/internal/app/run"
 )
 
 // estimateExecutor prices one run request and returns the estimate JSON.
 type estimateExecutor func(ctx context.Context, req createRunRequest) (json.RawMessage, error)
-
-// estimateOutputMode is the "mode" the run command's JSON output names an
-// estimate with.
-const estimateOutputMode = "estimate"
-
-// maxEstimateOutputBytes bounds the estimate's stdout. The document is a few
-// kilobytes; one that is not has stopped being an estimate.
-const maxEstimateOutputBytes = 1 << 20
 
 // estimateKillGrace bounds how long a killed estimate's output is drained.
 const estimateKillGrace = time.Second
@@ -109,15 +95,6 @@ func useChildProcessExecutors(h *Handler, projectRoot string) {
 	}
 }
 
-// estimateCommandArgs is argv for `aconiq run --estimate`: the request's own
-// flags, global --json so the answer is machine-read, and no --run-id because
-// no run is created.
-func estimateCommandArgs(projectRoot string, req createRunRequest) []string {
-	args := appendRunRequestArgs([]string{"--project", projectRoot, "--json", "run"}, req)
-
-	return append(args, "--estimate")
-}
-
 func newCLIProcessEstimateExecutor(projectRoot string) estimateExecutor {
 	return func(ctx context.Context, req createRunRequest) (json.RawMessage, error) {
 		executable, err := os.Executable()
@@ -125,7 +102,7 @@ func newCLIProcessEstimateExecutor(projectRoot string) estimateExecutor {
 			return nil, fmt.Errorf("resolve executable: %w", err)
 		}
 
-		cmd := newRunProcess(ctx, executable, estimateCommandArgs(projectRoot, req))
+		cmd := newRunProcess(ctx, executable, childCommandArgs(projectRoot))
 
 		// Killed rather than interrupted, and not waited for: an estimate
 		// writes nothing, so there is no record for a grace period to let it
@@ -140,71 +117,23 @@ func newCLIProcessEstimateExecutor(projectRoot string) estimateExecutor {
 		}
 		cmd.WaitDelay = estimateKillGrace
 
-		return awaitEstimateProcess(cmd)
+		return awaitEstimateProcess(cmd, childRunRequest(req))
 	}
 }
 
-// awaitEstimateProcess runs a prepared `aconiq run --estimate --json` child to
-// its end and returns the estimate it printed.
-//
-// The two streams are read for different things. stdout is the command's
-// result and nothing else — one JSON document — so it is kept from the front,
-// up to maxEstimateOutputBytes, and decoded whole. stderr is the command's log,
-// whose last record names the error when the child fails, so it is kept from
-// the back.
-func awaitEstimateProcess(cmd *exec.Cmd) (json.RawMessage, error) {
-	stdout := headBuffer{limit: maxEstimateOutputBytes}
-
-	var stderr tailBuffer
-
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
+// awaitEstimateProcess has a prepared child price a run and returns the
+// estimate it answered with.
+func awaitEstimateProcess(cmd *exec.Cmd, request run.Request) (json.RawMessage, error) {
+	response, err := awaitChild(cmd, run.ChildRequest{Run: request, Estimate: true}, "httpv1.estimateExecutor", "estimate run")
 	if err != nil {
-		return nil, childProcessError(err, stderr.Bytes(), "httpv1.estimateExecutor", "estimate run")
+		return nil, err
 	}
 
-	output, overflowed := stdout.Bytes()
-	if overflowed {
-		return nil, fmt.Errorf("estimate run: the run command printed more than %d bytes", maxEstimateOutputBytes)
+	if len(response.Estimate) == 0 {
+		return nil, stderrors.New("estimate run: the child answered without an estimate")
 	}
 
-	estimate, err := readEstimateOutput(output)
-	if err != nil {
-		return nil, fmt.Errorf("estimate run: %w", err)
-	}
-
-	return estimate, nil
-}
-
-// readEstimateOutput decodes the child's stdout — under --json exactly one
-// JSON document, the command's output — and returns the estimate it carries.
-// Anything else on stdout, a second value or a stray line, is refused rather
-// than skipped: it would mean the stream is no longer only the result.
-func readEstimateOutput(stdout []byte) (json.RawMessage, error) {
-	var output struct {
-		Mode     string          `json:"mode"`
-		Estimate json.RawMessage `json:"estimate"`
-	}
-
-	decoder := json.NewDecoder(bytes.NewReader(stdout))
-
-	err := decoder.Decode(&output)
-	if err != nil {
-		return nil, fmt.Errorf("decode the run command's output: %w", err)
-	}
-
-	_, err = decoder.Token()
-	if !stderrors.Is(err, io.EOF) {
-		return nil, stderrors.New("the run command printed more than one JSON document")
-	}
-
-	if output.Mode != estimateOutputMode || len(output.Estimate) == 0 {
-		return nil, stderrors.New("the run command printed no estimate")
-	}
-
-	return output.Estimate, nil
+	return response.Estimate, nil
 }
 
 func (h Handler) handleRunEstimate(w http.ResponseWriter, r *http.Request) {

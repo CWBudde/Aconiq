@@ -1,22 +1,24 @@
 package httpv1
 
-// The `aconiq run` subprocess: how a run request becomes argv, and how the
-// process that computes it is launched, interrupted and waited on.
+// The `aconiq run` subprocess: how a run request reaches it and its answer comes
+// back (run.ChildRequest, run.ChildResponse), and how the process is launched,
+// interrupted and waited on.
 //
 // It sits beside handler.go rather than in it because it is the one place the
 // API leaves its own process, and because the handler file is at its length
 // limit.
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"slices"
-	"strconv"
 	"time"
 
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 )
 
@@ -27,47 +29,128 @@ func newCLIProcessRunExecutor(projectRoot string) runExecutor {
 			return fmt.Errorf("resolve executable: %w", err)
 		}
 
-		return awaitRunProcess(newRunProcess(ctx, executable, runCommandArgs(projectRoot, runID, req)))
+		request := childRunRequest(req)
+		request.RunID = runID
+
+		return awaitRunProcess(newRunProcess(ctx, executable, childCommandArgs(projectRoot)), request)
 	}
 }
 
-// awaitRunProcess runs a prepared `aconiq run` child to its end and, when it
-// fails, answers with what it said was wrong.
-//
-// Only stderr is kept. The run command logs there, and a failed run's last
-// record carries its error; stdout is the command's result, which the server
-// reads from the project the child writes rather than from the child.
-func awaitRunProcess(cmd *exec.Cmd) error {
+// childCommandArgs is argv of the child process. It holds nothing of a client's
+// request: that goes to the child's stdin.
+func childCommandArgs(projectRoot string) []string {
+	return []string{"--project", projectRoot, "--json", "run", "--" + run.ChildFlag}
+}
+
+// childRunRequest is the run a validated request asks for. A field the client
+// left out keeps the run's own default.
+func childRunRequest(req createRunRequest) run.Request {
+	request := run.NewRequest()
+
+	for _, field := range []struct {
+		target *string
+		value  string
+	}{
+		{&request.ScenarioID, req.ScenarioID},
+		{&request.StandardID, req.StandardID},
+		{&request.StandardVersion, req.StandardVersion},
+		{&request.StandardProfile, req.StandardProfile},
+		{&request.ModelPath, req.ModelPath},
+		{&request.ReceiverMode, req.ReceiverMode},
+	} {
+		if field.value != "" {
+			*field.target = field.value
+		}
+	}
+
+	request.Params = req.Params
+	request.InputPaths = req.InputPaths
+	request.Experimental = req.Experimental
+	request.Facade.Buildings = req.FacadeBuildings
+	request.Facade.IncludeCourtyard = req.FacadeIncludeCourtyard
+	request.Facade.AllowUnconfirmed = req.AllowUnconfirmed
+
+	if req.FacadeSpacingM != nil {
+		request.Facade.SpacingM = *req.FacadeSpacingM
+		request.Facade.SpacingSet = true
+	}
+
+	return request
+}
+
+// awaitRunProcess has a prepared child compute a run, to its end. What the run
+// left behind the server reads from the project, not from the answer.
+func awaitRunProcess(cmd *exec.Cmd, request run.Request) error {
+	response, err := awaitChild(cmd, run.ChildRequest{Run: request}, "httpv1.runExecutor", "execute run command")
+	if err != nil {
+		return err
+	}
+
+	if response.Result == nil {
+		return stderrors.New("execute run command: the child answered without a result")
+	}
+
+	return nil
+}
+
+// maxChildResponseBytes bounds the child's stdout. A response is a few
+// kilobytes; one that is not has stopped being one.
+const maxChildResponseBytes = 1 << 20
+
+// awaitChild sends a prepared child its request, runs it to its end and returns
+// its answer. An answer that is an error comes back as one: a user error in the
+// child's own words when it refused the request, otherwise an error behind
+// prefix.
+func awaitChild(cmd *exec.Cmd, request run.ChildRequest, op string, prefix string) (run.ChildResponse, error) {
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return run.ChildResponse{}, fmt.Errorf("%s: encode request: %w", prefix, err)
+	}
+
+	stdout := headBuffer{limit: maxChildResponseBytes}
+
 	var stderr tailBuffer
 
+	cmd.Stdin = bytes.NewReader(payload)
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err := cmd.Run()
-	if err == nil {
-		return nil
+	exitErr := cmd.Run()
+
+	output, overflowed := stdout.Bytes()
+	response, decodeErr := run.DecodeChildResponse(bytes.NewReader(output))
+
+	if overflowed {
+		decodeErr = fmt.Errorf("the response is longer than %d bytes", maxChildResponseBytes)
 	}
 
-	return childProcessError(err, stderr.Bytes(), "httpv1.runExecutor", "execute run command")
-}
+	if decodeErr == nil && response.Error != nil {
+		if response.Error.IsUserError() {
+			// Every refusal is answered as a user error, whatever its own kind,
+			// so the API's status for it stays 400. PLAN.md Priority 7 corrects
+			// the statuses in a change of their own.
+			return run.ChildResponse{}, domainerrors.New(domainerrors.KindUserInput, op, response.Error.Message, exitErr)
+		}
 
-// childProcessError is the error a failed `aconiq run` child is answered
-// with: a user error in the child's own words when it refused the request
-// (exit status 2, and its log says so), otherwise an error carrying the
-// child's reason, or how the process exited when it gave none.
-func childProcessError(err error, stderr []byte, op string, prefix string) error {
-	failure := readChildFailure(stderr)
-
-	var exitErr *exec.ExitError
-	if stderrors.As(err, &exitErr) && exitErr.ExitCode() == 2 && failure.mayBeUserError {
-		return domainerrors.New(domainerrors.KindUserInput, op, failure.message, err)
+		return run.ChildResponse{}, fmt.Errorf("%s: %s", prefix, response.Error.Message)
 	}
 
-	message := failure.message
-	if message == "" {
-		message = err.Error()
+	// The child ended without saying why: killed, panicked, or never got as far
+	// as reading the request.
+	if exitErr != nil {
+		reason := childLastWords(stderr.Bytes())
+		if reason == "" {
+			reason = exitErr.Error()
+		}
+
+		return run.ChildResponse{}, fmt.Errorf("%s: %s", prefix, reason)
 	}
 
-	return fmt.Errorf("%s: %s", prefix, message)
+	if decodeErr != nil {
+		return run.ChildResponse{}, fmt.Errorf("%s: read the child's response: %w", prefix, decodeErr)
+	}
+
+	return response, nil
 }
 
 // runInterruptGrace is how long an interrupted `aconiq run` child has to record
@@ -86,13 +169,10 @@ const runInterruptGrace = 10 * time.Second
 // log; a killed child leaves its row reading "running" for settleRun to close.
 // Only a child still running runInterruptGrace later is killed.
 func newRunProcess(ctx context.Context, executable string, args []string) *exec.Cmd {
-	// G702 reports the taint from the request body to argv. The flow is real,
-	// but every field that reaches args is constrained by
-	// createRunRequest.validate before the handler calls this executor:
-	// identifiers and parameter names must match a fixed pattern, and paths
-	// must be relative and inside the project. The run id is minted by the
-	// server. There is no shell — argv is passed as a slice.
-	//nolint:gosec // request fields are validated by createRunRequest.validate
+	// No client's request reaches argv: executable is this program's own path,
+	// and args are constants and the project the server was started on
+	// (childCommandArgs). There is no shell either.
+	//nolint:gosec // argv holds nothing of a request
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Cancel = func() error {
 		return interruptProcess(cmd.Process)
@@ -117,70 +197,4 @@ func interruptProcess(process *os.Process) error {
 	}
 
 	return nil
-}
-
-// runCommandArgs turns a validated request into argv for `aconiq run`. Optional
-// fields are omitted rather than passed empty, so the run command applies its
-// own defaults. The run id is the server's, passed through the hidden
-// --run-id, so the row the child creates is one the server can name.
-func runCommandArgs(projectRoot string, runID string, req createRunRequest) []string {
-	return appendRunRequestArgs([]string{"--project", projectRoot, "run", "--run-id", runID}, req)
-}
-
-// appendRunRequestArgs appends the flags that say what a request asks for —
-// standard, scenario, model, parameters, inputs — which a run and an estimate
-// of it share.
-func appendRunRequestArgs(args []string, req createRunRequest) []string {
-	for _, flag := range []struct {
-		name  string
-		value string
-	}{
-		{"--scenario", req.ScenarioID},
-		{"--standard", req.StandardID},
-		{"--standard-version", req.StandardVersion},
-		{"--standard-profile", req.StandardProfile},
-		{"--model", req.ModelPath},
-		{"--receiver-mode", req.ReceiverMode},
-	} {
-		if flag.value != "" {
-			args = append(args, flag.name, flag.value)
-		}
-	}
-
-	for _, building := range req.FacadeBuildings {
-		args = append(args, "--facade-building="+building)
-	}
-
-	if req.FacadeSpacingM != nil {
-		args = append(args, "--facade-spacing-m", strconv.FormatFloat(*req.FacadeSpacingM, 'g', -1, 64))
-	}
-
-	if req.FacadeIncludeCourtyard {
-		args = append(args, "--facade-courtyard")
-	}
-
-	if req.Experimental {
-		args = append(args, "--experimental")
-	}
-
-	if req.AllowUnconfirmed {
-		args = append(args, "--allow-unconfirmed")
-	}
-
-	paramKeys := make([]string, 0, len(req.Params))
-	for key := range req.Params {
-		paramKeys = append(paramKeys, key)
-	}
-
-	slices.Sort(paramKeys)
-
-	for _, key := range paramKeys {
-		args = append(args, "--param", fmt.Sprintf("%s=%s", key, req.Params[key]))
-	}
-
-	for _, inputPath := range req.InputPaths {
-		args = append(args, "--input", inputPath)
-	}
-
-	return args
 }

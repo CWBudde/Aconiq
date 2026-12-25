@@ -23,6 +23,7 @@ func newRunCommand(a *app) *cobra.Command {
 		memProfile     string
 		estimate       bool
 		estimateBudget time.Duration
+		child          bool
 	)
 
 	// The flags write into the request, and take their defaults from it.
@@ -32,6 +33,10 @@ func newRunCommand(a *app) *cobra.Command {
 		Use:   runCommandName,
 		Short: "Execute a run and persist result artifacts",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if child {
+				return runChildCommand(cmd, a)
+			}
+
 			profiles, err := startRunProfiles(cpuProfile, memProfile)
 			if err != nil {
 				return err
@@ -71,10 +76,15 @@ func newRunCommand(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&cpuProfile, "cpuprofile", "", "Write a pprof CPU profile of the command to this file (written on failure and cancellation too)")
 	cmd.Flags().StringVar(&memProfile, "memprofile", "", "Write a pprof heap profile, taken after a GC at the end of the command, to this file")
 
-	// Hidden: it is how `aconiq serve` names the run it starts, not something
-	// a person at a terminal has a reason to choose.
+	// Hidden: a person at a terminal has no reason to choose the id. `aconiq
+	// serve` does, and names it in the request it sends its child.
 	cmd.Flags().StringVar(&req.RunID, "run-id", "", "Record the run under this id instead of minting one")
 	cmd.Flags().Lookup("run-id").Hidden = true
+
+	// Hidden: it is how `aconiq serve` starts its child. The request on stdin
+	// is the whole request, so the flags above say nothing beside it.
+	cmd.Flags().BoolVar(&child, run.ChildFlag, false, "Read one run request as JSON from stdin and answer it as JSON on stdout")
+	cmd.Flags().Lookup(run.ChildFlag).Hidden = true
 
 	return cmd
 }

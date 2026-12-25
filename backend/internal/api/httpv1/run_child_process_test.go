@@ -5,10 +5,13 @@ import (
 	stderrors "errors"
 	"os"
 	"os/exec"
+	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 )
 
@@ -16,56 +19,77 @@ import (
 // as a child. Unset, it is skipped like any other test.
 const childModeEnv = "ACONIQ_HTTPV1_CLI_CHILD"
 
-// childRefusal is the error the refusing children log, quotes and all.
+// childRefusal is the error the refusing child answers with, quotes and all.
 const childRefusal = `cli.loadValidatedModel: model file not found: open "model.geojson": no such file or directory`
 
+// childRequest is the run every test below asks for.
+func childRequest() run.Request {
+	request := run.NewRequest()
+	request.RunID = "run-asked-for"
+	request.StandardID = "rls19-road"
+
+	return request
+}
+
 // TestHelperProcessCLIChild is not a test: it is the child the tests below
-// start, standing in for `aconiq run` with each of its stream layouts — log
-// records on stderr, the command's output on stdout.
+// start, standing in for `aconiq run --child` — log records on stderr, the
+// answer on stdout.
 func TestHelperProcessCLIChild(t *testing.T) {
 	mode := os.Getenv(childModeEnv)
 	if mode == "" {
 		t.Skip("helper process for the run and estimate child-process tests")
 	}
 
-	quoted := quoteJSON(childRefusal)
+	const (
+		started  = `{"time":"t","level":"INFO","msg":"command started","command":"aconiq run"}` + "\n"
+		finished = `{"time":"t","level":"INFO","msg":"command finished","status":"ok"}` + "\n"
+		failed   = `{"time":"t","level":"ERROR","msg":"command failed","user_error":true,"error":"only for the log"}` + "\n"
+	)
+
+	writeChild(os.Stderr, started)
 
 	switch mode {
-	case "estimate":
-		// What `aconiq --json run --estimate` writes: JSON records on
-		// stderr, before and after the indented output on stdout.
-		writeChild(os.Stderr, `{"time":"t","level":"INFO","msg":"command started","command":"aconiq run"}`+"\n")
-		writeChild(os.Stdout, "{\n  \"command\": \"run\",\n  \"mode\": \"estimate\",\n"+
-			"  \"estimate\": {\n    \"available\": true,\n    \"standard_id\": \"rls19-road\"\n  }\n}\n")
-		writeChild(os.Stderr, `{"time":"t","level":"INFO","msg":"command finished","status":"ok"}`+"\n")
+	case "estimate", "result":
+		// It answers only the request it was meant to get, so a passing test
+		// has seen the request arrive too.
+		request, err := run.DecodeChildRequest(os.Stdin)
+		if err != nil || request.Estimate != (mode == "estimate") || !reflect.DeepEqual(request.Run, childRequest()) {
+			writeChild(os.Stdout, `{"error":{"message":"not the request that was sent"}}`)
+			os.Exit(1)
+		}
+
+		if mode == "estimate" {
+			writeChild(os.Stdout, "{\n  \"estimate\": {\n    \"available\": true,\n    \"standard_id\": \"rls19-road\"\n  }\n}\n")
+		} else {
+			writeChild(os.Stdout, `{"result":{"run_id":"run-asked-for","status":"completed"}}`+"\n")
+		}
+
+		writeChild(os.Stderr, finished)
 		os.Exit(0)
-	case "estimate-refused":
-		writeChild(os.Stderr, `{"time":"t","level":"INFO","msg":"command started"}`+"\n")
-		writeChild(os.Stderr, `{"time":"t","level":"ERROR","msg":"command finished","status":"error","error":`+quoted+"}\n")
-		writeChild(os.Stderr, `{"time":"t","level":"ERROR","msg":"command failed","user_error":true,"error":`+quoted+"}\n")
+	case "refused", "not-found", "failed", "unclassified":
+		kind := map[string]string{"refused": "user_input", "not-found": "not_found", "failed": "internal", "unclassified": ""}[mode]
+
+		writeChild(os.Stdout, `{"error":{"kind":"`+kind+`","message":`+quoteJSON(childRefusal)+"}}\n")
+		writeChild(os.Stderr, failed)
 		os.Exit(2)
-	case "run-refused":
-		// What `aconiq run` writes without --json: text records on stderr,
-		// the evidence-tier banner on stdout.
-		writeChild(os.Stderr, `time=t level=INFO msg="command started" command="aconiq run" args=[]`+"\n")
-		writeChild(os.Stdout, "Evidence tier: normative\n")
-		writeChild(os.Stderr, `time=t level=ERROR msg="command finished" status=error error=`+quoted+"\n")
-		writeChild(os.Stderr, `time=t level=ERROR msg="command failed" user_error=true error=`+quoted+"\n")
-		os.Exit(2)
-	case "run-killed":
-		// A run killed mid-computation — out of memory, or past the
-		// interrupt grace — after a warning that carries an error attribute
-		// but did not fail it. No run logs one today; this is the import's.
-		writeChild(os.Stderr, `time=t level=INFO msg="command started" command="aconiq run" args=[]`+"\n")
-		writeChild(os.Stderr, `time=t level=WARN msg="could not update model dump after traffic merge" error="open dump.json: permission denied"`+"\n")
+	case "killed":
+		// Killed mid-computation — out of memory, or past the interrupt
+		// grace — after a warning that carries an error attribute.
+		writeChild(os.Stderr, `{"time":"t","level":"WARN","msg":"went on","error":"open dump.json: permission denied"}`+"\n")
 		killSelf()
-	case "run-panicked":
-		// What the Go runtime writes for an unrecovered panic, after the
-		// records the command had logged: the panic line, then the trace,
-		// and exit status 2.
-		writeChild(os.Stderr, `time=t level=INFO msg="command started" command="aconiq run" args=[]`+"\n")
+	case "panicked":
+		// What the Go runtime writes for an unrecovered panic: the panic
+		// line, then the trace, and exit status 2.
 		writeChild(os.Stderr, childPanic+"\n\ngoroutine 1 [running]:\nmain.main()\n\t/src/main.go:12 +0x1d\nexit status 2\n")
 		os.Exit(2)
+	case "silent":
+		os.Exit(0)
+	case "chatty":
+		writeChild(os.Stdout, "Evidence tier: normative\n"+`{"result":{"run_id":"run-asked-for"}}`+"\n")
+		os.Exit(0)
+	case "endless":
+		writeChild(os.Stdout, `{"result":{"run_id":"`+strings.Repeat("x", maxChildResponseBytes)+`"}}`)
+		os.Exit(0)
 	}
 
 	os.Exit(1)
@@ -90,9 +114,7 @@ func writeChild(stream *os.File, text string) {
 	_, _ = stream.WriteString(text)
 }
 
-// quoteJSON quotes a string the way both slog handlers quote one that needs
-// it: a JSON string is also a valid Go-quoted text attribute for the
-// characters used here.
+// quoteJSON is a string as JSON.
 func quoteJSON(value string) string {
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -129,12 +151,12 @@ func assertRefusalInTheCommandsWords(t *testing.T, err error) {
 	}
 }
 
-// A child that logs to stderr and prints the estimate to stdout is answered
-// with the estimate, decoded from stdout alone.
-func TestEstimateProcessReadsTheEstimateFromStdoutAndLogsFromStderr(t *testing.T) {
+// The request reaches the child whole, and its estimate comes back as it wrote
+// it.
+func TestEstimateProcessAnswersWithTheEstimate(t *testing.T) {
 	t.Parallel()
 
-	estimate, err := awaitEstimateProcess(newCLIChild(t, "estimate"))
+	estimate, err := awaitEstimateProcess(newCLIChild(t, "estimate"), childRequest())
 	if err != nil {
 		t.Fatalf("estimate: %v", err)
 	}
@@ -150,64 +172,61 @@ func TestEstimateProcessReadsTheEstimateFromStdoutAndLogsFromStderr(t *testing.T
 	}
 }
 
-// A refused estimate is answered in the run command's words, read from the
-// JSON records on its stderr.
-func TestEstimateProcessAnswersARefusalInTheCommandsWords(t *testing.T) {
+func TestRunProcessEndsWithoutAnErrorOnAResult(t *testing.T) {
 	t.Parallel()
 
-	_, err := awaitEstimateProcess(newCLIChild(t, "estimate-refused"))
-	assertRefusalInTheCommandsWords(t, err)
-}
-
-// A refused run is answered in the run command's words, read from the text
-// records on its stderr — the failure reason the run dialog shows.
-func TestRunProcessAnswersARefusalInTheCommandsWords(t *testing.T) {
-	t.Parallel()
-
-	err := awaitRunProcess(newCLIChild(t, "run-refused"))
-	assertRefusalInTheCommandsWords(t, err)
-}
-
-// A killed child says nothing, and its log ends with the records it wrote
-// while it was well — here a warning with an error attribute that did not
-// fail the run. Neither is the failure: the reason is the process's own exit.
-func TestRunProcessKilledReportsTheSignalNotItsLastLogRecord(t *testing.T) {
-	t.Parallel()
-
-	if runtime.GOOS == "windows" {
-		t.Skip("a killed process exits with a status, not a signal, on Windows")
-	}
-
-	err := awaitRunProcess(newCLIChild(t, "run-killed"))
-	if err == nil {
-		t.Fatal("a killed run returned no error")
-	}
-
-	if domainerrors.IsUserError(err) {
-		t.Fatalf("a killed run is not a user error: %v", err)
-	}
-
-	if err.Error() != "execute run command: signal: killed" {
-		t.Fatalf("error %q, want the signal", err)
+	err := awaitRunProcess(newCLIChild(t, "result"), childRequest())
+	if err != nil {
+		t.Fatalf("run: %v", err)
 	}
 }
 
-// A panicking child's reason is its panic line — the first line of which the
-// run supervisor's note keeps — not a log record and not the trace. A panic
-// exits with status 2, as a refusal does, but it is not the user's doing.
-func TestRunProcessPanickedReportsThePanicLine(t *testing.T) {
+// A refusal is answered in the child's words, and as a user error whichever of
+// the user's kinds it is: the API answers them all with 400 today.
+func TestChildRefusalIsAUserErrorInItsOwnWords(t *testing.T) {
 	t.Parallel()
 
-	err := awaitRunProcess(newCLIChild(t, "run-panicked"))
-	if err == nil {
-		t.Fatal("a panicked run returned no error")
-	}
+	for _, mode := range []string{"refused", "not-found"} {
+		assertRefusalInTheCommandsWords(t, awaitRunProcess(newCLIChild(t, mode), childRequest()))
 
-	if domainerrors.IsUserError(err) {
-		t.Fatalf("a panic is not a user error: %v", err)
+		_, err := awaitEstimateProcess(newCLIChild(t, mode), childRequest())
+		assertRefusalInTheCommandsWords(t, err)
 	}
+}
 
-	if err.Error() != "execute run command: "+childPanic {
-		t.Fatalf("error %q, want the panic line", err)
+// What a child or its process ends with that is no refusal: never a user error,
+// even at exit status 2, and with the best reason there is.
+func TestChildFailureNamesItsReason(t *testing.T) {
+	t.Parallel()
+
+	for mode, want := range map[string]string{
+		"failed":       "execute run command: " + childRefusal,
+		"unclassified": "execute run command: " + childRefusal,
+		// The panic line, not a log record and not the trace.
+		"panicked": "execute run command: " + childPanic,
+		// Not the warning it logged while it was well.
+		"killed":  "execute run command: signal: killed",
+		"silent":  "execute run command: read the child's response: decode JSON document: EOF",
+		"chatty":  "execute run command: read the child's response: decode JSON document: invalid character 'E' looking for beginning of value",
+		"endless": "execute run command: read the child's response: the response is longer than 1048576 bytes",
+		// It answered, but not what it was asked.
+		"estimate": "execute run command: not the request that was sent",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+
+			if mode == "killed" && runtime.GOOS == "windows" {
+				t.Skip("a killed process exits with a status, not a signal, on Windows")
+			}
+
+			err := awaitRunProcess(newCLIChild(t, mode), childRequest())
+			if err == nil || err.Error() != want {
+				t.Fatalf("error %v, want %q", err, want)
+			}
+
+			if domainerrors.IsUserError(err) {
+				t.Fatalf("%v is a user error", err)
+			}
+		})
 	}
 }

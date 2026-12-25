@@ -26,14 +26,14 @@ const (
 // FacadeRequest is the facade part of a run request: the --facade-* flags and
 // the opt-in.
 type FacadeRequest struct {
-	Buildings []string
-	SpacingM  float64
+	Buildings []string `json:"buildings"`
+	SpacingM  float64  `json:"spacing_m"`
 
 	// SpacingSet tells a spacing of 0, which the generator refuses, from one
 	// nobody gave.
-	SpacingSet       bool
-	IncludeCourtyard bool
-	AllowUnconfirmed bool
+	SpacingSet       bool `json:"spacing_set"`
+	IncludeCourtyard bool `json:"include_courtyard"`
+	AllowUnconfirmed bool `json:"allow_unconfirmed"`
 }
 
 // receiverSet is the receiver set a run computes at, as far as it is settled
