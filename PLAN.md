@@ -1181,7 +1181,7 @@ of its own.
       `framework`: it needs `facadeset`, which imports `framework`, and `wasmkernel` links
       `framework`. Today a standard is bound in up to five tables; one registration replaces them.
 - [x] **The run pipeline is a package of its own, `internal/app/run`**, and imports no cobra.
-      (2026-12-25, #NNN) `app/cli` keeps the flags and the output; what both need of a project's files
+      (2026-12-25, #179) `app/cli` keeps the flags and the output; what both need of a project's files
       is `internal/app/projectio`. Three constraints are live. **Error operations keep their `cli.…`
       names**, because API clients read them; renaming them is a visible change. **The tests that drive
       the commands stay in `app/cli`**, digest goldens included, so `app/run` reads their models and
