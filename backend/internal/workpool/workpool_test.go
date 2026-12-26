@@ -141,6 +141,48 @@ func TestWalkRaisesAWorkersPanicOnTheCaller(t *testing.T) {
 	}
 }
 
+// A panic is a failure like any other: the lowest bad item decides, whether it
+// panics or returns an error, and whichever the pool meets first. The item before
+// the lower one is slow, so on several workers the higher one fails first.
+func TestWalkRanksAPanicByItsItem(t *testing.T) {
+	t.Parallel()
+
+	walk := func(workers, panicsAt, failsAt int) (outcome string) {
+		defer func() {
+			if value := recover(); value != nil {
+				outcome, _, _ = strings.Cut(fmt.Sprint(value), "\n")
+			}
+		}()
+
+		_, err := workpool.Walk(1000, workers, plain(func(i int) (int, error) {
+			switch i {
+			case 129:
+				time.Sleep(3 * time.Millisecond)
+			case panicsAt:
+				panic("panic")
+			case failsAt:
+				return 0, errors.New("error")
+			}
+
+			return i, nil
+		}), nil)
+
+		return fmt.Sprint(err)
+	}
+
+	for _, workers := range workerCounts {
+		for range 10 {
+			if got := walk(workers, 700, 130); got != "error" {
+				t.Fatalf("%d workers, error below the panic: %s", workers, got)
+			}
+
+			if got := walk(workers, 130, 700); got != "panic" {
+				t.Fatalf("%d workers, panic below the error: %s", workers, got)
+			}
+		}
+	}
+}
+
 func TestResolve(t *testing.T) {
 	t.Parallel()
 

@@ -86,7 +86,9 @@ type Func[R any] func(index int) (R, error)
 // # Panics
 //
 // A panic in compute reaches the caller of Walk, as it would without the pool,
-// instead of ending the process from a goroutine nobody can recover on.
+// instead of ending the process from a goroutine nobody can recover on. It counts
+// as a failure of the item it happened at: an item below it that fails is what
+// the serial walk would have stopped at, so that error is returned instead.
 //
 // With one worker, or items for only one, everything runs on the calling
 // goroutine, as a plain loop.
@@ -103,7 +105,7 @@ func Walk[R any](total, workers int, newWorker func() Func[R], progress func(don
 	w.failedAt.Store(int64(total))
 
 	if workers <= 1 || len(w.chunks) <= 1 {
-		w.work(newWorker())
+		w.work(newWorker(), new(int))
 	} else {
 		w.spawn(min(workers, len(w.chunks)), newWorker)
 	}
@@ -134,42 +136,41 @@ type walk[R any] struct {
 	progress func(done, total int)
 }
 
-// errPanicked ends the walk below every index, so the other workers stop. No
-// caller sees it: the panic itself is raised instead.
-var errPanicked = errors.New("a worker panicked")
-
-// workerPanic carries a worker's panic to the caller of Walk.
-type workerPanic struct {
+// panicError is a worker's panic, held until every item below it is computed.
+type panicError struct {
 	value any
 	stack []byte
 }
 
+func (p *panicError) Error() string {
+	return fmt.Sprintf("%v\n\nin a worker goroutine:\n%s", p.value, p.stack)
+}
+
 func (w *walk[R]) spawn(workers int, newWorker func() Func[R]) {
-	var (
-		wg       sync.WaitGroup
-		panicked atomic.Pointer[workerPanic]
-	)
+	var wg sync.WaitGroup
 
 	for range workers {
 		wg.Go(func() {
+			// Below every item, for a panic in newWorker: the serial walk calls it
+			// before it computes anything.
+			at := -1
+
 			defer func() {
 				value := recover()
-				if value == nil {
-					return
+				if value != nil {
+					w.fail(at, &panicError{value: value, stack: debug.Stack()})
 				}
-
-				panicked.CompareAndSwap(nil, &workerPanic{value: value, stack: debug.Stack()})
-				w.fail(-1, errPanicked)
 			}()
 
-			w.work(newWorker())
+			w.work(newWorker(), &at)
 		})
 	}
 
 	wg.Wait()
 
-	if p := panicked.Load(); p != nil {
-		panic(fmt.Sprintf("%v\n\nin a worker goroutine:\n%s", p.value, p.stack))
+	var panicked *panicError
+	if errors.As(w.err, &panicked) {
+		panic(panicked.Error())
 	}
 }
 
@@ -180,7 +181,9 @@ func (w *walk[R]) spawn(workers int, newWorker func() Func[R]) {
 // one at the far corner — so a static split hands whoever drew the near rows
 // several times the work and the run waits for it. Who computes a chunk cannot
 // affect the output, because every result goes to its own index.
-func (w *walk[R]) work(compute Func[R]) {
+//
+// at is kept at the item being computed, for whoever recovers a panic.
+func (w *walk[R]) work(compute Func[R], at *int) {
 	for {
 		next := int(w.claimed.Add(1)) - 1
 		if next >= len(w.chunks) {
@@ -191,6 +194,8 @@ func (w *walk[R]) work(compute Func[R]) {
 			if int64(i) > w.failedAt.Load() {
 				return
 			}
+
+			*at = i
 
 			result, err := compute(i)
 			if err != nil {
