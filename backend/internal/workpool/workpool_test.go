@@ -183,6 +183,24 @@ func TestWalkRanksAPanicByItsItem(t *testing.T) {
 	}
 }
 
+// The value survives the trip from the worker, so a caller who recovers can
+// still tell what it was.
+func TestWalkKeepsThePanicsValue(t *testing.T) {
+	t.Parallel()
+
+	boom := errors.New("boom")
+
+	defer func() {
+		raised, ok := recover().(*workpool.PanicError)
+		if !ok || raised.Value != any(boom) || !errors.Is(raised, boom) || !strings.Contains(string(raised.Stack), "workpool_test.go") {
+			t.Errorf("recovered %v", raised)
+		}
+	}()
+
+	_, err := workpool.Walk(100, 4, plain(func(int) (int, error) { panic(boom) }), nil)
+	t.Errorf("Walk returned %v", err)
+}
+
 func TestResolve(t *testing.T) {
 	t.Parallel()
 

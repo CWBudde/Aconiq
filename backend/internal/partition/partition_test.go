@@ -1,6 +1,7 @@
 package partition_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/aconiq/backend/internal/partition"
@@ -82,6 +83,22 @@ func TestSizeIsPureInItsArguments(t *testing.T) {
 
 			if total > 0 && first > total {
 				t.Fatalf("Size(%d, %d) = %d, larger than the run", total, workers, first)
+			}
+		}
+	}
+}
+
+// A worker count nobody has cores for is still only a request: it must neither
+// overflow nor split any finer than one worker per receiver does.
+func TestSizeTakesAnyWorkerCount(t *testing.T) {
+	t.Parallel()
+
+	for _, total := range []int{1, 2, 130, 9973} {
+		want := partition.Size(total, total)
+
+		for _, workers := range []int{total + 1, 1 << 40, 1 << 61, math.MaxInt/8 + 1, math.MaxInt} {
+			if got := partition.Size(total, workers); got != want {
+				t.Errorf("Size(%d, %d) = %d, want %d", total, workers, got, want)
 			}
 		}
 	}

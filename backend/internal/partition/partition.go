@@ -75,6 +75,10 @@ func Size(total, workers int) int {
 		return MinChunk
 	}
 
+	// A worker without a receiver changes nothing, and an absurd count would
+	// overflow the product below.
+	workers = min(workers, total)
+
 	if workers <= 1 {
 		return max(total, 1)
 	}

@@ -89,6 +89,8 @@ type Func[R any] func(index int) (R, error)
 // instead of ending the process from a goroutine nobody can recover on. It counts
 // as a failure of the item it happened at: an item below it that fails is what
 // the serial walk would have stopped at, so that error is returned instead.
+// From a worker goroutine it is raised as a *PanicError, because the caller's
+// own stack does not show where it happened.
 //
 // With one worker, or items for only one, everything runs on the calling
 // goroutine, as a plain loop.
@@ -136,14 +138,22 @@ type walk[R any] struct {
 	progress func(done, total int)
 }
 
-// panicError is a worker's panic, held until every item below it is computed.
-type panicError struct {
-	value any
-	stack []byte
+// PanicError is what Walk panics with when compute panicked on a worker
+// goroutine: the value it panicked with, and that goroutine's stack.
+type PanicError struct {
+	Value any
+	Stack []byte
 }
 
-func (p *panicError) Error() string {
-	return fmt.Sprintf("%v\n\nin a worker goroutine:\n%s", p.value, p.stack)
+func (p *PanicError) Error() string {
+	return fmt.Sprintf("%v\n\nin a worker goroutine:\n%s", p.Value, p.Stack)
+}
+
+// Unwrap returns the value if it is an error, for errors.Is and errors.As.
+func (p *PanicError) Unwrap() error {
+	err, _ := p.Value.(error)
+
+	return err
 }
 
 func (w *walk[R]) spawn(workers int, newWorker func() Func[R]) {
@@ -158,7 +168,7 @@ func (w *walk[R]) spawn(workers int, newWorker func() Func[R]) {
 			defer func() {
 				value := recover()
 				if value != nil {
-					w.fail(at, &panicError{value: value, stack: debug.Stack()})
+					w.fail(at, &PanicError{Value: value, Stack: debug.Stack()})
 				}
 			}()
 
@@ -168,9 +178,9 @@ func (w *walk[R]) spawn(workers int, newWorker func() Func[R]) {
 
 	wg.Wait()
 
-	var panicked *panicError
+	var panicked *PanicError
 	if errors.As(w.err, &panicked) {
-		panic(panicked.Error())
+		panic(panicked)
 	}
 }
 

@@ -61,7 +61,7 @@ func wantProgressCalls(t *testing.T, buildings []BuildingUnit, cfg ExposureConfi
 	return calls
 }
 
-func TestComputeOutputsProgressMatchesContextAndReportsEachFacadeReceiver(t *testing.T) {
+func TestComputeOutputsProgressMatchesContextAndReportsEachFacadeReceiverOnAnyWorkers(t *testing.T) {
 	t.Parallel()
 
 	buildings := progressBuildings()
@@ -73,28 +73,30 @@ func TestComputeOutputsProgressMatchesContextAndReportsEachFacadeReceiver(t *tes
 		t.Fatalf("ComputeOutputsContext: %v", err)
 	}
 
-	var calls []progressCall
+	for _, workers := range []int{1, 2, 3, 16} {
+		var calls []progressCall
 
-	gotOutputs, gotSummary, err := ComputeOutputsProgress(t.Context(), buildings, roads, cfg, road.DefaultPropagationConfig(), 4, 1,
-		func(done, total int) { calls = append(calls, progressCall{done, total}) })
-	if err != nil {
-		t.Fatalf("ComputeOutputsProgress: %v", err)
-	}
+		gotOutputs, gotSummary, err := ComputeOutputsProgress(t.Context(), buildings, roads, cfg, road.DefaultPropagationConfig(), 4, workers,
+			func(done, total int) { calls = append(calls, progressCall{done, total}) })
+		if err != nil {
+			t.Fatalf("%d workers: ComputeOutputsProgress: %v", workers, err)
+		}
 
-	if !reflect.DeepEqual(gotOutputs, wantOutputs) {
-		t.Fatalf("outputs differ from ComputeOutputsContext:\n got %#v\nwant %#v", gotOutputs, wantOutputs)
-	}
+		if !reflect.DeepEqual(gotOutputs, wantOutputs) {
+			t.Fatalf("%d workers: outputs differ from ComputeOutputsContext:\n got %#v\nwant %#v", workers, gotOutputs, wantOutputs)
+		}
 
-	if !reflect.DeepEqual(gotSummary, wantSummary) {
-		t.Fatalf("summary differs from ComputeOutputsContext:\n got %#v\nwant %#v", gotSummary, wantSummary)
-	}
+		if !reflect.DeepEqual(gotSummary, wantSummary) {
+			t.Fatalf("%d workers: summary differs from ComputeOutputsContext:\n got %#v\nwant %#v", workers, gotSummary, wantSummary)
+		}
 
-	if want := wantProgressCalls(t, buildings, cfg); !reflect.DeepEqual(calls, want) {
-		t.Fatalf("progress calls: got %v want %v", calls, want)
+		if want := wantProgressCalls(t, buildings, cfg); !reflect.DeepEqual(calls, want) {
+			t.Fatalf("%d workers: progress calls: got %v want %v", workers, calls, want)
+		}
 	}
 }
 
-func TestComputeOutputsFromAircraftProgressMatchesContextAndReportsEachFacadeReceiver(t *testing.T) {
+func TestComputeOutputsFromAircraftProgressMatchesContextAndReportsEachFacadeReceiverOnAnyWorkers(t *testing.T) {
 	t.Parallel()
 
 	buildings := progressBuildings()
@@ -106,24 +108,26 @@ func TestComputeOutputsFromAircraftProgressMatchesContextAndReportsEachFacadeRec
 		t.Fatalf("ComputeOutputsFromAircraftContext: %v", err)
 	}
 
-	var calls []progressCall
+	for _, workers := range []int{1, 2, 3, 16} {
+		var calls []progressCall
 
-	gotOutputs, gotSummary, err := ComputeOutputsFromAircraftProgress(t.Context(), buildings, sources, cfg, bufaircraft.DefaultPropagationConfig(), 4, 1,
-		func(done, total int) { calls = append(calls, progressCall{done, total}) })
-	if err != nil {
-		t.Fatalf("ComputeOutputsFromAircraftProgress: %v", err)
-	}
+		gotOutputs, gotSummary, err := ComputeOutputsFromAircraftProgress(t.Context(), buildings, sources, cfg, bufaircraft.DefaultPropagationConfig(), 4, workers,
+			func(done, total int) { calls = append(calls, progressCall{done, total}) })
+		if err != nil {
+			t.Fatalf("%d workers: ComputeOutputsFromAircraftProgress: %v", workers, err)
+		}
 
-	if !reflect.DeepEqual(gotOutputs, wantOutputs) {
-		t.Fatalf("outputs differ from ComputeOutputsFromAircraftContext:\n got %#v\nwant %#v", gotOutputs, wantOutputs)
-	}
+		if !reflect.DeepEqual(gotOutputs, wantOutputs) {
+			t.Fatalf("%d workers: outputs differ from ComputeOutputsFromAircraftContext:\n got %#v\nwant %#v", workers, gotOutputs, wantOutputs)
+		}
 
-	if !reflect.DeepEqual(gotSummary, wantSummary) {
-		t.Fatalf("summary differs from ComputeOutputsFromAircraftContext:\n got %#v\nwant %#v", gotSummary, wantSummary)
-	}
+		if !reflect.DeepEqual(gotSummary, wantSummary) {
+			t.Fatalf("%d workers: summary differs from ComputeOutputsFromAircraftContext:\n got %#v\nwant %#v", workers, gotSummary, wantSummary)
+		}
 
-	if want := wantProgressCalls(t, buildings, cfg); !reflect.DeepEqual(calls, want) {
-		t.Fatalf("progress calls: got %v want %v", calls, want)
+		if want := wantProgressCalls(t, buildings, cfg); !reflect.DeepEqual(calls, want) {
+			t.Fatalf("%d workers: progress calls: got %v want %v", workers, calls, want)
+		}
 	}
 }
 
