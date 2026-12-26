@@ -44,7 +44,7 @@ func ComputeOutputs(buildings []BuildingUnit, roads []road.RoadSource, cfg Expos
 // ComputeOutputsContext is ComputeOutputs under a context: once ctx is done the
 // facade receivers stop before the next one and ctx.Err() is returned.
 func ComputeOutputsContext(ctx context.Context, buildings []BuildingUnit, roads []road.RoadSource, cfg ExposureConfig, propagation road.PropagationConfig, receiverHeightM float64) ([]BuildingExposureOutput, Summary, error) {
-	return ComputeOutputsProgress(ctx, buildings, roads, cfg, propagation, receiverHeightM, nil)
+	return ComputeOutputsProgress(ctx, buildings, roads, cfg, propagation, receiverHeightM, 1, nil)
 }
 
 // ComputeOutputsProgress is ComputeOutputsContext that also reports progress
@@ -59,8 +59,9 @@ func ComputeOutputsContext(ctx context.Context, buildings []BuildingUnit, roads 
 // aggregation that follows it, which computes no level. A nil progress
 // reports nothing.
 //
-// The report is read by nothing in the computation, so the outputs and the
-// summary are those ComputeOutputsContext returns, bit for bit.
+// workers is how many goroutines compute the facade receivers; the aggregation
+// that follows runs on one. Neither that nor the report reaches a number: the
+// outputs and the summary are those ComputeOutputsContext returns, bit for bit.
 func ComputeOutputsProgress(
 	ctx context.Context,
 	buildings []BuildingUnit,
@@ -68,6 +69,7 @@ func ComputeOutputsProgress(
 	cfg ExposureConfig,
 	propagation road.PropagationConfig,
 	receiverHeightM float64,
+	workers int,
 	progress func(done, total int),
 ) ([]BuildingExposureOutput, Summary, error) {
 	return computeOutputs(buildings, cfg, receiverHeightM, func(receivers []geo.PointReceiver) (map[string]levelIndicators, error) {
@@ -75,7 +77,7 @@ func ComputeOutputsProgress(
 			return nil, errors.New("at least one road source is required")
 		}
 
-		roadOutputs, err := road.ComputeReceiverOutputsProgress(ctx, receivers, roads, propagation, progress)
+		roadOutputs, err := road.ComputeReceiverOutputsProgress(ctx, receivers, roads, propagation, workers, progress)
 		if err != nil {
 			return nil, fmt.Errorf("compute road receiver outputs: %w", err)
 		}
@@ -92,13 +94,13 @@ func ComputeOutputsFromAircraft(buildings []BuildingUnit, aircraftSources []bufa
 // ComputeOutputsFromAircraftContext is ComputeOutputsFromAircraft under a
 // context, with the same cancellation as ComputeOutputsContext.
 func ComputeOutputsFromAircraftContext(ctx context.Context, buildings []BuildingUnit, aircraftSources []bufaircraft.AircraftSource, cfg ExposureConfig, propagation bufaircraft.PropagationConfig, receiverHeightM float64) ([]BuildingExposureOutput, Summary, error) {
-	return ComputeOutputsFromAircraftProgress(ctx, buildings, aircraftSources, cfg, propagation, receiverHeightM, nil)
+	return ComputeOutputsFromAircraftProgress(ctx, buildings, aircraftSources, cfg, propagation, receiverHeightM, 1, nil)
 }
 
 // ComputeOutputsFromAircraftProgress is ComputeOutputsFromAircraftContext that
 // also reports progress over the facade receivers, through
-// bufaircraft.ComputeReceiverOutputsProgress, with the counting and the
-// callback contract ComputeOutputsProgress documents.
+// bufaircraft.ComputeReceiverOutputsProgress, with the counting, the
+// workers and the callback contract ComputeOutputsProgress documents.
 func ComputeOutputsFromAircraftProgress(
 	ctx context.Context,
 	buildings []BuildingUnit,
@@ -106,6 +108,7 @@ func ComputeOutputsFromAircraftProgress(
 	cfg ExposureConfig,
 	propagation bufaircraft.PropagationConfig,
 	receiverHeightM float64,
+	workers int,
 	progress func(done, total int),
 ) ([]BuildingExposureOutput, Summary, error) {
 	return computeOutputs(buildings, cfg, receiverHeightM, func(receivers []geo.PointReceiver) (map[string]levelIndicators, error) {
@@ -113,7 +116,7 @@ func ComputeOutputsFromAircraftProgress(
 			return nil, errors.New("at least one aircraft source is required")
 		}
 
-		aircraftOutputs, err := bufaircraft.ComputeReceiverOutputsProgress(ctx, receivers, aircraftSources, propagation, progress)
+		aircraftOutputs, err := bufaircraft.ComputeReceiverOutputsProgress(ctx, receivers, aircraftSources, propagation, workers, progress)
 		if err != nil {
 			return nil, fmt.Errorf("compute aircraft receiver outputs: %w", err)
 		}

@@ -183,6 +183,10 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- ISO 9613, Schall 03 and the CNOSSOS, BUB, BUF and BEB modules compute on all CPU cores by default,
+  as RLS-19 already did; `aconiq run --workers` sets the number for them too, and `--workers 1` keeps a
+  run on one core. Results are the same to the last bit for any number. `run.log` names the workers of
+  every run, and run-time estimates for ISO 9613 and Schall 03 account for them.
 - **numeric**, **breaking** RLS-19, and the CNOSSOS, BUB, BUF and BEB modules: levels move in their
   last digits, by at most 1.4e-13 dB over some 195,000 measured levels, none of which changed at 0.1 dB
   or when rounded up to whole dB. The energetic sum (`acoustics.EnergySum`) no longer loses small terms

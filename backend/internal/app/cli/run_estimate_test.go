@@ -105,9 +105,8 @@ func TestRunEstimateCreatesNoRun(t *testing.T) {
 
 // ISO 9613-2 and Schall 03 answered "no estimate available" until they had a
 // kernel probe; both chains of Schall 03 have one, and the fixture below runs
-// the normative one, which is what its engine resolves to on track data. They
-// walk their receivers on one goroutine, so the estimate prices one worker
-// whatever --workers says.
+// the normative one, which is what its engine resolves to on track data. The
+// estimate prices the workers the run would use.
 func TestRunEstimateCoversISO9613AndSchall03(t *testing.T) {
 	t.Parallel()
 
@@ -139,7 +138,7 @@ func TestRunEstimateCoversISO9613AndSchall03(t *testing.T) {
 				t.Fatalf("expected an estimate for %s: %s", standard, out)
 			}
 
-			if estimate.Inputs.Receivers == 0 || estimate.Inputs.Workers != 1 || estimate.Inputs.Units == 0 ||
+			if estimate.Inputs.Receivers == 0 || estimate.Inputs.Workers != 4 || estimate.Inputs.Units == 0 ||
 				estimate.Probe.MeasuredReceivers == 0 || estimate.WallSeconds.High <= 0 {
 				t.Fatalf("estimate is missing its measurements: %s", out)
 			}

@@ -142,6 +142,7 @@ func computeSchall03Run(
 	}
 
 	result := run.result
+	workers := computeWorkers(input)
 
 	// The walk reports each receiver as it completes; the run throttles
 	// that to the log and progress.json. Nothing the walk computes reads it.
@@ -149,7 +150,7 @@ func computeSchall03Run(
 		input.Progress.Start(len(run.normativeReceivers))
 
 		result.Outputs, err = schall03.ComputeNormativeReceiverOutputsForSceneProgress(
-			ctx, run.normativeReceivers, run.scene, input.Progress.Report,
+			ctx, run.normativeReceivers, run.scene, workers, input.Progress.Report,
 		)
 		if err != nil {
 			return schall03RunResult{}, fmt.Errorf("compute Schall 03 normative receiver levels: %w", err)
@@ -166,7 +167,7 @@ func computeSchall03Run(
 	input.Progress.Start(len(run.previewReceivers))
 
 	result.Outputs, err = schall03.ComputeReceiverOutputsWithDataPackProgress(
-		ctx, run.previewReceivers, run.railSources, run.previewConfig, schall03.BuiltinDataPack(), input.Progress.Report,
+		ctx, run.previewReceivers, run.railSources, run.previewConfig, schall03.BuiltinDataPack(), workers, input.Progress.Report,
 	)
 	if err != nil {
 		return schall03RunResult{}, fmt.Errorf("compute Schall 03 preview receiver levels: %w", err)

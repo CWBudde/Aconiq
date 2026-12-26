@@ -19,7 +19,7 @@ func ComputeReceiverOutputs(receivers []geo.PointReceiver, sources []AircraftSou
 // ComputeReceiverOutputsContext is ComputeReceiverOutputs under a context: once
 // ctx is done it stops before the next receiver and returns ctx.Err().
 func ComputeReceiverOutputsContext(ctx context.Context, receivers []geo.PointReceiver, sources []AircraftSource, cfg PropagationConfig) ([]ReceiverOutput, error) {
-	return ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, nil)
+	return ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, 1, nil)
 }
 
 // ComputeReceiverOutputsProgress is ComputeReceiverOutputsContext that also
@@ -29,17 +29,21 @@ func ComputeReceiverOutputsContext(ctx context.Context, receivers []geo.PointRec
 // done == total on a walk that succeeds. A failed or cancelled walk stops
 // reporting at the last receiver it completed. A nil progress reports nothing,
 // and the report is read by nothing in the walk, so it cannot move a level.
+//
+// workers is how many goroutines walk the receivers, and moves no level either
+// (workpool.Walk).
 func ComputeReceiverOutputsProgress(
 	ctx context.Context,
 	receivers []geo.PointReceiver,
 	sources []AircraftSource,
 	cfg PropagationConfig,
+	workers int,
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
 	outputs, err := acoustics.ComputeReceiverOutputsProgress(ctx, receivers, sources,
 		func(receiver geo.PointReceiver, sources []AircraftSource) (PeriodLevels, error) {
 			return ComputeReceiverPeriodLevels(receiver, sources, cfg)
-		}, progress)
+		}, workers, progress)
 	if err != nil {
 		return nil, fmt.Errorf("compute receiver outputs: %w", err)
 	}

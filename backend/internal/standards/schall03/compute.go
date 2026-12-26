@@ -9,6 +9,7 @@ import (
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/numeric"
+	"github.com/aconiq/backend/internal/workpool"
 )
 
 // heightAboveSO maps Teilquelle height index h to metres above Schienenoberkante.
@@ -905,7 +906,7 @@ func ComputeReceiverOutputsWithDataPackContext(
 	cfg PropagationConfig,
 	pack DataPack,
 ) ([]ReceiverOutput, error) {
-	return ComputeReceiverOutputsWithDataPackProgress(ctx, receivers, sources, cfg, pack, nil)
+	return ComputeReceiverOutputsWithDataPackProgress(ctx, receivers, sources, cfg, pack, 1, nil)
 }
 
 // ComputeReceiverOutputsWithDataPackProgress is
@@ -913,43 +914,58 @@ func ComputeReceiverOutputsWithDataPackContext(
 // receivers in total) after each receiver, the shape road.ProgressFunc
 // documents. A nil progress reports nothing. The report is read by nothing in
 // the walk, so it cannot move a level.
+//
+// workers is how many goroutines walk the receivers. Every receiver is computed
+// on its own from inputs the walk only reads, so the outputs, and the error of a
+// walk that fails, are the same for any number of them (workpool.Walk).
 func ComputeReceiverOutputsWithDataPackProgress(
 	ctx context.Context,
 	receivers []geo.PointReceiver,
 	sources []RailSource,
 	cfg PropagationConfig,
 	pack DataPack,
+	workers int,
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
 	if err := requireReceivers(len(receivers)); err != nil {
 		return nil, err
 	}
 
-	outputs := make([]ReceiverOutput, 0, len(receivers))
-	for _, receiver := range receivers {
+	return walkReceivers(len(receivers), workers, progress, func(index int) (ReceiverOutput, error) {
+		receiver := receivers[index]
+
 		err := ctx.Err()
 		if err != nil {
-			return nil, fmt.Errorf("receiver %q: %w", receiver.ID, err)
+			return ReceiverOutput{}, fmt.Errorf("receiver %q: %w", receiver.ID, err)
 		}
 
 		err = validatePreviewReceiver(receiver)
 		if err != nil {
-			return nil, err
+			return ReceiverOutput{}, err
 		}
 
 		levels, err := computeReceiverPeriodLevels(ctx, receiver.Point, sources, cfg, pack)
 		if err != nil {
-			return nil, err
+			return ReceiverOutput{}, err
 		}
 
-		outputs = append(outputs, ReceiverOutput{
+		return ReceiverOutput{
 			Receiver:   receiver,
 			Indicators: levels.ToReceiverIndicators(),
-		})
+		}, nil
+	})
+}
 
-		if progress != nil {
-			progress(len(outputs), len(receivers))
-		}
+// walkReceivers is both chains' walk: compute for every receiver, over workers
+// goroutines, in receiver order.
+func walkReceivers(
+	total, workers int,
+	progress func(done, total int),
+	compute workpool.Func[ReceiverOutput],
+) ([]ReceiverOutput, error) {
+	outputs, err := workpool.Walk(total, workers, func() workpool.Func[ReceiverOutput] { return compute }, progress)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	return outputs, nil
@@ -1027,7 +1043,7 @@ func ComputeNormativeReceiverOutputsForSceneContext(
 	receivers []ReceiverInput,
 	scene NormativeScene,
 ) ([]ReceiverOutput, error) {
-	return ComputeNormativeReceiverOutputsForSceneProgress(ctx, receivers, scene, nil)
+	return ComputeNormativeReceiverOutputsForSceneProgress(ctx, receivers, scene, 1, nil)
 }
 
 // ComputeNormativeReceiverOutputsForSceneProgress is
@@ -1035,10 +1051,15 @@ func ComputeNormativeReceiverOutputsForSceneContext(
 // done, receivers in total) after each receiver, the shape road.ProgressFunc
 // documents. A nil progress reports nothing. The report is read by nothing in
 // the walk, so it cannot move a level.
+//
+// workers is how many goroutines walk the receivers. Every receiver is computed
+// on its own from inputs the walk only reads, so the outputs, and the error of a
+// walk that fails, are the same for any number of them (workpool.Walk).
 func ComputeNormativeReceiverOutputsForSceneProgress(
 	ctx context.Context,
 	receivers []ReceiverInput,
 	scene NormativeScene,
+	workers int,
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
 	if err := checkNormativeInputs(len(receivers), scene); err != nil {
@@ -1052,17 +1073,17 @@ func ComputeNormativeReceiverOutputsForSceneProgress(
 	// Strecke-only run's outputs keep their bytes.
 	rangier := scene.HasRangier()
 
-	outputs := make([]ReceiverOutput, 0, len(receivers))
+	return walkReceivers(len(receivers), workers, progress, func(index int) (ReceiverOutput, error) {
+		receiver := receivers[index]
 
-	for _, receiver := range receivers {
 		err := ctx.Err()
 		if err != nil {
-			return nil, fmt.Errorf("receiver %q: %w", receiver.ID, err)
+			return ReceiverOutput{}, fmt.Errorf("receiver %q: %w", receiver.ID, err)
 		}
 
 		levels, err := computeNormativeReceiverLevels(ctx, receiver, scene)
 		if err != nil {
-			return nil, fmt.Errorf("receiver %q: %w", receiver.ID, err)
+			return ReceiverOutput{}, fmt.Errorf("receiver %q: %w", receiver.ID, err)
 		}
 
 		indicators := ReceiverIndicators{
@@ -1073,18 +1094,12 @@ func ComputeNormativeReceiverOutputsForSceneProgress(
 			indicators.Shares = shareIndicators(levels)
 		}
 
-		outputs = append(outputs, ReceiverOutput{
+		return ReceiverOutput{
 			Receiver:   geo.PointReceiver{ID: receiver.ID, Point: receiver.Point, HeightM: receiver.HeightM},
 			Indicators: indicators,
 			Normative:  &levels,
-		})
-
-		if progress != nil {
-			progress(len(outputs), len(receivers))
-		}
-	}
-
-	return outputs, nil
+		}, nil
+	})
 }
 
 // ComputeNormativeReceiverOutputs is ComputeNormativeReceiverOutputsForScene

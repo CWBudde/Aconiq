@@ -72,7 +72,7 @@ type receiverRunModule[Opt any, Src any, Out any] struct {
 	parseOptions   func(map[string]string) (Opt, error)
 	extract        func(modelgeojson.Model, Opt, []string) ([]Src, error)
 	buildReceivers func([]Src, *geo.BBox, Opt) ([]geo.PointReceiver, results.GridLayout, error)
-	compute        func(context.Context, []geo.PointReceiver, []Src, Opt, func(done, total int)) ([]Out, error)
+	compute        func(context.Context, []geo.PointReceiver, []Src, Opt, int, func(done, total int)) ([]Out, error)
 	persist        func(runDir string, outputs []Out, layout results.GridLayout, sourceCount int, receivers ReceiverSet, tier framework.EvidenceTier, projection Projection) (Outputs, string, time.Time, error)
 }
 
@@ -105,9 +105,11 @@ func (m receiverRunModule[Opt, Src, Out]) run(ctx context.Context, input Input) 
 	logReceiverCount(input.Log, input.Receivers, len(receivers), layout.Width, layout.Height)
 	logGridExtent(input.Log, input.Receivers, calcArea, layout)
 
+	workers := computeWorkers(input)
+
 	input.Progress.Start(len(receivers))
 
-	outputs, err := m.compute(ctx, receivers, sources, options, input.Progress.Report)
+	outputs, err := m.compute(ctx, receivers, sources, options, workers, input.Progress.Report)
 	if err != nil {
 		input.Log.Addf("%s: %v", m.computeFailure, err)
 

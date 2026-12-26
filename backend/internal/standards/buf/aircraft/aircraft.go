@@ -141,13 +141,17 @@ func ComputeReceiverOutputsContext(ctx context.Context, receivers []geo.PointRec
 // walk stops reporting at the last receiver it completed, and a nil progress
 // reports nothing.
 //
+// workers is how many goroutines walk the receivers, and moves no level either
+// (workpool.Walk).
+//
 //nolint:wrapcheck // preserves the error text of the implementation this alias replaced
 func ComputeReceiverOutputsProgress(
 	ctx context.Context,
 	receivers []geo.PointReceiver,
 	sources []AircraftSource,
 	cfg PropagationConfig,
+	workers int,
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
-	return cnossosaircraft.ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, progress)
+	return cnossosaircraft.ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, workers, progress)
 }

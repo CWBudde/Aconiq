@@ -8,6 +8,7 @@ import (
 	"github.com/aconiq/backend/internal/standards/iso9613"
 	rls19road "github.com/aconiq/backend/internal/standards/rls19/road"
 	"github.com/aconiq/backend/internal/standards/schall03"
+	"github.com/aconiq/backend/internal/workpool"
 )
 
 // noEstimate is the Estimate of a standard that cannot say what a run will
@@ -30,7 +31,7 @@ func estimateRLS19RoadRun(ctx context.Context, input Input, opts runestimate.Opt
 		return runestimate.Estimate{}, err
 	}
 
-	opts.Workers = resolveComputeWorkers(input.Workers)
+	opts.Workers = workpool.Resolve(input.Workers)
 	opts.Schedule = runestimate.SchedulePull
 
 	estimate, err := rls19road.Estimate(ctx, run.receivers, run.roadSources, run.barriers, run.config, opts)
@@ -41,14 +42,14 @@ func estimateRLS19RoadRun(ctx context.Context, input Input, opts runestimate.Opt
 	return estimate, nil
 }
 
-// estimateISO9613Run probes the ISO 9613-2 run prepareISO9613Run describes.
-// The run walks its receivers on one goroutine, so iso9613.Estimate prices it
-// on one worker whatever --workers says.
+// estimateISO9613Run probes the ISO 9613-2 run prepareISO9613Run describes, on the worker count the run would use.
 func estimateISO9613Run(ctx context.Context, input Input, opts runestimate.Options) (runestimate.Estimate, error) {
 	run, err := prepareISO9613Run(input)
 	if err != nil {
 		return runestimate.Estimate{}, err
 	}
+
+	opts.Workers = workpool.Resolve(input.Workers)
 
 	estimate, err := iso9613.Estimate(ctx, run.receivers, run.sources, run.config, opts)
 	if err != nil {
@@ -59,8 +60,7 @@ func estimateISO9613Run(ctx context.Context, input Input, opts runestimate.Optio
 }
 
 // estimateSchall03Run probes the Schall 03 run prepareSchall03Run describes,
-// on the chain its engine resolves to. Both chains walk their receivers on one
-// goroutine, so either estimate prices one worker whatever --workers says.
+// on the chain its engine resolves to and the worker count the run would use.
 func estimateSchall03Run(ctx context.Context, input Input, opts runestimate.Options) (runestimate.Estimate, error) {
 	options, err := parseSchall03RunOptions(input.Params)
 	if err != nil {
@@ -71,6 +71,8 @@ func estimateSchall03Run(ctx context.Context, input Input, opts runestimate.Opti
 	if err != nil {
 		return runestimate.Estimate{}, err
 	}
+
+	opts.Workers = workpool.Resolve(input.Workers)
 
 	var estimate runestimate.Estimate
 

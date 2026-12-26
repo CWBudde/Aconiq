@@ -1202,17 +1202,15 @@ Adding a standard means writing its package and that registration.
       files were replaced atomically through the API and non-atomically through this importer.
       And **the import report stays in the importer** — it is not part of the model.
       `cli.writeJSONFile`'s other call sites were non-atomic too; that is closed below.
-- [ ] **Generalise the engine.** `engine/runner.go:20,485` hard-codes `dummy/freefield`, so all ten
-      real standards run single-threaded from the CLI, bypassing chunking and caching — which
-      makes the "identical output regardless of worker count" guarantee vacuous for everything a
-      user would actually run. Parameterise on a
-      `Kernel func(ctx, []Receiver) ([]ReceiverResult, error)`.
-      Corrected (2026-12-22): RLS-19 already runs in parallel through its own pool, pinned by
-      `TestOneWorkerAndNWorkersHashAlike`; the other real standards are serial. The engine's cache key
-      holds no terrain, barriers or parameters, so none of them may use its chunk cache as it is.
-      Owner decision (2026-12-22): one shared ordered pool for ISO 9613, Schall 03 and the END family,
-      all CPUs by default once a test shows identical results for 1 and N workers, no chunk cache.
-      `engine` stays for `dummy-freefield` and `bench`.
+- [x] **Every real standard computes on all cores, through one pool.** (2026-12-26, #182)
+      `internal/workpool` walks the receivers of ISO 9613, both Schall 03 chains, the END family (BEB's
+      facade receivers included) and RLS-19, whose own pool it replaced; `--workers` applies to all of
+      them. Four constraints are live. **The error is the serial walk's**: a worker gives up only on
+      receivers above the lowest failure known, never on all of them. **What a worker keeps between
+      receivers belongs in its own closure**; everything else a compute reads is shared and must not be
+      written. **A new standard is held to it by `TestResultsDoNotDependOnTheWorkers`**, which needs a
+      model in `registryRunModels`. And **no chunk cache** (owner decision, 2026-12-22): the engine's
+      key holds no terrain, barriers or parameters. `engine` stays for `dummy-freefield` and `bench`.
 - [x] **The shared chunk cache key names the resolved standard.** (2026-09-20, #75)
       `RunConfig.StandardKey` carries id, version and profile — three fields, because a joined
       string needs an escaping rule the first time an id contains the separator — and
@@ -2373,9 +2371,8 @@ before the pages they protect are cut apart.
       has no event for it: one needs a cursor — the lines after an offset — or each event would
       resend the whole log. Decide its shape before building it.
 - [ ] **Make the run-time estimate (#99) honest on a dense scene.**
-      `rls19-road`, `iso9613` and `schall03` (both chains) implement `runestimate.Kernel`; the
-      latter two walk receivers on one goroutine and are priced on one worker, so what follows
-      is RLS-19's alone. The parallel efficiency (0.8 point, 0.55 slow end) is a constant,
+      `rls19-road`, `iso9613` and `schall03` (both chains) implement `runestimate.Kernel`, and all
+      are priced on the run's workers. The parallel efficiency (0.8 point, 0.55 slow end) is a constant,
       not a measurement of the machine, and a hybrid laptop sits near the slow end. On Linden in
       fixed mode a 3 s budget times ~10 pairs whose cost is heavy-tailed, so the band rests on
       `minUnitCV` rather than on observed spread — sampling pairs stratified by source distance,

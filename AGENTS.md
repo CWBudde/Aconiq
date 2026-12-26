@@ -236,50 +236,51 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 
 ### Go Package Structure (`backend/internal/`)
 
-| Package                     | Responsibility                                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `api/httpv1/`               | Local HTTP API: handler/mux, CORS, and the hand-built OpenAPI document                                             |
-| `app/cli/`                  | Cobra commands: flags, output, and everything that is not a run (import, export, compare, serve, bench)            |
-| `app/config/`               | Config resolution (project path, cache dir, log level, JSON output)                                                |
-| `app/logging/`              | Structured logging baseline and per-command run logging                                                            |
-| `app/projectio/`            | What commands and runs share about project files: paths, whole-file JSON writes, artifact refs                     |
-| `app/run/`                  | The run pipeline: request, inputs, receivers, run record, log, progress; names no standard and imports no cobra    |
-| `assessment/bimschv16/`     | 16. BImSchV threshold tables and receiver assessment; emitted into export bundles                                  |
-| `assessment/talaerm/`       | TA Lärm Beurteilungspegel, area categories, periods and export envelope (library only; no CLI wiring yet)          |
-| `buildinfo/`                | Release identity (version, commit, build date), stamped at link time, used by `--version` and provenance           |
-| `domain/errors/`            | Error taxonomy (user input vs. internal), drives CLI exit codes                                                    |
-| `domain/project/`           | Core entities: `Project`, `Scenario`, `Run`, `StandardRef`, `ArtifactRef`, provenance                              |
-| `engine/`                   | Compute engine: chunked worker pool, progress events, cancellation, run/shared disk cache, deterministic reduction |
-| `facadeset/`                | Facade receivers of a run: building selection by id or address, generation per rule, the unconfirmed gate          |
-| `geo/`                      | CRS model and transforms, geometry primitives, spatial index, receiver sets                                        |
-| `geo/modelgeojson/`         | GeoJSON model normalization and validation                                                                         |
-| `geo/terrain/`              | Terrain model interface plus GeoTIFF DTM loading and bilinear elevation queries                                    |
-| `geo/tin/`                  | Terrain surface from elevation points and lines: constrained Delaunay triangulation, sampled to a raster           |
-| `io/citygmlimport/`         | CityGML building import                                                                                            |
-| `io/csvimport/`             | CSV attribute/traffic tables merged into model features                                                            |
-| `io/fgbimport/`             | FlatGeobuf (`.fgb`) import                                                                                         |
-| `io/lglnimport/`            | LGLN Niedersachsen LoD2 tiles: STAC search, cached download, buildings clipped to a box by centroid                |
-| `io/gpkgimport/`            | GeoPackage (`.gpkg`) import, including WKB decoding                                                                |
-| `io/osmimport/`             | OpenStreetMap import via the Overpass API                                                                          |
-| `io/projectfs/`             | Project folder store (JSON manifest in `.noise/project.json`)                                                      |
-| `io/soundplanimport/`       | SoundPLAN project bundle import (geometry, terrain, rail ops, grids, absolute results)                             |
-| `mcpserver/`                | MCP tools as thin adapters over the `httpv1` handler, in process; the write gate, `confirm` and the audit log      |
-| `qa/acceptance/`            | Acceptance fixture catalog and hook registry, with per-standard runners (`rls19_test20/`, `schall03/`)             |
-| `qa/golden/`                | Golden snapshot helper                                                                                             |
-| `report/contour/`           | Marching squares and contour reprojection — below the CLI, the kernel and `httpv1`, which all call it              |
-| `report/export/`            | Export formats: GeoTIFF, COG, GeoPackage, contour GeoJSON/GPKG, and the format matrix                              |
-| `report/reporting/`         | Offline report generation: `report-context.json`, `report.md`, `report.html`, `report.typ`, optional PDF           |
-| `results/`                  | Result containers: raster API + binary/JSON persistence, receiver table API + CSV/JSON                             |
-| `roadrail/`                 | Road versus rail data on a source; which sources an RLS-19 or a normative Schall 03 run leaves out, and why        |
-| `roadsplit/`                | A line road split into its two direction groups, offset by their lanes, traffic divided by the forward share       |
-| `runestimate/`              | Run-time estimate: stratified kernel probe, extrapolation, chunk-schedule replay; standards opt in via `Kernel`    |
-| `sourcereview/`             | Which sources a run computes: rejected ones left out, a normative run over proposed ones refused without opt-in    |
-| `standards/`                | The registry of descriptors, built from `standards/modules`                                                        |
-| `standards/descriptorjson/` | The one JSON encoding of a standards descriptor, shared by the HTTP API and the WASM kernel                        |
-| `standards/framework/`      | Standard descriptors, parameter schemas, version/profile resolution, registry type                                 |
-| `standards/modules/`        | One registration per standard: its parameters, extraction, compute, estimate, provenance and result files          |
-| `standards/<module>/`       | Individual standards modules — see the evidence-tier warning below                                                 |
-| `wasmkernel/`               | What the WASM kernel can run and what its JS entry points do, build-tag-free so host tests can reach it            |
+| Package                     | Responsibility                                                                                                       |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `api/httpv1/`               | Local HTTP API: handler/mux, CORS, and the hand-built OpenAPI document                                               |
+| `app/cli/`                  | Cobra commands: flags, output, and everything that is not a run (import, export, compare, serve, bench)              |
+| `app/config/`               | Config resolution (project path, cache dir, log level, JSON output)                                                  |
+| `app/logging/`              | Structured logging baseline and per-command run logging                                                              |
+| `app/projectio/`            | What commands and runs share about project files: paths, whole-file JSON writes, artifact refs                       |
+| `app/run/`                  | The run pipeline: request, inputs, receivers, run record, log, progress; names no standard and imports no cobra      |
+| `assessment/bimschv16/`     | 16. BImSchV threshold tables and receiver assessment; emitted into export bundles                                    |
+| `assessment/talaerm/`       | TA Lärm Beurteilungspegel, area categories, periods and export envelope (library only; no CLI wiring yet)            |
+| `buildinfo/`                | Release identity (version, commit, build date), stamped at link time, used by `--version` and provenance             |
+| `domain/errors/`            | Error taxonomy (user input vs. internal), drives CLI exit codes                                                      |
+| `domain/project/`           | Core entities: `Project`, `Scenario`, `Run`, `StandardRef`, `ArtifactRef`, provenance                                |
+| `engine/`                   | Compute engine: chunked worker pool, progress events, cancellation, run/shared disk cache, deterministic reduction   |
+| `facadeset/`                | Facade receivers of a run: building selection by id or address, generation per rule, the unconfirmed gate            |
+| `geo/`                      | CRS model and transforms, geometry primitives, spatial index, receiver sets                                          |
+| `geo/modelgeojson/`         | GeoJSON model normalization and validation                                                                           |
+| `geo/terrain/`              | Terrain model interface plus GeoTIFF DTM loading and bilinear elevation queries                                      |
+| `geo/tin/`                  | Terrain surface from elevation points and lines: constrained Delaunay triangulation, sampled to a raster             |
+| `io/citygmlimport/`         | CityGML building import                                                                                              |
+| `io/csvimport/`             | CSV attribute/traffic tables merged into model features                                                              |
+| `io/fgbimport/`             | FlatGeobuf (`.fgb`) import                                                                                           |
+| `io/lglnimport/`            | LGLN Niedersachsen LoD2 tiles: STAC search, cached download, buildings clipped to a box by centroid                  |
+| `io/gpkgimport/`            | GeoPackage (`.gpkg`) import, including WKB decoding                                                                  |
+| `io/osmimport/`             | OpenStreetMap import via the Overpass API                                                                            |
+| `io/projectfs/`             | Project folder store (JSON manifest in `.noise/project.json`)                                                        |
+| `io/soundplanimport/`       | SoundPLAN project bundle import (geometry, terrain, rail ops, grids, absolute results)                               |
+| `mcpserver/`                | MCP tools as thin adapters over the `httpv1` handler, in process; the write gate, `confirm` and the audit log        |
+| `qa/acceptance/`            | Acceptance fixture catalog and hook registry, with per-standard runners (`rls19_test20/`, `schall03/`)               |
+| `qa/golden/`                | Golden snapshot helper                                                                                               |
+| `report/contour/`           | Marching squares and contour reprojection — below the CLI, the kernel and `httpv1`, which all call it                |
+| `report/export/`            | Export formats: GeoTIFF, COG, GeoPackage, contour GeoJSON/GPKG, and the format matrix                                |
+| `report/reporting/`         | Offline report generation: `report-context.json`, `report.md`, `report.html`, `report.typ`, optional PDF             |
+| `results/`                  | Result containers: raster API + binary/JSON persistence, receiver table API + CSV/JSON                               |
+| `roadrail/`                 | Road versus rail data on a source; which sources an RLS-19 or a normative Schall 03 run leaves out, and why          |
+| `roadsplit/`                | A line road split into its two direction groups, offset by their lanes, traffic divided by the forward share         |
+| `runestimate/`              | Run-time estimate: stratified kernel probe, extrapolation, chunk-schedule replay; standards opt in via `Kernel`      |
+| `sourcereview/`             | Which sources a run computes: rejected ones left out, a normative run over proposed ones refused without opt-in      |
+| `standards/`                | The registry of descriptors, built from `standards/modules`                                                          |
+| `standards/descriptorjson/` | The one JSON encoding of a standards descriptor, shared by the HTTP API and the WASM kernel                          |
+| `standards/framework/`      | Standard descriptors, parameter schemas, version/profile resolution, registry type                                   |
+| `standards/modules/`        | One registration per standard: its parameters, extraction, compute, estimate, provenance and result files            |
+| `standards/<module>/`       | Individual standards modules — see the evidence-tier warning below                                                   |
+| `wasmkernel/`               | What the WASM kernel can run and what its JS entry points do, build-tag-free so host tests can reach it              |
+| `workpool/`                 | The one worker pool the standards walk their receivers on: ordered results, the serial error, `--workers` resolution |
 
 ### CLI Surface
 

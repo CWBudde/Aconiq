@@ -25,11 +25,10 @@ import (
 // into a sum the probe then drops, so nothing about a run can differ for
 // having been estimated first.
 //
-// The chain walks its receivers one after another on the calling goroutine,
-// so the estimate is for one worker whatever opts.Workers says, and it
-// prepares no scene shared between receivers: what it prepares, it prepares
-// per receiver, and the probe times that as the receiver's one-off cost. So
-// opts.Prepare is zero.
+// The estimate is for opts.Workers workers pulling chunks, as the walk's pool
+// does. The chain prepares no scene shared between receivers: what it
+// prepares, it prepares per receiver, and the probe times that as the
+// receiver's one-off cost. So opts.Prepare is zero.
 func EstimateNormative(
 	ctx context.Context,
 	receivers []ReceiverInput,
@@ -41,7 +40,7 @@ func EstimateNormative(
 		return runestimate.Estimate{}, err
 	}
 
-	opts.Workers = 1
+	opts.Schedule = runestimate.SchedulePull
 	opts.Prepare = 0
 
 	kernel := newNormativeKernel(receivers, scene, parts)
@@ -67,9 +66,8 @@ func EstimateNormative(
 // the data pack and every source's emission, then any later receiver.
 //
 // A unit is one source, run by previewSourceSpectra — the function the run's
-// walk calls — and dropped. Like the normative chain, the preview chain walks
-// its receivers on one goroutine and prepares nothing shared between them, so
-// the estimate is for one worker and opts.Prepare is zero.
+// walk calls — and dropped. Like the normative chain, the preview chain
+// prepares nothing its receivers share, so opts.Prepare is zero.
 //
 // The run also sums each receiver's spectra once its sources are walked
 // (SumSpectra). That is a few additions per source next to a source's
@@ -87,7 +85,7 @@ func EstimatePreview(
 		return runestimate.Estimate{}, err
 	}
 
-	opts.Workers = 1
+	opts.Schedule = runestimate.SchedulePull
 	opts.Prepare = 0
 
 	kernel := newPreviewKernel(receivers, sources, cfg, pack)

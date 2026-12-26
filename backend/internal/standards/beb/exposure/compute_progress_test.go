@@ -75,7 +75,7 @@ func TestComputeOutputsProgressMatchesContextAndReportsEachFacadeReceiver(t *tes
 
 	var calls []progressCall
 
-	gotOutputs, gotSummary, err := ComputeOutputsProgress(t.Context(), buildings, roads, cfg, road.DefaultPropagationConfig(), 4,
+	gotOutputs, gotSummary, err := ComputeOutputsProgress(t.Context(), buildings, roads, cfg, road.DefaultPropagationConfig(), 4, 1,
 		func(done, total int) { calls = append(calls, progressCall{done, total}) })
 	if err != nil {
 		t.Fatalf("ComputeOutputsProgress: %v", err)
@@ -108,7 +108,7 @@ func TestComputeOutputsFromAircraftProgressMatchesContextAndReportsEachFacadeRec
 
 	var calls []progressCall
 
-	gotOutputs, gotSummary, err := ComputeOutputsFromAircraftProgress(t.Context(), buildings, sources, cfg, bufaircraft.DefaultPropagationConfig(), 4,
+	gotOutputs, gotSummary, err := ComputeOutputsFromAircraftProgress(t.Context(), buildings, sources, cfg, bufaircraft.DefaultPropagationConfig(), 4, 1,
 		func(done, total int) { calls = append(calls, progressCall{done, total}) })
 	if err != nil {
 		t.Fatalf("ComputeOutputsFromAircraftProgress: %v", err)
@@ -136,13 +136,13 @@ func TestComputeOutputsProgressStopsOnCancellation(t *testing.T) {
 	run := map[string]func(ctx context.Context, progress func(done, total int)) error{
 		"road": func(ctx context.Context, progress func(done, total int)) error {
 			_, _, err := ComputeOutputsProgress(ctx, buildings, []road.RoadSource{sampleRoad()},
-				maxFacadeConfig(UpstreamStandardBUBRoad), road.DefaultPropagationConfig(), 4, progress)
+				maxFacadeConfig(UpstreamStandardBUBRoad), road.DefaultPropagationConfig(), 4, 1, progress)
 
 			return err
 		},
 		"aircraft": func(ctx context.Context, progress func(done, total int)) error {
 			_, _, err := ComputeOutputsFromAircraftProgress(ctx, buildings, []bufaircraft.AircraftSource{sampleAircraft()},
-				maxFacadeConfig(UpstreamStandardBUFAircraft), bufaircraft.DefaultPropagationConfig(), 4, progress)
+				maxFacadeConfig(UpstreamStandardBUFAircraft), bufaircraft.DefaultPropagationConfig(), 4, 1, progress)
 
 			return err
 		},

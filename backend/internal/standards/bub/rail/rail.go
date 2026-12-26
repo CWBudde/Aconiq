@@ -88,7 +88,7 @@ func ComputeReceiverOutputs(receivers []geo.PointReceiver, sources []RailSource,
 // ComputeReceiverOutputsContext is ComputeReceiverOutputs under a context: once
 // ctx is done it stops before the next receiver and returns ctx.Err().
 func ComputeReceiverOutputsContext(ctx context.Context, receivers []geo.PointReceiver, sources []RailSource, cfg PropagationConfig) ([]ReceiverOutput, error) {
-	return ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, nil)
+	return ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, 1, nil)
 }
 
 // ComputeReceiverOutputsProgress is ComputeReceiverOutputsContext that also
@@ -98,14 +98,18 @@ func ComputeReceiverOutputsContext(ctx context.Context, receivers []geo.PointRec
 // call has done == total on a walk that succeeds, a failed or cancelled walk
 // stops reporting at the last receiver it completed, and a nil progress
 // reports nothing.
+//
+// workers is how many goroutines walk the receivers, and moves no level either
+// (workpool.Walk).
 func ComputeReceiverOutputsProgress(
 	ctx context.Context,
 	receivers []geo.PointReceiver,
 	sources []RailSource,
 	cfg PropagationConfig,
+	workers int,
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
-	outputs, err := cnossosrail.ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, progress)
+	outputs, err := cnossosrail.ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, workers, progress)
 	if err != nil {
 		return nil, fmt.Errorf("compute receiver outputs: %w", err)
 	}

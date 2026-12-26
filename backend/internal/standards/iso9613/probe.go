@@ -23,10 +23,9 @@ import (
 // step, pathSums.addPath, into a sum it then drops, so nothing about a run
 // can differ for having been estimated first.
 //
-// The walk is sequential — one receiver after another on one goroutine — so
-// the estimate is made for one worker whatever opts.Workers says, and there is
-// no scene preparation to report: everything the run checks or derives, it
-// does per receiver or per path, and the probe times it there.
+// The estimate is for opts.Workers workers pulling chunks, as the walk's pool
+// does. There is no scene preparation to report: everything the run checks or
+// derives, it does per receiver or per path, and the probe times it there.
 func Estimate(
 	ctx context.Context,
 	receivers []geo.PointReceiver,
@@ -39,7 +38,6 @@ func Estimate(
 		return runestimate.Estimate{}, err
 	}
 
-	opts.Workers = 1
 	opts.Schedule = runestimate.SchedulePull
 	opts.Prepare = 0
 
