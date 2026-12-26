@@ -35,7 +35,7 @@ func TestComputeReceiverOutputsProgressReportsEachReceiverAndMatchesTheWalk(t *t
 
 	var calls []progressCall
 
-	got, err := ComputeReceiverOutputsProgress(t.Context(), receivers, sources, testPeriodLevels,
+	got, err := ComputeReceiverOutputsProgress(t.Context(), receivers, sources, testPeriodLevels, 1,
 		func(done, total int) { calls = append(calls, progressCall{done, total}) })
 	if err != nil {
 		t.Fatalf("ComputeReceiverOutputsProgress: %v", err)
@@ -57,7 +57,7 @@ func TestComputeReceiverOutputsProgressAcceptsANilCallback(t *testing.T) {
 	t.Parallel()
 
 	outputs, err := ComputeReceiverOutputsProgress(t.Context(),
-		[]geo.PointReceiver{finiteReceiver("a", 1)}, []testSource{{levelDB: 60}}, testPeriodLevels, nil)
+		[]geo.PointReceiver{finiteReceiver("a", 1)}, []testSource{{levelDB: 60}}, testPeriodLevels, 1, nil)
 	if err != nil {
 		t.Fatalf("ComputeReceiverOutputsProgress: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestComputeReceiverOutputsProgressStopsReportingOnCancellation(t *testing.T
 
 	// The callback cancels once the first receiver is reported, so the
 	// context check before the second receiver must end the walk there.
-	outputs, err := ComputeReceiverOutputsProgress(ctx, receivers, []testSource{{levelDB: 60}}, testPeriodLevels,
+	outputs, err := ComputeReceiverOutputsProgress(ctx, receivers, []testSource{{levelDB: 60}}, testPeriodLevels, 1,
 		func(done, total int) {
 			calls = append(calls, progressCall{done, total})
 
@@ -114,7 +114,7 @@ func TestComputeReceiverOutputsProgressReportsNothingForAFailedReceiver(t *testi
 
 	var calls []progressCall
 
-	_, err := ComputeReceiverOutputsProgress(t.Context(), receivers, []testSource{{levelDB: 60}}, testPeriodLevels,
+	_, err := ComputeReceiverOutputsProgress(t.Context(), receivers, []testSource{{levelDB: 60}}, testPeriodLevels, 1,
 		func(done, total int) { calls = append(calls, progressCall{done, total}) })
 	if err == nil {
 		t.Fatal("expected an error for a receiver without an id")

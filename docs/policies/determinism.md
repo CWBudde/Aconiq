@@ -54,6 +54,8 @@ Goal: unchanged inputs, standard/profile, and runtime config must produce reprod
 
 - Partial results are merged in a fixed order independent of worker scheduling.
 - No "first finished worker wins" accumulation.
+- The real standards walk their receivers through `internal/workpool`, which returns results in input
+  order and the error the serial walk would have reported. It sums nothing across receivers.
 
 3. Canonical output ordering
 
@@ -62,4 +64,5 @@ Goal: unchanged inputs, standard/profile, and runtime config must produce reprod
 4. Determinism checks
 
 - For engine phases, add tests that compare output hashes for `1 worker` vs `N workers`.
+  `TestResultsDoNotDependOnTheWorkers` does it for every registered standard.
 - Treat mismatches as correctness regressions unless justified and documented.

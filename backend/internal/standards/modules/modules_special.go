@@ -16,6 +16,7 @@ import (
 	"github.com/aconiq/backend/internal/standards/iso9613"
 	rls19road "github.com/aconiq/backend/internal/standards/rls19/road"
 	"github.com/aconiq/backend/internal/standards/schall03"
+	"github.com/aconiq/backend/internal/workpool"
 )
 
 // runRLS19RoadModule is the receiver shape plus what RLS-19 alone needs:
@@ -381,7 +382,7 @@ func computeBEBExposure(
 
 		logBEBUpstream(input, options, len(roadSources), len(buildings))
 
-		outputs, summary, err := bebexposure.ComputeOutputsProgress(ctx, buildings, roadSources, options.ExposureConfig(), options.BUBRoadOptions().PropagationConfig(), options.FacadeReceiverHeightM, bebProgress(input.Progress))
+		outputs, summary, err := bebexposure.ComputeOutputsProgress(ctx, buildings, roadSources, options.ExposureConfig(), options.BUBRoadOptions().PropagationConfig(), options.FacadeReceiverHeightM, computeWorkers(input), bebProgress(input.Progress))
 		if err != nil {
 			input.Log.Addf("beb exposure compute failed: %v", err)
 
@@ -399,7 +400,7 @@ func computeBEBExposure(
 
 		logBEBUpstream(input, options, len(aircraftSources), len(buildings))
 
-		outputs, summary, err := bebexposure.ComputeOutputsFromAircraftProgress(ctx, buildings, aircraftSources, options.ExposureConfig(), options.BUFAircraftOptions().PropagationConfig(), options.FacadeReceiverHeightM, bebProgress(input.Progress))
+		outputs, summary, err := bebexposure.ComputeOutputsFromAircraftProgress(ctx, buildings, aircraftSources, options.ExposureConfig(), options.BUFAircraftOptions().PropagationConfig(), options.FacadeReceiverHeightM, computeWorkers(input), bebProgress(input.Progress))
 		if err != nil {
 			input.Log.Addf("beb exposure compute failed: %v", err)
 
@@ -502,9 +503,11 @@ func runISO9613Module(ctx context.Context, input Input) (Result, error) {
 
 	receivers, sources, propagationConfig, layout := run.receivers, run.sources, run.config, run.layout
 
+	workers := computeWorkers(input)
+
 	input.Progress.Start(len(receivers))
 
-	outputs, err := iso9613.ComputeReceiverOutputsProgress(ctx, receivers, sources, propagationConfig, input.Progress.Report)
+	outputs, err := iso9613.ComputeReceiverOutputsProgress(ctx, receivers, sources, propagationConfig, workers, input.Progress.Report)
 	if err != nil {
 		input.Log.Addf("iso9613 compute failed: %v", err)
 
@@ -533,31 +536,22 @@ func runISO9613Module(ctx context.Context, input Input) (Result, error) {
 	}, nil
 }
 
-// resolveComputeWorkers turns --workers into a goroutine count.
+// computeWorkers settles how many goroutines the run walks its receivers over
+// and says so in the run log.
 //
-// Zero means "decide for me", which is one per available CPU. A negative
-// value is read the same way rather than refused: it is a typo, not an
-// instruction, and failing a run over it would be the least useful possible
-// response to one.
-//
-// One is honoured exactly, because it is how a reader reproduces a run
-// single-threaded to check that the pool did not change the answer — the same
-// comparison TestOneWorkerAndNWorkersHashAlike makes.
-func resolveComputeWorkers(requested int) int {
-	if requested > 0 {
-		return requested
-	}
+// The count goes in the run log and deliberately not in provenance. Recording a
+// scheduling knob as an input to the calculation would assert that the result
+// depends on it, and the guarantee — with TestResultsDoNotDependOnTheWorkers
+// behind it — is that it does not.
+func computeWorkers(input Input) int {
+	workers := workpool.Resolve(input.Workers)
+	input.Log.Addf("compute workers: %d", workers)
 
-	return rls19road.DefaultWorkers()
+	return workers
 }
 
 // computeRLS19RoadReceivers walks the receivers over a goroutine pool, which
 // stops before the next Teilstück once ctx is done.
-//
-// The worker count goes in the run log and deliberately not in provenance.
-// Recording a scheduling knob as an input to the calculation would assert
-// that the result depends on it, and the guarantee -- with
-// TestOneWorkerAndNWorkersHashAlike behind it -- is that it does not.
 func computeRLS19RoadReceivers(
 	ctx context.Context,
 	input Input,
@@ -566,8 +560,7 @@ func computeRLS19RoadReceivers(
 	barriers []rls19road.Barrier,
 	cfg rls19road.PropagationConfig,
 ) ([]rls19road.ReceiverOutput, error) {
-	workers := resolveComputeWorkers(input.Workers)
-	input.Log.Addf("compute workers: %d", workers)
+	workers := computeWorkers(input)
 
 	// The walk reports each receiver as it completes; the run throttles
 	// that to the log and progress.json. Nothing the walk computes reads it.

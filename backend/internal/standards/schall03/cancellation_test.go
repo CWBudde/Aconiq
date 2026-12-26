@@ -319,7 +319,7 @@ func TestTheProgressWalksReportEveryReceiverAndMoveNoLevel(t *testing.T) {
 
 	var normativeReports []string
 
-	got, err := ComputeNormativeReceiverOutputsForSceneProgress(t.Context(), receivers, scene, func(done, total int) {
+	got, err := ComputeNormativeReceiverOutputsForSceneProgress(t.Context(), receivers, scene, 1, func(done, total int) {
 		normativeReports = append(normativeReports, fmt.Sprintf("%d/%d", done, total))
 	})
 	if err != nil {
@@ -340,7 +340,7 @@ func TestTheProgressWalksReportEveryReceiverAndMoveNoLevel(t *testing.T) {
 	var previewReports []string
 
 	gotPreview, err := ComputeReceiverOutputsWithDataPackProgress(
-		t.Context(), previewReceivers, sources, DefaultPropagationConfig(), BuiltinDataPack(),
+		t.Context(), previewReceivers, sources, DefaultPropagationConfig(), BuiltinDataPack(), 1,
 		func(done, total int) { previewReports = append(previewReports, fmt.Sprintf("%d/%d", done, total)) },
 	)
 	if err != nil {

@@ -268,10 +268,8 @@ func TestNormativeEstimateSamplesDeterministically(t *testing.T) {
 
 	assertSamplesThePlan(t, points, kernel.Units, first, second, 4, 5)
 
-	// The chain walks its receivers on one goroutine, whatever the caller
-	// asked for.
-	if first.Inputs.Workers != 1 || first.Inputs.Units != int64(12*len(receivers)) {
-		t.Fatalf("inputs %+v, want 1 worker and 12 units per receiver", first.Inputs)
+	if first.Inputs.Workers != 4 || first.Inputs.Units != int64(12*len(receivers)) {
+		t.Fatalf("inputs %+v, want 4 workers and 12 units per receiver", first.Inputs)
 	}
 
 	wantCounts := map[string]int{
@@ -316,8 +314,8 @@ func TestPreviewEstimateSamplesDeterministically(t *testing.T) {
 
 	assertSamplesThePlan(t, points, kernel.Units, first, second, 4, 5)
 
-	if first.Inputs.Workers != 1 || first.Inputs.Units != int64(len(sources)*len(receivers)) {
-		t.Fatalf("inputs %+v, want 1 worker and one unit per source and receiver", first.Inputs)
+	if first.Inputs.Workers != 4 || first.Inputs.Units != int64(len(sources)*len(receivers)) {
+		t.Fatalf("inputs %+v, want 4 workers and one unit per source and receiver", first.Inputs)
 	}
 
 	if first.Inputs.Counts["rail_sources"] != len(sources) || first.Inputs.Counts["subsegments"] < len(sources)*60 {

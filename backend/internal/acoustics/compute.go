@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/aconiq/backend/internal/geo"
+	"github.com/aconiq/backend/internal/workpool"
 )
 
 // PeriodLevelsFunc computes the day/evening/night levels one receiver sees from
@@ -35,7 +36,7 @@ func ComputeReceiverOutputs[S any](
 	sources []S,
 	periodLevels PeriodLevelsFunc[S],
 ) ([]ReceiverOutput, error) {
-	return ComputeReceiverOutputsProgress(ctx, receivers, sources, periodLevels, nil)
+	return ComputeReceiverOutputsProgress(ctx, receivers, sources, periodLevels, 1, nil)
 }
 
 // ComputeReceiverOutputsProgress is ComputeReceiverOutputs that also reports
@@ -46,49 +47,55 @@ func ComputeReceiverOutputs[S any](
 // that succeeds. A walk that fails or is cancelled stops reporting at the last
 // receiver it completed. A nil progress reports nothing.
 //
-// The walk is sequential, so the calls come from the calling goroutine and
-// never overlap. The report is read by nothing in the walk, so it cannot move
-// a level: the outputs are those ComputeReceiverOutputs returns, bit for bit.
+// workers is how many goroutines walk the receivers, one meaning the calling
+// one. Neither it nor the report can move a level: receivers are independent
+// of each other and nothing in the walk reads the report, so the outputs — and
+// the error of a walk that fails — are those ComputeReceiverOutputs returns,
+// bit for bit (workpool.Walk). periodLevels is called from every worker and
+// must write nothing the others read. The reports never overlap, but on more
+// than one worker they come from the workers' goroutines.
 func ComputeReceiverOutputsProgress[S any](
 	ctx context.Context,
 	receivers []geo.PointReceiver,
 	sources []S,
 	periodLevels PeriodLevelsFunc[S],
+	workers int,
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
 	if len(receivers) == 0 {
 		return nil, errors.New("at least one receiver is required")
 	}
 
-	outputs := make([]ReceiverOutput, 0, len(receivers))
+	compute := func(index int) (ReceiverOutput, error) {
+		receiver := receivers[index]
 
-	for _, receiver := range receivers {
 		err := ctx.Err()
 		if err != nil {
-			return nil, fmt.Errorf("compute receiver %q: %w", receiver.ID, err)
+			return ReceiverOutput{}, fmt.Errorf("compute receiver %q: %w", receiver.ID, err)
 		}
 
 		if receiver.ID == "" {
-			return nil, errors.New("receiver id is required")
+			return ReceiverOutput{}, errors.New("receiver id is required")
 		}
 
 		if !receiver.Point.IsFinite() {
-			return nil, fmt.Errorf("receiver %q coordinates are not finite", receiver.ID)
+			return ReceiverOutput{}, fmt.Errorf("receiver %q coordinates are not finite", receiver.ID)
 		}
 
 		levels, err := periodLevels(receiver, sources)
 		if err != nil {
-			return nil, err
+			return ReceiverOutput{}, err
 		}
 
-		outputs = append(outputs, ReceiverOutput{
+		return ReceiverOutput{
 			Receiver:   receiver,
 			Indicators: levels.ToReceiverIndicators(),
-		})
+		}, nil
+	}
 
-		if progress != nil {
-			progress(len(outputs), len(receivers))
-		}
+	outputs, err := workpool.Walk(len(receivers), workers, func() workpool.Func[ReceiverOutput] { return compute }, progress)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	return outputs, nil

@@ -9,7 +9,7 @@ type Schedule int
 
 const (
 	// SchedulePull is the native pool: workers pull the next chunk, in index
-	// order, as they finish one (rls19road.ComputeReceiverOutputsParallel).
+	// order, as they finish one (workpool.Walk).
 	SchedulePull Schedule = iota
 
 	// ScheduleSharded is the browser pool: chunk c belongs to shard

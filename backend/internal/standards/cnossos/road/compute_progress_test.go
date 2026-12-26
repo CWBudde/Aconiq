@@ -32,7 +32,7 @@ func TestComputeReceiverOutputsProgressMatchesContextAndReportsEachReceiver(t *t
 
 	var calls []progressCall
 
-	got, err := ComputeReceiverOutputsProgress(t.Context(), progressReceivers(), sources, DefaultPropagationConfig(),
+	got, err := ComputeReceiverOutputsProgress(t.Context(), progressReceivers(), sources, DefaultPropagationConfig(), 1,
 		func(done, total int) { calls = append(calls, progressCall{done, total}) })
 	if err != nil {
 		t.Fatalf("ComputeReceiverOutputsProgress: %v", err)
@@ -60,7 +60,7 @@ func TestComputeReceiverOutputsProgressStopsOnCancellation(t *testing.T) {
 
 	// Cancelling from the first report must stop the walk before the second
 	// receiver, with no outputs and no further report.
-	outputs, err := ComputeReceiverOutputsProgress(ctx, progressReceivers(), []RoadSource{sampleSource()}, DefaultPropagationConfig(),
+	outputs, err := ComputeReceiverOutputsProgress(ctx, progressReceivers(), []RoadSource{sampleSource()}, DefaultPropagationConfig(), 1,
 		func(done, total int) {
 			calls = append(calls, progressCall{done, total})
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/aconiq/backend/internal/geo"
+	"github.com/aconiq/backend/internal/workpool"
 )
 
 // errNoReceivers is how a run, and its estimate, refuse an empty receiver set.
@@ -110,44 +111,48 @@ func ComputeReceiverOutputs(receivers []geo.PointReceiver, sources []PointSource
 // ctx is done it stops before the next source→receiver path, inside the
 // receiver it is computing, and returns ctx.Err().
 func ComputeReceiverOutputsContext(ctx context.Context, receivers []geo.PointReceiver, sources []PointSource, cfg PropagationConfig) ([]ReceiverOutput, error) {
-	return ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, nil)
+	return ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, 1, nil)
 }
 
 // ComputeReceiverOutputsProgress is ComputeReceiverOutputsContext that also
 // reports (receivers done, receivers in total) after each receiver, the shape
 // road.ProgressFunc documents. A nil progress reports nothing. The report is
 // read by nothing in the walk, so it cannot move a level.
+//
+// workers is how many goroutines walk the receivers. Every receiver is computed
+// on its own from inputs the walk only reads, so the outputs, and the error of a
+// walk that fails, are the same for any number of them (workpool.Walk).
 func ComputeReceiverOutputsProgress(
 	ctx context.Context,
 	receivers []geo.PointReceiver,
 	sources []PointSource,
 	cfg PropagationConfig,
+	workers int,
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
 	if len(receivers) == 0 {
 		return nil, errNoReceivers
 	}
 
-	outputs := make([]ReceiverOutput, 0, len(receivers))
-	for _, receiver := range receivers {
+	compute := func(index int) (ReceiverOutput, error) {
+		receiver := receivers[index]
+
 		err := ctx.Err()
 		if err != nil {
-			return nil, fmt.Errorf("receiver %q: %w", receiver.ID, err)
+			return ReceiverOutput{}, fmt.Errorf("receiver %q: %w", receiver.ID, err)
 		}
 
 		indicators, err := computeReceiverIndicators(ctx, receiver, sources, cfg)
 		if err != nil {
-			return nil, fmt.Errorf("receiver %q: %w", receiver.ID, err)
+			return ReceiverOutput{}, fmt.Errorf("receiver %q: %w", receiver.ID, err)
 		}
 
-		outputs = append(outputs, ReceiverOutput{
-			Receiver:   receiver,
-			Indicators: indicators,
-		})
+		return ReceiverOutput{Receiver: receiver, Indicators: indicators}, nil
+	}
 
-		if progress != nil {
-			progress(len(outputs), len(receivers))
-		}
+	outputs, err := workpool.Walk(len(receivers), workers, func() workpool.Func[ReceiverOutput] { return compute }, progress)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	return outputs, nil

@@ -92,8 +92,8 @@ func cnossosRoadModule() Module {
 			parseOptions:   parseCnossosRoadRunOptions,
 			extract:        extractCnossosRoadSources,
 			buildReceivers: buildCnossosRoadReceivers,
-			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosroad.RoadSource, options cnossosRoadRunOptions, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
-				return cnossosroad.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), progress)
+			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosroad.RoadSource, options cnossosRoadRunOptions, workers int, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
+				return cnossosroad.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), workers, progress)
 			},
 			persist: cnossosRoadResults.persist,
 		}.run,
@@ -122,8 +122,8 @@ func cnossosRailModule() Module {
 			parseOptions:   parseCnossosRailRunOptions,
 			extract:        extractCnossosRailSources,
 			buildReceivers: buildCnossosRailReceivers,
-			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosrail.RailSource, options cnossosRailRunOptions, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
-				return cnossosrail.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), progress)
+			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosrail.RailSource, options cnossosRailRunOptions, workers int, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
+				return cnossosrail.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), workers, progress)
 			},
 			persist: cnossosRailResults.persist,
 		}.run,
@@ -152,8 +152,8 @@ func cnossosIndustryModule() Module {
 			parseOptions:   parseCnossosIndustryRunOptions,
 			extract:        extractCnossosIndustrySources,
 			buildReceivers: buildCnossosIndustryReceivers,
-			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosindustry.IndustrySource, options cnossosIndustryRunOptions, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
-				return cnossosindustry.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), progress)
+			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosindustry.IndustrySource, options cnossosIndustryRunOptions, workers int, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
+				return cnossosindustry.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), workers, progress)
 			},
 			persist: cnossosIndustryResults.persist,
 		}.run,
@@ -182,8 +182,8 @@ func cnossosAircraftModule() Module {
 			parseOptions:   parseCnossosAircraftRunOptions,
 			extract:        extractCnossosAircraftSources,
 			buildReceivers: buildCnossosAircraftReceivers,
-			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosaircraft.AircraftSource, options cnossosAircraftRunOptions, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
-				return cnossosaircraft.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), progress)
+			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosaircraft.AircraftSource, options cnossosAircraftRunOptions, workers int, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
+				return cnossosaircraft.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), workers, progress)
 			},
 			persist: cnossosAircraftResults.persist,
 		}.run,
@@ -217,8 +217,8 @@ func bubRailModule() Module {
 			parseOptions:   parseBUBRailRunOptions,
 			extract:        extractCnossosRailSources,
 			buildReceivers: buildCnossosRailReceivers,
-			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosrail.RailSource, options bubRailRunOptions, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
-				return bubrail.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), progress)
+			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosrail.RailSource, options bubRailRunOptions, workers int, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
+				return bubrail.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), workers, progress)
 			},
 			persist: bubRailResults.persist,
 		}.run,
@@ -248,8 +248,8 @@ func bubIndustryModule() Module {
 			parseOptions:   parseBUBIndustryRunOptions,
 			extract:        extractCnossosIndustrySources,
 			buildReceivers: buildCnossosIndustryReceivers,
-			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosindustry.IndustrySource, options bubIndustryRunOptions, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
-				return bubindustry.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), progress)
+			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosindustry.IndustrySource, options bubIndustryRunOptions, workers int, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
+				return bubindustry.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), workers, progress)
 			},
 			persist: bubIndustryResults.persist,
 		}.run,
@@ -281,8 +281,8 @@ func bubRoadModule() Module {
 			parseOptions:   parseBUBRoadRunOptions,
 			extract:        extractBUBRoadSources,
 			buildReceivers: buildBUBRoadReceivers,
-			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []bubroad.RoadSource, options bubRoadRunOptions, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
-				return bubroad.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), progress)
+			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []bubroad.RoadSource, options bubRoadRunOptions, workers int, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
+				return bubroad.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), workers, progress)
 			},
 			persist: bubRoadResults.persist,
 		}.run,
@@ -315,8 +315,8 @@ func bufAircraftModule() Module {
 			parseOptions:   parseBUFAircraftRunOptions,
 			extract:        extractBUFAircraftSources,
 			buildReceivers: buildBUFAircraftReceivers,
-			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosaircraft.AircraftSource, options bufAircraftRunOptions, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
-				return bufaircraft.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), progress)
+			compute: func(ctx context.Context, receivers []geo.PointReceiver, sources []cnossosaircraft.AircraftSource, options bufAircraftRunOptions, workers int, progress func(done, total int)) ([]acoustics.ReceiverOutput, error) {
+				return bufaircraft.ComputeReceiverOutputsProgress(ctx, receivers, sources, options.PropagationConfig(), workers, progress)
 			},
 			persist: bufAircraftResults.persist,
 		}.run,
