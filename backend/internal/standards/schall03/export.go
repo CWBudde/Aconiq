@@ -1,38 +1,23 @@
 package schall03
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 
+	"github.com/aconiq/backend/internal/acoustics"
+	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/results"
 )
 
 // ExportOutputs describes written files for receiver table and raster output.
-type ExportOutputs struct {
-	ReceiverJSONPath string
-	ReceiverCSVPath  string
-	RasterMetaPath   string
-	RasterDataPath   string
-}
+type ExportOutputs = acoustics.ExportOutputs
 
-// ExportResultBundle exports receiver table and raster outputs.
+// ExportResultBundle exports receiver table and raster outputs. The raster
+// keeps the totals: the shares of a yard run are in the receiver table.
 func ExportResultBundle(baseDir string, outputs []ReceiverOutput, grid results.GridLayout) (ExportOutputs, error) {
-	if baseDir == "" {
-		return ExportOutputs{}, errors.New("base dir is required")
-	}
-
-	if len(outputs) == 0 {
-		return ExportOutputs{}, errors.New("at least one receiver output is required")
-	}
-
-	if grid.Width <= 0 || grid.Height <= 0 {
-		return ExportOutputs{}, errors.New("grid dimensions must be > 0")
-	}
-
-	if grid.Width*grid.Height != len(outputs) {
-		return ExportOutputs{}, fmt.Errorf("grid dimensions (%dx%d) do not match receiver output count (%d)", grid.Width, grid.Height, len(outputs))
+	// Checked before the shares, which are read off the outputs.
+	err := acoustics.CheckResultBundle(baseDir, StandardID, len(outputs), grid)
+	if err != nil {
+		return ExportOutputs{}, fmt.Errorf("%w", err)
 	}
 
 	rangier, err := outputsCarryShares(outputs)
@@ -40,76 +25,20 @@ func ExportResultBundle(baseDir string, outputs []ReceiverOutput, grid results.G
 		return ExportOutputs{}, err
 	}
 
-	err = os.MkdirAll(baseDir, 0o750)
+	exported, err := acoustics.ExportResultBundle(baseDir, acoustics.ResultBundle{
+		StandardID: StandardID,
+		Indicators: IndicatorOrder(rangier),
+		Bands:      []string{IndicatorLrDay, IndicatorLrNight},
+		Receivers:  len(outputs),
+		Receiver: func(index int) (geo.PointReceiver, map[string]float64) {
+			return outputs[index].Receiver, outputs[index].Indicators.Values()
+		},
+	}, grid)
 	if err != nil {
-		return ExportOutputs{}, fmt.Errorf("create output directory: %w", err)
+		return ExportOutputs{}, fmt.Errorf("%w", err)
 	}
 
-	indicators := IndicatorOrder(rangier)
-
-	table := results.ReceiverTable{
-		IndicatorOrder: indicators,
-		Units:          results.UniformUnits(indicators, results.UnitDecibel),
-		Records:        make([]results.ReceiverRecord, 0, len(outputs)),
-	}
-	for _, output := range outputs {
-		table.Records = append(table.Records, results.ReceiverRecord{
-			ID:      output.Receiver.ID,
-			X:       output.Receiver.Point.X,
-			Y:       output.Receiver.Point.Y,
-			HeightM: output.Receiver.HeightM,
-			Values:  output.Indicators.Values(),
-		})
-	}
-
-	receiverJSONPath := filepath.Join(baseDir, "receivers.json")
-	receiverCSVPath := filepath.Join(baseDir, "receivers.csv")
-
-	err = results.SaveReceiverTableJSON(receiverJSONPath, table)
-	if err != nil {
-		return ExportOutputs{}, fmt.Errorf("save receiver table json %s: %w", receiverJSONPath, err)
-	}
-
-	err = results.SaveReceiverTableCSV(receiverCSVPath, table)
-	if err != nil {
-		return ExportOutputs{}, fmt.Errorf("save receiver table csv %s: %w", receiverCSVPath, err)
-	}
-
-	// The raster keeps the totals: the shares are in the receiver table.
-	rasterBands := []string{IndicatorLrDay, IndicatorLrNight}
-
-	raster, err := results.NewRaster(results.RasterMetadata{
-		Width:     grid.Width,
-		Height:    grid.Height,
-		Bands:     2,
-		NoData:    -9999,
-		Units:     results.UniformUnits(rasterBands, results.UnitDecibel),
-		BandNames: rasterBands,
-		CRS:       grid.CRS,
-		Geo:       grid.Geo,
-	})
-	if err != nil {
-		return ExportOutputs{}, fmt.Errorf("create raster: %w", err)
-	}
-
-	for index, output := range outputs {
-		err := raster.SetReceiver(grid, index, output.Indicators.LrDay, output.Indicators.LrNight)
-		if err != nil {
-			return ExportOutputs{}, fmt.Errorf("set raster: %w", err)
-		}
-	}
-
-	persistence, err := results.SaveRaster(filepath.Join(baseDir, StandardID), raster)
-	if err != nil {
-		return ExportOutputs{}, fmt.Errorf("save raster %s: %w", StandardID, err)
-	}
-
-	return ExportOutputs{
-		ReceiverJSONPath: receiverJSONPath,
-		ReceiverCSVPath:  receiverCSVPath,
-		RasterMetaPath:   persistence.MetadataPath,
-		RasterDataPath:   persistence.DataPath,
-	}, nil
+	return exported, nil
 }
 
 // outputsCarryShares reports whether the outputs carry the Strecke and
