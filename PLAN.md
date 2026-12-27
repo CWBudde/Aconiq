@@ -1332,18 +1332,23 @@ Adding a standard means writing its package and that registration.
       This entry said "20 files" and "zero package-level sentinels". It was 69 files, and
       several packages had sentinels already. The one-off messages stay plain text on purpose.
 - [ ] **Correct the wrong exit codes and HTTP statuses**, in one PR with a changelog entry, before
-      the first tag (owner, 2026-12-22). Each of these is pinned as it is today: - A model value only the kernel refuses (negative speed, source below ground, unknown road
-      class, a building of no floors) exits 1 in `cnossos-*`, `bub-*`, `beb-exposure` and
-      `iso9613`; `rls19-road` and `schall03` exit 2. Over `POST /runs/estimate` the same is a 500
-      `run_failed`. - Every refusal of the API's run child is a 400 `user_input_error`, a missing model, model
-      file or terrain included; `GET /model` answers a missing model with 404 `model_not_found`. - An unknown flag or command, `import --from-soundplan` on a missing directory and
-      `run --model <directory>` exit 1. - A damaged stored model is a 500 "request failed" on `POST /facades/windows` and a 500 on
-      `GET /model`; the CLI treats it as a validation error. A damaged manifest is a 400
-      `validation_error`, though the request is not at fault. - The kind of a failing Overpass server is still open (see the decisions list above).
-      Found beside them, and not about codes: `export --format contour-geojson` on a run without a
-      raster and `import --traffic` with an empty CSV both exit 0; a missing `.gpkg` reports "out of
-      memory (14)"; `bub-rail` and `bub-industry` print "compute receiver outputs:" twice; and which of
-      several unknown run parameters is named depends on map order.
+      the first tag (owner, 2026-12-22). The `failure_behaviour_*` tables pin each as it is today.
+  - [ ] A model value only the kernel refuses (negative speed, source below ground, unknown road
+        class, a building of no floors) exits 1 in `cnossos-*`, `bub-*`, `beb-exposure` and
+        `iso9613`; `rls19-road` and `schall03` exit 2. Over `POST /runs/estimate` the same is a 500
+        `run_failed`.
+  - [ ] Every refusal of the API's run child is a 400 `user_input_error`, a missing model, model
+        file or terrain included; `GET /model` answers a missing model with 404 `model_not_found`.
+  - [ ] An unknown flag or command, `import --from-soundplan` on a missing directory and
+        `run --model <directory>` exit 1.
+  - [ ] A damaged stored model is a 500 "request failed" on `POST /facades/windows` and a 500 on
+        `GET /model`; the CLI treats it as a validation error. A damaged manifest is a 400
+        `validation_error`, though the request is not at fault.
+  - [ ] The kind of a failing Overpass server, an open owner decision (listed at the top).
+- [ ] **Small oddities found while pinning the failures** (2026-12-27, #183): `export --format contour-geojson` on a run without a raster and `import --traffic`
+      with an empty CSV both exit 0; a missing `.gpkg` reports "out of memory (14)"; `bub-rail` and
+      `bub-industry` print "compute receiver outputs:" twice; and which of several unknown run
+      parameters is named depends on map order.
 - [x] **The export panics on a user-supplied CRS are errors.** (2026-09-19, #74)
       Three constraints are live. **The refusal sits at the export boundary, not at `init`**: what
       a project may contain is unchanged, so `init --crs EPSG:102100` and `run` still succeed and
