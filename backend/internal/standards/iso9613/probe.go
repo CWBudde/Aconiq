@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/runestimate"
 )
@@ -67,7 +68,7 @@ func Estimate(
 // alike for all of them, so checking them with the first one decides it.
 func checkRunInputs(receivers []geo.PointReceiver, sources []PointSource, cfg PropagationConfig) error {
 	if len(receivers) == 0 {
-		return errNoReceivers
+		return acoustics.ErrNoReceivers
 	}
 
 	err := checkReceiverInputs(receivers[0], sources, cfg)

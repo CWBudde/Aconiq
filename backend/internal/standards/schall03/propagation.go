@@ -471,11 +471,11 @@ func checkPreviewReceiver(receiver geo.Point2D, sources []RailSource, cfg Propag
 	}
 
 	if !receiver.IsFinite() {
-		return errors.New("receiver is not finite")
+		return acoustics.ErrReceiverNotFinite
 	}
 
 	if len(sources) == 0 {
-		return errors.New("at least one source is required")
+		return acoustics.ErrNoSources
 	}
 
 	return nil

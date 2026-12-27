@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aconiq/backend/internal/acoustics"
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 )
 
@@ -121,7 +122,7 @@ func PrepareScene(sources []RoadSource, barriers []Barrier, cfg PropagationConfi
 // nothing below reads it.
 func prepareScene(sources []RoadSource, barriers []Barrier, cfg PropagationConfig) (*Scene, error) {
 	if len(sources) == 0 && len(cfg.ParkingSources) == 0 {
-		return nil, errors.New("at least one road source or parking source is required")
+		return nil, domainerrors.Mark(errors.New("at least one road source or parking source is required"), acoustics.ErrNoSources)
 	}
 
 	effectiveBarriers := buildingBarriers(barriers, cfg.Buildings)
@@ -257,12 +258,8 @@ func prepareSource(source RoadSource, cfg PropagationConfig) (preparedSource, er
 // would not be one.
 func ValidateReceivers(receivers []geo.PointReceiver, cfg PropagationConfig) error {
 	for _, receiver := range receivers {
-		if receiver.ID == "" {
-			return errors.New("receiver id is required")
-		}
-
-		if !receiver.Point.IsFinite() {
-			return fmt.Errorf("receiver %q coordinates are not finite", receiver.ID)
+		if err := acoustics.CheckReceiver(receiver); err != nil {
+			return fmt.Errorf("%w", err)
 		}
 
 		receiverCfg := cfg.forReceiver(receiver)
@@ -315,7 +312,7 @@ func PrepareSceneForContext(
 	cfg PropagationConfig,
 ) (*Scene, error) {
 	if len(receivers) == 0 {
-		return nil, errors.New("at least one receiver is required")
+		return nil, acoustics.ErrNoReceivers
 	}
 
 	// The first receiver's config, as computeReceivers would have used it. Of
@@ -349,7 +346,7 @@ func (s *Scene) ComputeReceiverLevels(receiver geo.Point2D, cfg PropagationConfi
 	}
 
 	if !receiver.IsFinite() {
-		return PeriodLevels{}, errors.New("receiver is not finite")
+		return PeriodLevels{}, acoustics.ErrReceiverNotFinite
 	}
 
 	return s.receiverLevels(receiver, cfg)
@@ -412,7 +409,7 @@ func (w *Walker) computeReceiversCounted(
 	counter *progressCounter,
 ) ([]ReceiverOutput, error) {
 	if len(receivers) == 0 {
-		return nil, errors.New("at least one receiver is required")
+		return nil, acoustics.ErrNoReceivers
 	}
 
 	return computeReceivers(ctx, receivers, cfg, func(PropagationConfig) (*Scene, error) {
@@ -429,7 +426,7 @@ func (s *Scene) computeReceiversCounted(
 	counter *progressCounter,
 ) ([]ReceiverOutput, error) {
 	if len(receivers) == 0 {
-		return nil, errors.New("at least one receiver is required")
+		return nil, acoustics.ErrNoReceivers
 	}
 
 	return computeReceivers(ctx, receivers, cfg, func(PropagationConfig) (*Scene, error) {
@@ -617,7 +614,7 @@ func computeReceiverOutputsCounted(
 	counter *progressCounter,
 ) ([]ReceiverOutput, error) {
 	if len(receivers) == 0 {
-		return nil, errors.New("at least one receiver is required")
+		return nil, acoustics.ErrNoReceivers
 	}
 
 	return computeReceivers(ctx, receivers, cfg, func(first PropagationConfig) (*Scene, error) {
@@ -659,12 +656,9 @@ func computeReceivers(
 			return nil, fmt.Errorf("compute receiver %q: %w", receiver.ID, err)
 		}
 
-		if receiver.ID == "" {
-			return nil, errors.New("receiver id is required")
-		}
-
-		if !receiver.Point.IsFinite() {
-			return nil, fmt.Errorf("receiver %q coordinates are not finite", receiver.ID)
+		err = acoustics.CheckReceiver(receiver)
+		if err != nil {
+			return nil, fmt.Errorf("%w", err)
 		}
 
 		receiverCfg := cfg.forReceiver(receiver)

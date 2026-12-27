@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 )
 
 // Registry stores standard descriptors by standard ID.
@@ -58,7 +60,7 @@ func (r Registry) Resolve(standardID string, version string, profile string) (Re
 
 	descriptor, ok := r.descriptors[standardID]
 	if !ok {
-		return ResolvedProfile{}, fmt.Errorf("unknown standard %q", standardID)
+		return ResolvedProfile{}, domainerrors.Mark(fmt.Errorf("unknown standard %q", standardID), ErrUnknownStandard)
 	}
 
 	return descriptor.ResolveVersionProfile(version, profile)

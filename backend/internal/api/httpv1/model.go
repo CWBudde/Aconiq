@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 
-	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/projectfs"
@@ -182,8 +181,7 @@ func modelInCRS(raw []byte, projectCRS string, target string) (json.RawMessage, 
 // cannot tell apart from a genuinely missing project. A dedicated code lets the
 // frontend distinguish "no project" from "no model yet".
 func writeModelNotFound(w http.ResponseWriter, err error) bool {
-	var appErr *domainerrors.AppError
-	if !stderrors.As(err, &appErr) || appErr.Kind != domainerrors.KindNotFound {
+	if !stderrors.Is(err, projectfs.ErrNoModel) {
 		return false
 	}
 
@@ -328,8 +326,7 @@ func (h Handler) keepStoredCoordinates(model modelgeojson.Model, projectCRS, req
 
 	raw, err := h.store.ReadModel()
 	if err != nil {
-		var appErr *domainerrors.AppError
-		if stderrors.As(err, &appErr) && appErr.Kind == domainerrors.KindNotFound {
+		if stderrors.Is(err, projectfs.ErrNoModel) {
 			return model, nil
 		}
 

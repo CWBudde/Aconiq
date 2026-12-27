@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 )
@@ -92,7 +93,7 @@ func extractSources[T, P any](model modelgeojson.Model, supportedSourceTypes []s
 	}
 
 	if len(sources) == 0 {
-		return nil, domainerrors.New(domainerrors.KindValidation, spec.scope, spec.emptyMessage, nil)
+		return nil, domainerrors.Mark(domainerrors.New(domainerrors.KindValidation, spec.scope, spec.emptyMessage, nil), acoustics.ErrNoSources)
 	}
 
 	return sources, nil

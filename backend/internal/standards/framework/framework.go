@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 )
 
 // ParameterKind defines the scalar type accepted for one run parameter.
@@ -176,7 +178,7 @@ func (d StandardDescriptor) ResolveVersionProfile(versionName string, profileNam
 	}
 
 	if resolvedVersion == nil {
-		return ResolvedProfile{}, fmt.Errorf("standard %q does not provide version %q", d.ID, versionName)
+		return ResolvedProfile{}, domainerrors.Mark(fmt.Errorf("standard %q does not provide version %q", d.ID, versionName), ErrUnknownVersion)
 	}
 
 	if profileName == "" {
@@ -193,7 +195,7 @@ func (d StandardDescriptor) ResolveVersionProfile(versionName string, profileNam
 	}
 
 	if resolvedProfile == nil {
-		return ResolvedProfile{}, fmt.Errorf("standard %q version %q does not provide profile %q", d.ID, versionName, profileName)
+		return ResolvedProfile{}, domainerrors.Mark(fmt.Errorf("standard %q version %q does not provide profile %q", d.ID, versionName, profileName), ErrUnknownProfile)
 	}
 
 	return ResolvedProfile{
@@ -226,7 +228,7 @@ func (s ParameterSchema) NormalizeAndValidate(raw map[string]string) (map[string
 
 	for key := range raw {
 		if _, ok := known[key]; !ok {
-			return nil, fmt.Errorf("unknown run parameter %q", key)
+			return nil, domainerrors.Mark(fmt.Errorf("unknown run parameter %q", key), ErrInvalidParameter)
 		}
 	}
 
@@ -244,7 +246,7 @@ func (s ParameterSchema) NormalizeAndValidate(raw map[string]string) (map[string
 
 		if !provided || value == "" {
 			if param.Required {
-				return nil, fmt.Errorf("missing required run parameter %q", param.Name)
+				return nil, domainerrors.Mark(fmt.Errorf("missing required run parameter %q", param.Name), ErrInvalidParameter)
 			}
 
 			continue
@@ -252,7 +254,7 @@ func (s ParameterSchema) NormalizeAndValidate(raw map[string]string) (map[string
 
 		checked, err := validateScalar(param, value)
 		if err != nil {
-			return nil, fmt.Errorf("parameter %q: %w", param.Name, err)
+			return nil, domainerrors.Mark(fmt.Errorf("parameter %q: %w", param.Name, err), ErrInvalidParameter)
 		}
 
 		normalized[param.Name] = checked

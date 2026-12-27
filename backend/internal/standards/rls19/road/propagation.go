@@ -351,7 +351,7 @@ func ComputeReceiverLevels(receiver geo.Point2D, sources []RoadSource, barriers 
 	}
 
 	if !receiver.IsFinite() {
-		return PeriodLevels{}, errors.New("receiver is not finite")
+		return PeriodLevels{}, acoustics.ErrReceiverNotFinite
 	}
 
 	scene, err := prepareScene(sources, barriers, cfg)

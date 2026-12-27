@@ -211,7 +211,7 @@ func (s Store) Load() (project.Project, error) {
 	payload, err := os.ReadFile(s.manifestPath())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return project.Project{}, domainerrors.New(domainerrors.KindNotFound, "projectfs.Load", fmt.Sprintf("project is not initialized (%s missing)", s.manifestPath()), err)
+			return project.Project{}, domainerrors.New(domainerrors.KindNotFound, "projectfs.Load", fmt.Sprintf("project is not initialized (%s missing)", s.manifestPath()), domainerrors.Mark(err, ErrNotInitialized))
 		}
 
 		return project.Project{}, domainerrors.New(domainerrors.KindInternal, "projectfs.Load", "read project manifest", err)

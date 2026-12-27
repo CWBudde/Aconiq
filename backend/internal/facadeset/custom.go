@@ -3,6 +3,7 @@ package facadeset
 import (
 	"fmt"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -60,8 +61,8 @@ func Custom(receivers []geo.PointReceiver, model modelgeojson.Model) (Listed, in
 	}
 
 	if len(listed.Receivers) == 0 {
-		return Listed{}, 0, domainerrors.New(domainerrors.KindUserInput, op,
-			"custom receiver mode found no receiver to compute at: every receiver in the model is rejected", nil)
+		return Listed{}, 0, domainerrors.Mark(domainerrors.New(domainerrors.KindUserInput, op,
+			"custom receiver mode found no receiver to compute at: every receiver in the model is rejected", nil), acoustics.ErrNoReceivers)
 	}
 
 	return listed, rejected, nil

@@ -7,6 +7,8 @@ import (
 	"math"
 	"sort"
 
+	"github.com/aconiq/backend/internal/acoustics"
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/standards/bub/road"
 	bufaircraft "github.com/aconiq/backend/internal/standards/buf/aircraft"
@@ -74,7 +76,7 @@ func ComputeOutputsProgress(
 ) ([]BuildingExposureOutput, Summary, error) {
 	return computeOutputs(buildings, cfg, receiverHeightM, func(receivers []geo.PointReceiver) (map[string]levelIndicators, error) {
 		if len(roads) == 0 {
-			return nil, errors.New("at least one road source is required")
+			return nil, domainerrors.Mark(errors.New("at least one road source is required"), acoustics.ErrNoSources)
 		}
 
 		roadOutputs, err := road.ComputeReceiverOutputsProgress(ctx, receivers, roads, propagation, workers, progress)
@@ -113,7 +115,7 @@ func ComputeOutputsFromAircraftProgress(
 ) ([]BuildingExposureOutput, Summary, error) {
 	return computeOutputs(buildings, cfg, receiverHeightM, func(receivers []geo.PointReceiver) (map[string]levelIndicators, error) {
 		if len(aircraftSources) == 0 {
-			return nil, errors.New("at least one aircraft source is required")
+			return nil, domainerrors.Mark(errors.New("at least one aircraft source is required"), acoustics.ErrNoSources)
 		}
 
 		aircraftOutputs, err := bufaircraft.ComputeReceiverOutputsProgress(ctx, receivers, aircraftSources, propagation, workers, progress)

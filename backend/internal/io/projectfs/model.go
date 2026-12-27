@@ -75,7 +75,7 @@ func (s Store) ReadModel() ([]byte, error) {
 	raw, err := os.ReadFile(s.ModelArtifactPaths().Normalized)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, domainerrors.New(domainerrors.KindNotFound, "projectfs.ReadModel", "no model has been saved", err)
+			return nil, domainerrors.New(domainerrors.KindNotFound, "projectfs.ReadModel", "no model has been saved", domainerrors.Mark(err, ErrNoModel))
 		}
 
 		return nil, domainerrors.New(domainerrors.KindInternal, "projectfs.ReadModel", "read normalized model", err)
@@ -117,7 +117,7 @@ func (s Store) ModelHash() (string, error) {
 	sum, err := hashFile(s.ModelArtifactPaths().Normalized)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", domainerrors.New(domainerrors.KindNotFound, "projectfs.ModelHash", "no model has been saved", err)
+			return "", domainerrors.New(domainerrors.KindNotFound, "projectfs.ModelHash", "no model has been saved", domainerrors.Mark(err, ErrNoModel))
 		}
 
 		return "", domainerrors.New(domainerrors.KindInternal, "projectfs.ModelHash", "hash normalized model", err)

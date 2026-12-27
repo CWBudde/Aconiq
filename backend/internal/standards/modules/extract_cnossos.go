@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -303,7 +304,7 @@ func extractCnossosIndustrySources(model modelgeojson.Model, options cnossosIndu
 	}
 
 	if len(sources) == 0 {
-		return nil, domainerrors.New(domainerrors.KindValidation, "cli.extractCnossosIndustrySources", "model does not contain any supported point/area source features", nil)
+		return nil, domainerrors.Mark(domainerrors.New(domainerrors.KindValidation, "cli.extractCnossosIndustrySources", "model does not contain any supported point/area source features", nil), acoustics.ErrNoSources)
 	}
 
 	return sources, nil

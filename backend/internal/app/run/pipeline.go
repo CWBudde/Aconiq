@@ -315,12 +315,12 @@ func Resolve(req Request) (Resolved, error) {
 
 	standard, err := registry.Resolve(req.StandardID, req.StandardVersion, req.StandardProfile)
 	if err != nil {
-		return Resolved{}, domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil)
+		return Resolved{}, domainerrors.Mark(domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil), err)
 	}
 
 	params, err := standard.RunParameterSchema.NormalizeAndValidate(req.Params)
 	if err != nil {
-		return Resolved{}, domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil)
+		return Resolved{}, domainerrors.Mark(domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil), err)
 	}
 
 	// A tier whose levels are invented may not be run by accident.

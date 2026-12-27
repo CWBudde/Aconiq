@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -51,7 +52,9 @@ func ExplicitReceivers(model modelgeojson.Model) ([]geo.PointReceiver, error) {
 
 		point, err := ParsePointCoordinate(feature.Coordinates)
 		if err != nil {
-			return nil, domainerrors.New(domainerrors.KindValidation, "cli.extractExplicitReceivers", fmt.Sprintf("receiver %q: %v", feature.ID, err), nil)
+			return nil, domainerrors.Mark(
+				domainerrors.New(domainerrors.KindValidation, "cli.extractExplicitReceivers", fmt.Sprintf("receiver %q: %v", feature.ID, err), nil), err,
+			)
 		}
 
 		receivers = append(receivers, geo.PointReceiver{
@@ -63,7 +66,7 @@ func ExplicitReceivers(model modelgeojson.Model) ([]geo.PointReceiver, error) {
 	}
 
 	if len(receivers) == 0 {
-		return nil, domainerrors.New(domainerrors.KindUserInput, "cli.extractExplicitReceivers", "custom receiver mode requires at least one explicit receiver in the model", nil)
+		return nil, domainerrors.Mark(domainerrors.New(domainerrors.KindUserInput, "cli.extractExplicitReceivers", "custom receiver mode requires at least one explicit receiver in the model", nil), acoustics.ErrNoReceivers)
 	}
 
 	return receivers, nil
@@ -92,8 +95,8 @@ func calcAreaExtent(model modelgeojson.Model) (*geo.BBox, error) {
 
 		rings, err := ParsePolygonCoordinates(feature.Coordinates)
 		if err != nil {
-			return nil, domainerrors.New(domainerrors.KindValidation, "cli.calcAreaExtent",
-				fmt.Sprintf("calculation area %q: %v", feature.ID, err), nil)
+			return nil, domainerrors.Mark(domainerrors.New(domainerrors.KindValidation, "cli.calcAreaExtent",
+				fmt.Sprintf("calculation area %q: %v", feature.ID, err), nil), err)
 		}
 
 		bbox, ok := geo.BBoxFromPolygon(rings)

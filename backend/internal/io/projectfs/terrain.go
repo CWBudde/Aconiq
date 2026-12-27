@@ -125,7 +125,7 @@ func (s Store) TerrainHash() (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", domainerrors.New(domainerrors.KindNotFound, "projectfs.TerrainHash", "no terrain has been imported", err)
+			return "", domainerrors.New(domainerrors.KindNotFound, "projectfs.TerrainHash", "no terrain has been imported", domainerrors.Mark(err, ErrNoTerrain))
 		}
 
 		return "", domainerrors.New(domainerrors.KindInternal, "projectfs.TerrainHash", "stat terrain", err)
@@ -138,7 +138,7 @@ func (s Store) TerrainHash() (string, error) {
 	sum, err := hashFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", domainerrors.New(domainerrors.KindNotFound, "projectfs.TerrainHash", "no terrain has been imported", err)
+			return "", domainerrors.New(domainerrors.KindNotFound, "projectfs.TerrainHash", "no terrain has been imported", domainerrors.Mark(err, ErrNoTerrain))
 		}
 
 		return "", domainerrors.New(domainerrors.KindInternal, "projectfs.TerrainHash", "hash terrain", err)
