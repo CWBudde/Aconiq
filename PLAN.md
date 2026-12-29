@@ -1347,8 +1347,9 @@ Adding a standard means writing its package and that registration.
   - [ ] The kind of a failing Overpass server, an open owner decision (listed at the top).
 - [ ] **Small oddities found while pinning the failures** (2026-12-27, #183): `export --format contour-geojson` on a run without a raster and `import --traffic`
       with an empty CSV both exit 0; a missing `.gpkg` reports "out of memory (14)"; `bub-rail` and
-      `bub-industry` print "compute receiver outputs:" twice; and which of several unknown run
-      parameters is named depends on map order.
+      `bub-industry` print "compute receiver outputs:" twice; which of several unknown run
+      parameters is named depends on map order; and a failed run's status turns to `failed` before
+      its last log line is written, so an API client that reads the log at once can miss that line.
 - [x] **The export panics on a user-supplied CRS are errors.** (2026-09-19, #74)
       Three constraints are live. **The refusal sits at the export boundary, not at `init`**: what
       a project may contain is unchanged, so `init --crs EPSG:102100` and `run` still succeed and
