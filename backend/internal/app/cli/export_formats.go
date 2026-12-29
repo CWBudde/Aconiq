@@ -60,9 +60,9 @@ type formatExportContext struct {
 	// and gets the reason if that one thing is unreadable.
 	//
 	// Rather than raised, because the alternative was to drop these on the
-	// floor — which left `ctx.raster` nil, which every raster format reads as
-	// "this run computed none" and skips. `aconiq export --format geotiff` then
-	// printed its success line over a bundle with no GeoTIFF in it.
+	// floor — which left `ctx.raster` nil, which every raster format refuses as
+	// "the run has no raster". That names the wrong reason for a raster that is
+	// there and unreadable.
 	rasterErr        error
 	receiverTableErr error
 	// Why the declared georeference could not be used, where one was declared.
@@ -203,7 +203,7 @@ func (c *formatExportContext) rasterForExport(format exportfmt.Format) (*results
 
 	if c.raster == nil {
 		return nil, domainerrors.New(domainerrors.KindUserInput, "cli.export",
-			fmt.Sprintf("the run has no raster to export as %s; only a run with --receiver-mode auto-grid writes one", format), nil)
+			fmt.Sprintf("the run has no raster to export as %s; only a completed run with --receiver-mode auto-grid writes one", format), nil)
 	}
 
 	return c.raster, nil

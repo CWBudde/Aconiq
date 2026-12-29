@@ -201,7 +201,7 @@ anyone who ran an earlier working tree holds results those changes invalidate.
     a damaged `.noise/project.json` a 500 `manifest_damaged` instead of a 400 `validation_error`;
     `/api/v1/events` uses the same code. A stored terrain that cannot be decoded is a 500
     `terrain_damaged` instead of a 400 `user_input_error` on `POST /api/v1/runs` and `/runs/estimate`.
-    The command line still exits 2 for all three.
+    `aconiq run` still exits 2 for all three.
   - `aconiq export --format` with `geotiff`, `cog`, `contour-geojson` or `contour-gpkg` exits 2 for a
     run that has no raster, as one over custom or facade receivers. It used to exit 0 without the file.
   - `aconiq import --traffic` exits 2 for a table without a single row that has a `feature_id`. It used

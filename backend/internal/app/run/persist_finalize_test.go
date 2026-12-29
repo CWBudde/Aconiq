@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,17 @@ func openRun(t *testing.T) (projectfs.Store, project.Run) {
 	return store, run
 }
 
+func readRunLog(t *testing.T, store projectfs.Store, run project.Run) string {
+	t.Helper()
+
+	payload, err := os.ReadFile(filepath.Join(store.Root(), filepath.FromSlash(run.LogPath)))
+	if err != nil {
+		t.Fatalf("read run log: %v", err)
+	}
+
+	return string(payload)
+}
+
 func runStatus(t *testing.T, store projectfs.Store) string {
 	t.Helper()
 
@@ -50,12 +62,47 @@ func runStatus(t *testing.T, store projectfs.Store) string {
 	return proj.Runs[0].Status
 }
 
-// The status waits for the manifest lock this test holds, so the closing log
-// line can only be there if it was written first.
+// Whoever sees the terminal status may read the log at once. A manifest that
+// cannot be replaced shows that the log is whole before the status is saved.
 func TestAFailedRunHasItsWholeLogBeforeItsStatus(t *testing.T) {
 	t.Parallel()
 
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permission bits do not make a folder read-only on Windows")
+	}
+
 	store, run := openRun(t)
+	control := filepath.Join(store.Root(), ".noise")
+
+	err := os.Chmod(control, 0o500)
+	if err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(control, 0o750) })
+
+	err = finalizeRunFailure(store, run, []string{"started"}, errRunFailed)
+	if !errors.Is(err, errRunFailed) {
+		t.Fatalf("got %v, want the run's own error", err)
+	}
+
+	if runStatus(t, store) == project.RunStatusFailed {
+		t.Skip("running with privileges that ignore a read-only directory")
+	}
+
+	if log := readRunLog(t, store, run); !strings.HasSuffix(log, " run failed\n") {
+		t.Fatalf("the closing line is not in the log: %q", log)
+	}
+}
+
+// A sweep for interrupted runs holds the manifest lock while it notes the
+// interruption and saves the status. The log must not change under it, or the
+// note ends up behind the closing line of a run that was not interrupted.
+func TestTheClosingLogWaitsForTheManifestLock(t *testing.T) {
+	t.Parallel()
+
+	store, run := openRun(t)
+	before := readRunLog(t, store, run)
 
 	unlock, err := store.LockManifest()
 	if err != nil {
@@ -66,24 +113,9 @@ func TestAFailedRunHasItsWholeLogBeforeItsStatus(t *testing.T) {
 
 	go func() { finished <- finalizeRunFailure(store, run, []string{"started"}, errRunFailed) }()
 
-	logPath := filepath.Join(store.Root(), filepath.FromSlash(run.LogPath))
-	deadline := time.Now().Add(10 * time.Second)
+	time.Sleep(200 * time.Millisecond)
 
-	for {
-		payload, readErr := os.ReadFile(logPath)
-		if readErr == nil && strings.HasSuffix(string(payload), " run failed\n") {
-			break
-		}
-
-		if time.Now().After(deadline) {
-			unlock()
-			t.Fatalf("the closing line is not in the log while the run is still open: %q, %v", payload, readErr)
-		}
-
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	status := runStatus(t, store)
+	during := readRunLog(t, store, run)
 
 	unlock()
 
@@ -92,8 +124,12 @@ func TestAFailedRunHasItsWholeLogBeforeItsStatus(t *testing.T) {
 		t.Fatalf("got %v, want the run's own error", err)
 	}
 
-	if status != project.RunStatusRunning || runStatus(t, store) != project.RunStatusFailed {
-		t.Fatalf("status was %q while the log was written and is %q now", status, runStatus(t, store))
+	if during != before {
+		t.Fatalf("the log was written without the lock: %q", during)
+	}
+
+	if log := readRunLog(t, store, run); !strings.HasSuffix(log, " run failed\n") || runStatus(t, store) != project.RunStatusFailed {
+		t.Fatalf("log %q, status %q", log, runStatus(t, store))
 	}
 }
 
