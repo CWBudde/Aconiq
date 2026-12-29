@@ -334,7 +334,7 @@ func rls19LineGeometriesFromFeature(feature modelgeojson.Feature) ([]rls19LineGe
 	case modelgeojson.GeometryTypeMultiLineString:
 		rawLines, ok := feature.Coordinates.([]any)
 		if !ok {
-			return nil, errors.New("geometry MultiLineString coordinates must be an array")
+			return nil, refuseGeometry(GeometryReasonShape, errors.New("geometry MultiLineString coordinates must be an array"))
 		}
 
 		lines := make([]rls19LineGeometry, 0, len(rawLines))
@@ -349,7 +349,7 @@ func rls19LineGeometriesFromFeature(feature modelgeojson.Feature) ([]rls19LineGe
 
 		return lines, nil
 	default:
-		return nil, fmt.Errorf("unsupported source geometry type %q (rls19-road supports LineString/MultiLineString only)", feature.GeometryType)
+		return nil, refuseGeometry(GeometryReasonType, fmt.Errorf("unsupported source geometry type %q (rls19-road supports LineString/MultiLineString only)", feature.GeometryType))
 	}
 }
 

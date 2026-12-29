@@ -236,10 +236,17 @@ func ParsePolygonCoordinates(value any) ([][]geo.Point2D, error) {
 	return rings, nil
 }
 
+// errRingTooShort is said of a ring that is no list of points at all, too.
+var errRingTooShort = errors.New("polygon ring must contain at least 4 points")
+
 func parseRingCoordinates(value any) ([]geo.Point2D, error) {
 	rawPoints, ok := value.([]any)
-	if !ok || len(rawPoints) < 4 {
-		return nil, refuseGeometry(GeometryReasonTooFewPoints, errors.New("polygon ring must contain at least 4 points"))
+	if !ok {
+		return nil, refuseGeometry(GeometryReasonShape, errRingTooShort)
+	}
+
+	if len(rawPoints) < 4 {
+		return nil, refuseGeometry(GeometryReasonTooFewPoints, errRingTooShort)
 	}
 
 	points := make([]geo.Point2D, 0, len(rawPoints))

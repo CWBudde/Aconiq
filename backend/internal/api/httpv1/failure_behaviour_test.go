@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +150,10 @@ func (f apiFailure) request(t *testing.T) *http.Request {
 func TestAPIFailuresKeepTheirAnswer(t *testing.T) {
 	t.Parallel()
 
+	if runtime.GOOS == "windows" {
+		t.Skip("the pinned messages quote Unix paths and system errors")
+	}
+
 	registry, err := standards.NewRegistry()
 	if err != nil {
 		t.Fatalf("new registry: %v", err)
@@ -173,6 +178,10 @@ func TestAPIFailuresKeepTheirAnswer(t *testing.T) {
 // The event stream has its own copy of the answer to a project it cannot load.
 func TestEventStreamFailuresKeepTheirPayload(t *testing.T) {
 	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the pinned messages quote Unix paths and system errors")
+	}
 
 	for _, tc := range []struct {
 		name    string

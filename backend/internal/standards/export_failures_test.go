@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -171,6 +172,10 @@ func refuseExport(t *testing.T, tc bundleExport, dir string, count int, grid res
 // first of them. Nothing is written before the last of them has passed.
 func TestResultExportersKeepTheirRefusals(t *testing.T) {
 	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the pinned messages quote Unix paths and system errors")
+	}
 
 	const noOutputs = "at least one receiver output is required"
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/results"
@@ -88,6 +89,14 @@ func ExportResultBundle(baseDir string, bundle ResultBundle, grid results.GridLa
 	err := CheckResultBundle(baseDir, bundle.StandardID, bundle.Receivers, grid)
 	if err != nil {
 		return ExportOutputs{}, err
+	}
+
+	// The raster is filled from the table's values by name, so an unknown band
+	// would come out as a grid of 0 dB.
+	for _, band := range bundle.Bands {
+		if !slices.Contains(bundle.Indicators, band) {
+			return ExportOutputs{}, fmt.Errorf("raster band %q is not one of the indicators %q", band, bundle.Indicators)
+		}
 	}
 
 	err = os.MkdirAll(baseDir, 0o750)

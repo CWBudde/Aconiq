@@ -51,6 +51,12 @@ func readRLS19Line(feature modelgeojson.Feature) error {
 	return err
 }
 
+func readRLS19Lines(feature modelgeojson.Feature) error {
+	_, err := rls19LineGeometriesFromFeature(feature)
+
+	return err
+}
+
 var geometryRefusals = []geometryRefusal{
 	{"point: no array", readPoints, modelgeojson.GeometryTypePoint, "x", "point coordinates must be [x,y]"},
 	{"point: one value", readPoints, modelgeojson.GeometryTypePoint, []any{1.0}, "point coordinates must have at least 2 values"},
@@ -82,6 +88,7 @@ var geometryRefusals = []geometryRefusal{
 	{"polygon: no array", readPolygons, modelgeojson.GeometryTypePolygon, 1, "polygon coordinates must contain at least one ring"},
 	{"polygon: no ring", readPolygons, modelgeojson.GeometryTypePolygon, []any{}, "polygon coordinates must contain at least one ring"},
 	{"polygon: short ring", readPolygons, modelgeojson.GeometryTypePolygon, []any{[]any{[]any{0.0, 0.0}}}, "polygon ring must contain at least 4 points"},
+	{"polygon ring: no array", readPolygons, modelgeojson.GeometryTypePolygon, []any{true}, "polygon ring must contain at least 4 points"},
 	{"polygon: member", readPolygons, modelgeojson.GeometryTypePolygon, []any{[]any{[]any{0.0, 0.0}, []any{0.0, 0.0}, []any{0.0, 0.0}, "x"}}, "point coordinates must be [x,y]"},
 	{"polygons: no array", readPolygons, modelgeojson.GeometryTypeMultiPolygon, 1, "geometry MultiPolygon coordinates must be an array"},
 	{"polygons: member", readPolygons, modelgeojson.GeometryTypeMultiPolygon, []any{[]any{}}, "polygon coordinates must contain at least one ring"},
@@ -90,6 +97,9 @@ var geometryRefusals = []geometryRefusal{
 	{"rls19 line: one point", readRLS19Line, modelgeojson.GeometryTypeLineString, []any{[]any{0.0, 0.0}}, "line coordinates must contain at least 2 points"},
 	{"rls19 line: member", readRLS19Line, modelgeojson.GeometryTypeLineString, []any{[]any{0.0, 0.0}, "x"}, "point coordinates must be [x,y] or [x,y,z]"},
 	{"rls19 line: heights at some points", readRLS19Line, modelgeojson.GeometryTypeLineString, []any{[]any{0.0, 0.0, 1.0}, []any{0.0, 0.0}}, "line coordinates must use either 2D points only or 3D points for every vertex"},
+	{"rls19 lines: no array", readRLS19Lines, modelgeojson.GeometryTypeMultiLineString, 1, "geometry MultiLineString coordinates must be an array"},
+	{"rls19 lines: member", readRLS19Lines, modelgeojson.GeometryTypeMultiLineString, []any{[]any{}}, "line coordinates must contain at least 2 points"},
+	{"rls19 line: other type", readRLS19Lines, modelgeojson.GeometryTypePoint, nil, `unsupported source geometry type "Point" (rls19-road supports LineString/MultiLineString only)`},
 }
 
 func TestGeometryRefusalsKeepTheirWords(t *testing.T) {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -46,6 +47,10 @@ func sourcelessProject(t *testing.T) string {
 
 // Every answer is pinned to the byte, through a real child process.
 func TestAPIAnswersToAChildsFailureStayTheSame(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the pinned messages quote Unix paths and system errors")
+	}
+
 	// The stand-in makes this test binary the child. t.Setenv rules out
 	// t.Parallel.
 	t.Setenv(cliStandInEnv, "1")

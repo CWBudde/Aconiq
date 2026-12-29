@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -209,6 +210,10 @@ func failureLogged(t *testing.T, projectDir string) string {
 // code is the one a caller gets and the message is the one on its stderr.
 func TestCLIFailuresKeepTheirMessageAndExitCode(t *testing.T) {
 	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the pinned messages quote Unix paths and system errors")
+	}
 
 	for _, tc := range slices.Concat(cliRunFailures, cliModelFailures, cliOtherFailures) {
 		t.Run(tc.name, func(t *testing.T) {

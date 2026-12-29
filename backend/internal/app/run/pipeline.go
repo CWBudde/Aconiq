@@ -369,6 +369,11 @@ func loadRunInputs(
 
 	model, err := LoadValidatedModel(modelPath, proj.CRS, relModelPath)
 	if err != nil {
+		// Any other path is a file the request named, not the project's model.
+		if errors.Is(err, fs.ErrNotExist) && filepath.Clean(modelPath) == filepath.Clean(store.ModelArtifactPaths().Normalized) {
+			return runInputs{}, domainerrors.Mark(err, projectfs.ErrNoModel)
+		}
+
 		return runInputs{}, err
 	}
 
