@@ -520,22 +520,7 @@ func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(strin
 	}
 
 	if err != nil {
-		kind := domainerrors.KindValidation
-
-		var pathErr *fs.PathError
-
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			kind = domainerrors.KindNotFound
-			err = domainerrors.Mark(err, projectfs.ErrNoTerrain)
-		case errors.As(err, &pathErr):
-			kind = domainerrors.KindInternal
-		default:
-			err = domainerrors.Mark(err, projectfs.ErrTerrainDamaged)
-		}
-
-		return nil, nil, domainerrors.New(kind, "cli.loadRunTerrain",
-			"the project's terrain "+artifactPath+" cannot be read; import it again with `aconiq import --terrain`", err)
+		return nil, nil, UnreadableTerrain("cli.loadRunTerrain", artifactPath, err)
 	}
 
 	logf("terrain loaded from %s", artifactPath)
@@ -543,6 +528,28 @@ func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(strin
 	sum := sha256.Sum256(data)
 
 	return model, map[string]string{artifactPath: hex.EncodeToString(sum[:])}, nil
+}
+
+// UnreadableTerrain classifies err, the reason the terrain the project lists at
+// artifactPath could not be read: the file is gone, it cannot be opened, or it
+// is no terrain.
+func UnreadableTerrain(op string, artifactPath string, err error) error {
+	kind := domainerrors.KindValidation
+
+	var pathErr *fs.PathError
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		kind = domainerrors.KindNotFound
+		err = domainerrors.Mark(err, projectfs.ErrNoTerrain)
+	case errors.As(err, &pathErr):
+		kind = domainerrors.KindInternal
+	default:
+		err = domainerrors.Mark(err, projectfs.ErrTerrainDamaged)
+	}
+
+	return domainerrors.New(kind, op,
+		"the project's terrain "+artifactPath+" cannot be read; import it again with `aconiq import --terrain`", err)
 }
 
 // completeRun records the finished run: its artifacts, its closing log lines

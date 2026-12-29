@@ -273,7 +273,9 @@ func (c *formatExportContext) resolveGeoTransform() {
 		ys = append(ys, r.Y)
 	}
 
-	if len(xs) != meta.Width*meta.Height {
+	// One point has a place but no spacing, so the size of its cell would be
+	// invented.
+	if len(xs) != meta.Width*meta.Height || len(xs) == 1 {
 		return
 	}
 
@@ -290,12 +292,12 @@ func (c *formatExportContext) resolveGeoTransform() {
 // This used to be an identity transform — origin (0, height), one unit per
 // pixel — written silently. A GeoTIFF carrying it opens in any GIS, sits off
 // the coast of Africa, and says nothing about being wrong. A refusal naming
-// the run is the only honest answer, and it is reachable: explicit receivers
-// are not a grid, and no georeference describes them.
+// the run is the only honest answer, and it is reachable: the raster of a
+// beb-exposure run holds the totals of all buildings in one cell.
 var errNoGeoTransform = errors.New(
 	"the run's raster carries no georeference and none could be inferred from its receivers, " +
-		"so a georeferenced format would have to invent one; re-run with --receiver-mode auto-grid, " +
-		"or export a format that carries no coordinates",
+		"so a georeferenced format would have to invent one; the totals of a beb-exposure run never have one, " +
+		"and a receiver grid computed by an older version gets one when it is run again",
 )
 
 // rasterGeoTransform returns the resolved transform, or refuses.
@@ -311,7 +313,7 @@ func (c *formatExportContext) rasterGeoTransform() (exportfmt.GeoTransform, erro
 		)
 	}
 
-	return exportfmt.GeoTransform{}, errNoGeoTransform
+	return exportfmt.GeoTransform{}, domainerrors.New(domainerrors.KindUserInput, "cli.export", "", errNoGeoTransform)
 }
 
 func (c *formatExportContext) exportFormat(ctx context.Context, f exportfmt.Format, out map[string][]string) error {

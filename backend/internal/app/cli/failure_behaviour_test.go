@@ -93,6 +93,39 @@ func projectWithRun(t *testing.T) string {
 	return projectDir
 }
 
+func projectWithRunAndDamagedTerrain(t *testing.T) string {
+	t.Helper()
+
+	projectDir := withDistantTerrain(t, projectWithRun(t))
+	writeProjectFile(t, projectDir, storedTerrainPath, "damaged")
+
+	return projectDir
+}
+
+// exposureProjectWithRun holds one completed beb-exposure run over several
+// buildings.
+func exposureProjectWithRun(t *testing.T) string {
+	t.Helper()
+
+	projectDir := t.TempDir()
+	mustRunCLI(t, "--project", projectDir, "init", "--name", "Exposure", "--crs", "EPSG:25832")
+	mustRunCLI(t, "--project", projectDir, "import", "--input", testdataPath(t, "phase16", "beb_model.geojson"))
+	mustRunCLI(t, "--project", projectDir, "run", "--standard", "beb-exposure")
+
+	return projectDir
+}
+
+func oneBuildingExposureProjectWithRun(t *testing.T) string {
+	t.Helper()
+
+	house, _, _ := strings.Cut(facadeHouses, "},\n    {\"type\":\"Feature\",\"properties\":{\"id\":\"b\"")
+
+	projectDir := facadeProject(t, facadeModel(facadeRoad, house+"}"))
+	mustRunCLI(t, "--project", projectDir, "run", "--standard", "beb-exposure")
+
+	return projectDir
+}
+
 func projectWithDamagedResults(t *testing.T) string {
 	t.Helper()
 

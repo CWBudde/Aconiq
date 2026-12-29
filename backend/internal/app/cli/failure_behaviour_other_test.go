@@ -153,6 +153,14 @@ var cliOtherFailures = []cliFailure{
 		message: "cli.import: traffic CSV <project>/t.csv has no row with a feature_id",
 	},
 	{
+		name:    "import traffic for features the model does not have",
+		project: roadProject,
+		files:   map[string]string{"t.csv": "feature_id,speed\nnope,50\nnada,50\n"},
+		args:    []string{"import", "--traffic", "t.csv"},
+		exit:    2,
+		message: "cli.import: traffic CSV <project>/t.csv names no feature of the model; none of its 2 feature_id values is one, so nothing was merged",
+	},
+	{
 		name:    "import windows that are missing",
 		project: roadProject,
 		args:    []string{"import", "--windows", "w.csv"},
@@ -305,6 +313,27 @@ var cliOtherFailures = []cliFailure{
 		args:    []string{"export", "--skip-report", "--format", "contour-gpkg"},
 		exit:    2,
 		message: "contour generation: cli.export: the run has no raster to export as contour-gpkg; only a completed run with --receiver-mode auto-grid writes one",
+	},
+	{
+		name:    "export of a raster that is no grid",
+		project: exposureProjectWithRun,
+		args:    []string{"export", "--skip-report", "--format", "geotiff"},
+		exit:    2,
+		message: "geotiff export: cli.export: the run's raster carries no georeference and none could be inferred from its receivers, so a georeferenced format would have to invent one; the totals of a beb-exposure run never have one, and a receiver grid computed by an older version gets one when it is run again",
+	},
+	{
+		name:    "export of a raster that is no grid: one building",
+		project: oneBuildingExposureProjectWithRun,
+		args:    []string{"export", "--skip-report", "--format", "geotiff"},
+		exit:    2,
+		message: "geotiff export: cli.export: the run's raster carries no georeference and none could be inferred from its receivers, so a georeferenced format would have to invent one; the totals of a beb-exposure run never have one, and a receiver grid computed by an older version gets one when it is run again",
+	},
+	{
+		name:    "export to SoundPLAN over a damaged terrain",
+		project: projectWithRunAndDamagedTerrain,
+		args:    []string{"export", "--skip-report", "--format", "soundplan-shp"},
+		exit:    2,
+		message: "cli.export: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: terrain: load \"<project>/.noise/model/terrain.tif\": file too short for TIFF header",
 	},
 	{
 		name:    "export into an unknown CRS",

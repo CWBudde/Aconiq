@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aconiq/backend/internal/atomicfile"
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/jsonio"
 )
@@ -65,6 +66,10 @@ type GeneratedReport struct {
 	TypstPath    string
 	PDFPath      string
 }
+
+// ErrPDF is a report whose PDF could not be written. The other formats are in
+// the bundle by then.
+var ErrPDF = errors.New("report PDF could not be written")
 
 func BuildRunReport(opts BuildOptions) (GeneratedReport, error) {
 	if strings.TrimSpace(opts.BundleDir) == "" {
@@ -124,7 +129,7 @@ func BuildRunReport(opts BuildOptions) (GeneratedReport, error) {
 
 		err = writePDF(pdfPath, ctx, generatedAt, opts)
 		if err != nil {
-			return GeneratedReport{}, err
+			return GeneratedReport{}, domainerrors.Mark(err, ErrPDF)
 		}
 	}
 
