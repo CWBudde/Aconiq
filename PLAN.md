@@ -1249,7 +1249,7 @@ Adding a standard means writing its package and that registration.
       leak was never at the lines it cited.
       Still missing here: **no test injects a non-cancel engine error**, because `RunConfig` has
       no error hook, so `collectChunkResults`' `firstErr` branch is unreachable from tests.
-- [ ] Collapse the mechanical duplication — ~4 300 non-test LOC, about 9 % of the backend.
+- [x] Collapse the mechanical duplication — ~4 300 non-test LOC, about 9 % of the backend.
       Live constraint for anything touching `bub/road`: it aliases `cnossos/road`'s `RoadSource`,
       whose `Validate` accepts only the CNOSSOS categories, so BUB sources must be validated
       through `bubroad.ValidateSource`; the struct's JSON tag is `road_category` for both
@@ -1302,6 +1302,12 @@ Adding a standard means writing its package and that registration.
         premise was wrong** while it stood: the source types really were distinct Go types, whose
         nested `AirportRef` and `MovementPeriod` were declared per package, so no conversion was
         possible. That is what the alias removed.
+  - [x] **Every standard writes its results through one exporter.** (2026-12-27, #183)
+        `acoustics.ExportResultBundle` takes a standard's indicators, raster bands and file name;
+        `iso9613`, `rls19/road` and `schall03` no longer carry copies of it. Two constraints are
+        live. **A band has to be one of the indicators**, because the raster is filled from the
+        table's records: `iso9613` has two indicators and one band. And **`schall03` calls
+        `CheckResultBundle` before its shares check**, which reads the first output.
 - [x] **`internal/results` no longer sits under the reporting tree.** (2026-10-05, #92) A pure
       move; the package name stayed `results`. The live constraint is that **two frontend parity
       tests reach its testdata by relative path** (`raster-bin.parity.test.ts`,
@@ -1313,13 +1319,37 @@ Adding a standard means writing its package and that registration.
       separate**, because the evidence tier is printed between them, before the project is opened.
       And the defaults live in `run.NewRequest`, filled in once: an emptied field is refused, not
       defaulted.
-- [ ] Give `domain/errors` real reach into the domain. It appears in 20 files, essentially all at
-      the CLI/API boundary, so classification is retrofitted at the edge instead of carried from
-      where the failure occurs. There are 690 inline `errors.New` strings in non-test code and zero
-      package-level sentinels; add typed/sentinel errors for the recurring conditions and classify
-      at the source. This is what makes the exit-code taxonomy testable (Priority 3).
-      Owner decision (2026-12-22): first typed errors with no visible change, then wrong exit codes and
-      HTTP statuses corrected in one separate PR with a changelog entry, before the first tag.
+- [x] **The recurring failures are typed where they occur.** (2026-12-27, #183) Sentinels in
+      `acoustics` (no sources, no receivers, receiver id, receiver not finite), `io/projectfs` (not
+      initialised, no model, no terrain) and `standards/framework` (unknown standard, version or
+      profile, invalid parameter), and `modules.GeometryError` with a reason. Nothing visible
+      changed. Three constraints are live. **A sentinel says what failed, not whose fault it is**:
+      the kind, and with it the exit code, is still set by the caller. **`domainerrors.Mark` is how a
+      message keeps its own words** and is still found by `errors.Is`; the mark must carry no
+      `AppError`, or it would classify an error that has none. And **the `failure_behaviour_*` tables
+      in `app/cli` and `api/httpv1` pin message, exit code and HTTP answer**, wrong ones included, so
+      a correction is a diff in them.
+      This entry said "20 files" and "zero package-level sentinels". It was 69 files, and
+      several packages had sentinels already. The one-off messages stay plain text on purpose.
+- [ ] **Correct the wrong exit codes and HTTP statuses**, in one PR with a changelog entry, before
+      the first tag (owner, 2026-12-22). The `failure_behaviour_*` tables pin each as it is today.
+  - [ ] A model value only the kernel refuses (negative speed, source below ground, unknown road
+        class, a building of no floors) exits 1 in `cnossos-*`, `bub-*`, `beb-exposure` and
+        `iso9613`; `rls19-road` and `schall03` exit 2. Over `POST /runs/estimate` the same is a 500
+        `run_failed`.
+  - [ ] Every refusal of the API's run child is a 400 `user_input_error`, a missing model, model
+        file or terrain included; `GET /model` answers a missing model with 404 `model_not_found`.
+  - [ ] An unknown flag or command, `import --from-soundplan` on a missing directory and
+        `run --model <directory>` exit 1.
+  - [ ] A damaged stored model is a 500 "request failed" on `POST /facades/windows` and a 500 on
+        `GET /model`; the CLI treats it as a validation error. A damaged manifest is a 400
+        `validation_error`, though the request is not at fault.
+  - [ ] The kind of a failing Overpass server, an open owner decision (listed at the top).
+- [ ] **Small oddities found while pinning the failures** (2026-12-27, #183): `export --format contour-geojson` on a run without a raster and `import --traffic`
+      with an empty CSV both exit 0; a missing `.gpkg` reports "out of memory (14)"; `bub-rail` and
+      `bub-industry` print "compute receiver outputs:" twice; which of several unknown run
+      parameters is named depends on map order; and a failed run's status turns to `failed` before
+      its last log line is written, so an API client that reads the log at once can miss that line.
 - [x] **The export panics on a user-supplied CRS are errors.** (2026-09-19, #74)
       Three constraints are live. **The refusal sits at the export boundary, not at `init`**: what
       a project may contain is unchanged, so `init --crs EPSG:102100` and `run` still succeed and

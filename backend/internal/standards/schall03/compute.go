@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/aconiq/backend/internal/acoustics"
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/numeric"
@@ -974,7 +976,7 @@ func walkReceivers(
 // requireReceivers is both runs' refusal of an empty receiver list.
 func requireReceivers(count int) error {
 	if count == 0 {
-		return errors.New("at least one receiver is required")
+		return acoustics.ErrNoReceivers
 	}
 
 	return nil
@@ -995,7 +997,7 @@ func checkNormativeInputs(receivers int, scene NormativeScene) error {
 // track segment nor a yard source.
 func requireSources(scene NormativeScene) error {
 	if len(scene.Segments) == 0 && len(scene.RangierSources) == 0 {
-		return errors.New("at least one TrackSegment or RangierSource is required")
+		return domainerrors.Mark(errors.New("at least one TrackSegment or RangierSource is required"), acoustics.ErrNoSources)
 	}
 
 	return nil
@@ -1004,12 +1006,9 @@ func requireSources(scene NormativeScene) error {
 // validatePreviewReceiver is the preview run's check of one receiver record,
 // made before the receiver is walked.
 func validatePreviewReceiver(receiver geo.PointReceiver) error {
-	if receiver.ID == "" {
-		return errors.New("receiver id is required")
-	}
-
-	if !receiver.Point.IsFinite() {
-		return fmt.Errorf("receiver %q coordinates are not finite", receiver.ID)
+	err := acoustics.CheckReceiver(receiver)
+	if err != nil {
+		return fmt.Errorf("%w", err)
 	}
 
 	return nil

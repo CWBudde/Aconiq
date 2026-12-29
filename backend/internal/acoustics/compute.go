@@ -2,7 +2,6 @@ package acoustics
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/aconiq/backend/internal/geo"
@@ -63,7 +62,7 @@ func ComputeReceiverOutputsProgress[S any](
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
 	if len(receivers) == 0 {
-		return nil, errors.New("at least one receiver is required")
+		return nil, ErrNoReceivers
 	}
 
 	compute := func(index int) (ReceiverOutput, error) {
@@ -74,12 +73,9 @@ func ComputeReceiverOutputsProgress[S any](
 			return ReceiverOutput{}, fmt.Errorf("compute receiver %q: %w", receiver.ID, err)
 		}
 
-		if receiver.ID == "" {
-			return ReceiverOutput{}, errors.New("receiver id is required")
-		}
-
-		if !receiver.Point.IsFinite() {
-			return ReceiverOutput{}, fmt.Errorf("receiver %q coordinates are not finite", receiver.ID)
+		err = CheckReceiver(receiver)
+		if err != nil {
+			return ReceiverOutput{}, err
 		}
 
 		levels, err := periodLevels(receiver, sources)

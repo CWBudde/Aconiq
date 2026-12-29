@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/standards/iso9613"
@@ -83,7 +84,7 @@ func extractISO9613Sources(model modelgeojson.Model, options iso9613RunOptions, 
 	}
 
 	if len(sources) == 0 {
-		return nil, domainerrors.New(domainerrors.KindValidation, "cli.extractISO9613Sources", "model does not contain any supported point source features", nil)
+		return nil, domainerrors.Mark(domainerrors.New(domainerrors.KindValidation, "cli.extractISO9613Sources", "model does not contain any supported point source features", nil), acoustics.ErrNoSources)
 	}
 
 	return sources, nil

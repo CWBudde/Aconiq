@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -81,13 +82,13 @@ func extractSchall03NormativeScene(model modelgeojson.Model, supportedSourceType
 	}
 
 	if len(scene.Segments) == 0 && len(scene.RangierSources) == 0 {
-		return schall03NormativeScene{}, domainerrors.New(
+		return schall03NormativeScene{}, domainerrors.Mark(domainerrors.New(
 			domainerrors.KindValidation,
 			extractNormativeScope,
 			"model does not contain any line source feature carrying "+propSchall03Operations+
 				" nor any source feature carrying "+propSchall03RangierKind,
 			nil,
-		)
+		), acoustics.ErrNoSources)
 	}
 
 	return scene, nil

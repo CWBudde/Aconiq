@@ -315,12 +315,12 @@ func Resolve(req Request) (Resolved, error) {
 
 	standard, err := registry.Resolve(req.StandardID, req.StandardVersion, req.StandardProfile)
 	if err != nil {
-		return Resolved{}, domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil)
+		return Resolved{}, domainerrors.Mark(domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil), err)
 	}
 
 	params, err := standard.RunParameterSchema.NormalizeAndValidate(req.Params)
 	if err != nil {
-		return Resolved{}, domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil)
+		return Resolved{}, domainerrors.Mark(domainerrors.New(domainerrors.KindUserInput, "cli.run", err.Error(), nil), err)
 	}
 
 	// A tier whose levels are invented may not be run by accident.
@@ -369,6 +369,11 @@ func loadRunInputs(
 
 	model, err := LoadValidatedModel(modelPath, proj.CRS, relModelPath)
 	if err != nil {
+		// Any other path is a file the request named, not the project's model.
+		if errors.Is(err, fs.ErrNotExist) && filepath.Clean(modelPath) == filepath.Clean(store.ModelArtifactPaths().Normalized) {
+			return runInputs{}, domainerrors.Mark(err, projectfs.ErrNoModel)
+		}
+
 		return runInputs{}, err
 	}
 

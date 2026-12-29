@@ -56,9 +56,7 @@ func mergeWindowList(cmd *cobra.Command, a *app, store projectfs.Store, path str
 	}
 
 	raw, hash, err := store.ReadModelWithHash()
-
-	var appErr *domainerrors.AppError
-	if errors.As(err, &appErr) && appErr.Kind == domainerrors.KindNotFound {
+	if errors.Is(err, projectfs.ErrNoModel) {
 		return 0, domainerrors.New(domainerrors.KindUserInput, op, "the project has no model to place windows on; import its buildings first", err)
 	}
 

@@ -146,24 +146,28 @@ func writeDomainError(w http.ResponseWriter, err error) {
 			"kind":      appErr.Kind,
 		}
 
-		switch appErr.Kind {
-		case domainerrors.KindUserInput:
-			status = http.StatusBadRequest
-			apiErr.Code = "user_input_error"
-		case domainerrors.KindValidation:
-			status = http.StatusBadRequest
-			apiErr.Code = "validation_error"
-		case domainerrors.KindNotFound:
-			status = http.StatusNotFound
-			apiErr.Code = errorCodeNotFound
+		status, apiErr.Code = kindStatusAndCode(appErr.Kind)
+
+		if appErr.Kind == domainerrors.KindNotFound {
 			apiErr.Hint = "Initialize the project first with `aconiq init`."
-		default:
-			status = http.StatusInternalServerError
-			apiErr.Code = errorCodeInternalError
 		}
 	}
 
 	writeAPIError(w, status, apiErr)
+}
+
+// kindStatusAndCode is what the API answers an error of a kind with.
+func kindStatusAndCode(kind domainerrors.Kind) (int, string) {
+	switch kind {
+	case domainerrors.KindUserInput:
+		return http.StatusBadRequest, "user_input_error"
+	case domainerrors.KindValidation:
+		return http.StatusBadRequest, "validation_error"
+	case domainerrors.KindNotFound:
+		return http.StatusNotFound, errorCodeNotFound
+	default:
+		return http.StatusInternalServerError, errorCodeInternalError
+	}
 }
 
 func writeAPIError(w http.ResponseWriter, status int, apiErr apiError) {

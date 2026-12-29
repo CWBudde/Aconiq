@@ -101,17 +101,7 @@ func (h Handler) buildProjectStatusStreamEvent() (map[string]any, string) {
 				apiErr.Message = appErr.Msg
 			}
 
-			switch appErr.Kind {
-			case domainerrors.KindNotFound:
-				apiErr.Code = errorCodeNotFound
-			case domainerrors.KindValidation:
-				apiErr.Code = "validation_error"
-			case domainerrors.KindUserInput:
-				apiErr.Code = "user_input_error"
-			default:
-				apiErr.Code = errorCodeInternalError
-			}
-
+			_, apiErr.Code = kindStatusAndCode(appErr.Kind)
 			apiErr.Details = map[string]any{
 				"operation": appErr.Op,
 				"kind":      appErr.Kind,

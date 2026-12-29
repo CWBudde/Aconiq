@@ -148,11 +148,11 @@ func ComputeReceiverPeriodLevels(receiver geo.Point2D, sources []RoadSource, cfg
 	}
 
 	if !receiver.IsFinite() {
-		return PeriodLevels{}, errors.New("receiver is not finite")
+		return PeriodLevels{}, acoustics.ErrReceiverNotFinite
 	}
 
 	if len(sources) == 0 {
-		return PeriodLevels{}, errors.New("at least one source is required")
+		return PeriodLevels{}, acoustics.ErrNoSources
 	}
 
 	dayContrib := make([]float64, 0, len(sources))

@@ -24,7 +24,7 @@ func sourcePointsFromFeature(feature modelgeojson.Feature, standardID string) ([
 	case "MultiPoint":
 		rawPoints, ok := feature.Coordinates.([]any)
 		if !ok {
-			return nil, errors.New("geometry MultiPoint coordinates must be an array")
+			return nil, refuseGeometry(GeometryReasonShape, errors.New("geometry MultiPoint coordinates must be an array"))
 		}
 
 		points := make([]geo.Point2D, 0, len(rawPoints))
@@ -39,7 +39,7 @@ func sourcePointsFromFeature(feature modelgeojson.Feature, standardID string) ([
 
 		return points, nil
 	default:
-		return nil, fmt.Errorf("unsupported source geometry type %q (%s supports Point/MultiPoint only)", feature.GeometryType, standardID)
+		return nil, refuseGeometry(GeometryReasonType, fmt.Errorf("unsupported source geometry type %q (%s supports Point/MultiPoint only)", feature.GeometryType, standardID))
 	}
 }
 
@@ -55,7 +55,7 @@ func lineStringsFromFeature(feature modelgeojson.Feature, standardID string) ([]
 	case modelgeojson.GeometryTypeMultiLineString:
 		rawLines, ok := feature.Coordinates.([]any)
 		if !ok {
-			return nil, errors.New("geometry MultiLineString coordinates must be an array")
+			return nil, refuseGeometry(GeometryReasonShape, errors.New("geometry MultiLineString coordinates must be an array"))
 		}
 
 		lines := make([][]geo.Point2D, 0, len(rawLines))
@@ -70,7 +70,7 @@ func lineStringsFromFeature(feature modelgeojson.Feature, standardID string) ([]
 
 		return lines, nil
 	default:
-		return nil, fmt.Errorf("unsupported source geometry type %q (%s supports LineString/MultiLineString only)", feature.GeometryType, standardID)
+		return nil, refuseGeometry(GeometryReasonType, fmt.Errorf("unsupported source geometry type %q (%s supports LineString/MultiLineString only)", feature.GeometryType, standardID))
 	}
 }
 
@@ -86,7 +86,7 @@ func polygonsFromFeature(feature modelgeojson.Feature, standardID string) ([][][
 	case modelgeojson.GeometryTypeMultiPolygon:
 		rawPolygons, ok := feature.Coordinates.([]any)
 		if !ok {
-			return nil, errors.New("geometry MultiPolygon coordinates must be an array")
+			return nil, refuseGeometry(GeometryReasonShape, errors.New("geometry MultiPolygon coordinates must be an array"))
 		}
 
 		polygons := make([][][]geo.Point2D, 0, len(rawPolygons))
@@ -101,7 +101,7 @@ func polygonsFromFeature(feature modelgeojson.Feature, standardID string) ([][][
 
 		return polygons, nil
 	default:
-		return nil, fmt.Errorf("unsupported source geometry type %q (%s supports Point/MultiPoint/Polygon/MultiPolygon only)", feature.GeometryType, standardID)
+		return nil, refuseGeometry(GeometryReasonType, fmt.Errorf("unsupported source geometry type %q (%s supports Point/MultiPoint/Polygon/MultiPolygon only)", feature.GeometryType, standardID))
 	}
 }
 
@@ -122,7 +122,7 @@ func flightTracksFromFeature(feature modelgeojson.Feature, standardID string, st
 	case modelgeojson.GeometryTypeMultiLineString:
 		rawLines, ok := feature.Coordinates.([]any)
 		if !ok {
-			return nil, errors.New("geometry MultiLineString coordinates must be an array")
+			return nil, refuseGeometry(GeometryReasonShape, errors.New("geometry MultiLineString coordinates must be an array"))
 		}
 
 		lines := make([][]geo.Point3D, 0, len(rawLines))
@@ -137,18 +137,18 @@ func flightTracksFromFeature(feature modelgeojson.Feature, standardID string, st
 
 		return lines, nil
 	default:
-		return nil, fmt.Errorf("unsupported source geometry type %q (%s supports LineString/MultiLineString only)", feature.GeometryType, standardID)
+		return nil, refuseGeometry(GeometryReasonType, fmt.Errorf("unsupported source geometry type %q (%s supports LineString/MultiLineString only)", feature.GeometryType, standardID))
 	}
 }
 
 func parseFlightTrackCoordinates(value any, startHeightM, endHeightM float64) ([]geo.Point3D, error) {
 	rawPoints, ok := value.([]any)
 	if !ok {
-		return nil, errors.New("line coordinates must be an array")
+		return nil, refuseGeometry(GeometryReasonShape, errors.New("line coordinates must be an array"))
 	}
 
 	if len(rawPoints) < 2 {
-		return nil, errors.New("line coordinates must contain at least 2 points")
+		return nil, refuseGeometry(GeometryReasonTooFewPoints, errors.New("line coordinates must contain at least 2 points"))
 	}
 
 	points := make([]geo.Point3D, 0, len(rawPoints))
@@ -178,11 +178,11 @@ func parseFlightTrackCoordinates(value any, startHeightM, endHeightM float64) ([
 func parsePointCoordinate3D(value any) (geo.Point2D, float64, bool, error) {
 	raw, ok := value.([]any)
 	if !ok {
-		return geo.Point2D{}, 0, false, errors.New("point coordinates must be [x,y] or [x,y,z]")
+		return geo.Point2D{}, 0, false, refuseGeometry(GeometryReasonShape, errors.New("point coordinates must be [x,y] or [x,y,z]"))
 	}
 
 	if len(raw) < 2 {
-		return geo.Point2D{}, 0, false, errors.New("point coordinates must have at least 2 values")
+		return geo.Point2D{}, 0, false, refuseGeometry(GeometryReasonShape, errors.New("point coordinates must have at least 2 values"))
 	}
 
 	x, err := parseCoordinateNumber(raw[0])
@@ -197,7 +197,7 @@ func parsePointCoordinate3D(value any) (geo.Point2D, float64, bool, error) {
 
 	point := geo.Point2D{X: x, Y: y}
 	if !point.IsFinite() {
-		return geo.Point2D{}, 0, false, errors.New("point coordinates must be finite")
+		return geo.Point2D{}, 0, false, refuseGeometry(GeometryReasonNotFinite, errors.New("point coordinates must be finite"))
 	}
 
 	if len(raw) < 3 {
@@ -210,7 +210,7 @@ func parsePointCoordinate3D(value any) (geo.Point2D, float64, bool, error) {
 	}
 
 	if math.IsNaN(z) || math.IsInf(z, 0) {
-		return geo.Point2D{}, 0, false, errors.New("point z must be finite")
+		return geo.Point2D{}, 0, false, refuseGeometry(GeometryReasonNotFinite, errors.New("point z must be finite"))
 	}
 
 	return point, z, true, nil
@@ -220,7 +220,7 @@ func parsePointCoordinate3D(value any) (geo.Point2D, float64, bool, error) {
 func ParsePolygonCoordinates(value any) ([][]geo.Point2D, error) {
 	rawRings, ok := value.([]any)
 	if !ok || len(rawRings) == 0 {
-		return nil, errors.New("polygon coordinates must contain at least one ring")
+		return nil, refuseGeometry(GeometryReasonShape, errors.New("polygon coordinates must contain at least one ring"))
 	}
 
 	rings := make([][]geo.Point2D, 0, len(rawRings))
@@ -236,10 +236,17 @@ func ParsePolygonCoordinates(value any) ([][]geo.Point2D, error) {
 	return rings, nil
 }
 
+// errRingTooShort is said of a ring that is no list of points at all, too.
+var errRingTooShort = errors.New("polygon ring must contain at least 4 points")
+
 func parseRingCoordinates(value any) ([]geo.Point2D, error) {
 	rawPoints, ok := value.([]any)
-	if !ok || len(rawPoints) < 4 {
-		return nil, errors.New("polygon ring must contain at least 4 points")
+	if !ok {
+		return nil, refuseGeometry(GeometryReasonShape, errRingTooShort)
+	}
+
+	if len(rawPoints) < 4 {
+		return nil, refuseGeometry(GeometryReasonTooFewPoints, errRingTooShort)
 	}
 
 	points := make([]geo.Point2D, 0, len(rawPoints))
@@ -258,11 +265,11 @@ func parseRingCoordinates(value any) ([]geo.Point2D, error) {
 func parseLineStringCoordinates(value any) ([]geo.Point2D, error) {
 	rawPoints, ok := value.([]any)
 	if !ok {
-		return nil, errors.New("line coordinates must be an array")
+		return nil, refuseGeometry(GeometryReasonShape, errors.New("line coordinates must be an array"))
 	}
 
 	if len(rawPoints) < 2 {
-		return nil, errors.New("line coordinates must contain at least 2 points")
+		return nil, refuseGeometry(GeometryReasonTooFewPoints, errors.New("line coordinates must contain at least 2 points"))
 	}
 
 	points := make([]geo.Point2D, 0, len(rawPoints))
@@ -281,11 +288,11 @@ func parseLineStringCoordinates(value any) ([]geo.Point2D, error) {
 func parseLineStringCoordinates3D(value any) ([]geo.Point2D, []float64, bool, error) {
 	rawPoints, ok := value.([]any)
 	if !ok {
-		return nil, nil, false, errors.New("line coordinates must be an array")
+		return nil, nil, false, refuseGeometry(GeometryReasonShape, errors.New("line coordinates must be an array"))
 	}
 
 	if len(rawPoints) < 2 {
-		return nil, nil, false, errors.New("line coordinates must contain at least 2 points")
+		return nil, nil, false, refuseGeometry(GeometryReasonTooFewPoints, errors.New("line coordinates must contain at least 2 points"))
 	}
 
 	points := make([]geo.Point2D, 0, len(rawPoints))
@@ -310,7 +317,7 @@ func parseLineStringCoordinates3D(value any) ([]geo.Point2D, []float64, bool, er
 	}
 
 	if hasAnyZ && hasMissingZ {
-		return nil, nil, false, errors.New("line coordinates must use either 2D points only or 3D points for every vertex")
+		return nil, nil, false, refuseGeometry(GeometryReasonMixedDimensions, errors.New("line coordinates must use either 2D points only or 3D points for every vertex"))
 	}
 
 	if !hasAnyZ {
@@ -324,11 +331,11 @@ func parseLineStringCoordinates3D(value any) ([]geo.Point2D, []float64, bool, er
 func ParsePointCoordinate(value any) (geo.Point2D, error) {
 	raw, ok := value.([]any)
 	if !ok {
-		return geo.Point2D{}, errors.New("point coordinates must be [x,y]")
+		return geo.Point2D{}, refuseGeometry(GeometryReasonShape, errors.New("point coordinates must be [x,y]"))
 	}
 
 	if len(raw) < 2 {
-		return geo.Point2D{}, errors.New("point coordinates must have at least 2 values")
+		return geo.Point2D{}, refuseGeometry(GeometryReasonShape, errors.New("point coordinates must have at least 2 values"))
 	}
 
 	x, err := parseCoordinateNumber(raw[0])
@@ -343,7 +350,7 @@ func ParsePointCoordinate(value any) (geo.Point2D, error) {
 
 	point := geo.Point2D{X: x, Y: y}
 	if !point.IsFinite() {
-		return geo.Point2D{}, errors.New("point coordinates must be finite")
+		return geo.Point2D{}, refuseGeometry(GeometryReasonNotFinite, errors.New("point coordinates must be finite"))
 	}
 
 	return point, nil
@@ -360,12 +367,12 @@ func parseCoordinateNumber(value any) (float64, error) {
 	case string:
 		parsed, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
 		if err != nil {
-			return 0, fmt.Errorf("invalid numeric coordinate %q: %w", typed, err)
+			return 0, refuseGeometry(GeometryReasonNumber, fmt.Errorf("invalid numeric coordinate %q: %w", typed, err))
 		}
 
 		return parsed, nil
 	default:
-		return 0, fmt.Errorf("unsupported coordinate type %T", value)
+		return 0, refuseGeometry(GeometryReasonNumber, fmt.Errorf("unsupported coordinate type %T", value))
 	}
 }
 

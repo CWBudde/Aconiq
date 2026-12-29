@@ -2,11 +2,11 @@ package runestimate
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"runtime"
 	"time"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	"github.com/aconiq/backend/internal/geo"
 )
 
@@ -166,7 +166,7 @@ const (
 // probe overruns its budget by about that much.
 func Run(ctx context.Context, kernel Kernel, points []geo.Point2D, opts Options) (Estimate, error) {
 	if len(points) == 0 {
-		return Estimate{}, errors.New("estimate: at least one receiver is required")
+		return Estimate{}, fmt.Errorf("estimate: %w", acoustics.ErrNoReceivers)
 	}
 
 	budget := opts.Budget

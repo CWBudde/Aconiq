@@ -5,12 +5,11 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/aconiq/backend/internal/acoustics"
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/workpool"
 )
-
-// errNoReceivers is how a run, and its estimate, refuse an empty receiver set.
-var errNoReceivers = errors.New("at least one receiver is required")
 
 // ReceiverIndicators stores exported indicators for one receiver.
 type ReceiverIndicators struct {
@@ -65,7 +64,7 @@ func checkReceiverInputs(receiver geo.PointReceiver, sources []PointSource, cfg 
 	}
 
 	if len(sources) == 0 {
-		return errors.New("at least one source is required")
+		return acoustics.ErrNoSources
 	}
 
 	for _, source := range sources {
@@ -81,11 +80,11 @@ func checkReceiverInputs(receiver geo.PointReceiver, sources []PointSource, cfg 
 // checkReceiver is checkReceiverInputs' check of the receiver itself.
 func checkReceiver(receiver geo.PointReceiver) error {
 	if receiver.ID == "" {
-		return errors.New("receiver id is required")
+		return acoustics.ErrReceiverIDRequired
 	}
 
 	if !receiver.Point.IsFinite() {
-		return errors.New("receiver point is not finite")
+		return domainerrors.Mark(errors.New("receiver point is not finite"), acoustics.ErrReceiverNotFinite)
 	}
 
 	return nil
@@ -131,7 +130,7 @@ func ComputeReceiverOutputsProgress(
 	progress func(done, total int),
 ) ([]ReceiverOutput, error) {
 	if len(receivers) == 0 {
-		return nil, errNoReceivers
+		return nil, acoustics.ErrNoReceivers
 	}
 
 	compute := func(index int) (ReceiverOutput, error) {

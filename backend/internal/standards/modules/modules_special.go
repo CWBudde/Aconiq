@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
@@ -62,15 +63,15 @@ func extractRLS19Scene(input Input, roadSources []rls19road.RoadSource) (rls19Sc
 	}
 
 	if len(roadSources) == 0 && len(parkingSources) == 0 {
-		err = domainerrors.New(
+		err = domainerrors.Mark(domainerrors.New(
 			domainerrors.KindValidation,
 			"cli.runRLS19RoadModule",
 			"model does not contain any rls19-road line source or parking area feature",
 			nil,
-		)
+		), acoustics.ErrNoSources)
 		input.Log.Addf("failed to extract RLS-19 sources: %v", err)
 
-		return rls19Scene{}, err
+		return rls19Scene{}, fmt.Errorf("%w", err)
 	}
 
 	return rls19Scene{

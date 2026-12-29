@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 
+	"github.com/aconiq/backend/internal/acoustics"
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/standards/framework"
 )
@@ -81,11 +83,11 @@ type Receiver struct {
 // Validate checks one receiver payload.
 func (r Receiver) Validate() error {
 	if strings.TrimSpace(r.ID) == "" {
-		return errors.New("iso9613 receiver id is required")
+		return fmt.Errorf("iso9613 %w", acoustics.ErrReceiverIDRequired)
 	}
 
 	if !r.Point.IsFinite() {
-		return fmt.Errorf("iso9613 receiver %q point is not finite", r.ID)
+		return domainerrors.Mark(fmt.Errorf("iso9613 receiver %q point is not finite", r.ID), acoustics.ErrReceiverNotFinite)
 	}
 
 	if math.IsNaN(r.HeightM) || math.IsInf(r.HeightM, 0) || r.HeightM < 0 {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
@@ -151,35 +152,23 @@ func withComputeCRS(layout results.GridLayout, projection Projection) results.Gr
 	return layout
 }
 
-// exportOutputs is the shape every standards module's ExportResultBundle
-// returns. The per-module structs are structurally identical but nominally
-// distinct, so this constraint is what lets one adapter convert any of them.
-type exportOutputs interface {
-	~struct {
-		ReceiverJSONPath string
-		ReceiverCSVPath  string
-		RasterMetaPath   string
-		RasterDataPath   string
-	}
-}
-
 // exportBundle adapts a module's ExportResultBundle to the export hook a
 // persist plan carries: it binds the outputs and the grid to write and wraps a
 // failure in the caller's scope.
-func exportBundle[Output any, Bundle exportOutputs](
+func exportBundle[Output any](
 	scope string,
 	message string,
-	export func(string, []Output, results.GridLayout) (Bundle, error),
+	export func(string, []Output, results.GridLayout) (acoustics.ExportOutputs, error),
 	outputs []Output,
 	layout results.GridLayout,
-) func(resultsDir string) (exportedBundle, error) {
-	return func(resultsDir string) (exportedBundle, error) {
+) func(resultsDir string) (acoustics.ExportOutputs, error) {
+	return func(resultsDir string) (acoustics.ExportOutputs, error) {
 		exported, err := export(resultsDir, outputs, layout)
 		if err != nil {
-			return exportedBundle{}, domainerrors.New(domainerrors.KindInternal, scope, message, err)
+			return acoustics.ExportOutputs{}, domainerrors.New(domainerrors.KindInternal, scope, message, err)
 		}
 
-		return exportedBundle(exported), nil
+		return exported, nil
 	}
 }
 
@@ -203,7 +192,7 @@ type receiverPersistPlan[Output any] struct {
 	receiver        func(Output) geo.PointReceiver
 	indicators      func(Output) any
 	values          func(Output) map[string]float64
-	export          func(resultsDir string) (exportedBundle, error)
+	export          func(resultsDir string) (acoustics.ExportOutputs, error)
 }
 
 // persistReceiverRunOutputs writes one standard's receiver outputs under runDir
@@ -279,17 +268,6 @@ func persistReceiverRunOutputs[Output any](
 		RasterDataPath:     exported.RasterDataPath,
 		SummaryPath:        summaryPath,
 	}, outputHash, time.Now().UTC(), nil
-}
-
-// exportedBundle is the shape every standards module's ExportResultBundle
-// returns. The per-module structs are structurally identical but nominally
-// distinct, so a persist path shared by an alias pair needs one type to hand
-// back.
-type exportedBundle struct {
-	ReceiverJSONPath string
-	ReceiverCSVPath  string
-	RasterMetaPath   string
-	RasterDataPath   string
 }
 
 // hashedReceiverRecord is the unit of the run output-hash contract: one
