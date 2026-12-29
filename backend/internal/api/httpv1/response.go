@@ -4,7 +4,9 @@ import (
 	stderrors "errors"
 	"net/http"
 
+	"github.com/aconiq/backend/internal/app/run"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
+	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/jsonio"
 )
 
@@ -27,6 +29,17 @@ const (
 	// be able to tell "no project" from "no model", and the two want different
 	// hints.
 	errorCodeModelNotFound = "model_not_found"
+	// errorCodeModelFileNotFound answers a run request whose model_path names a
+	// file the project does not have.
+	errorCodeModelFileNotFound = "model_file_not_found"
+	// errorCodeTerrainNotFound answers a run request over a project that lists a
+	// terrain whose file is gone.
+	errorCodeTerrainNotFound = "terrain_not_found"
+	// errorCodeModelDamaged and errorCodeManifestDamaged answer a request that
+	// needs a project file which is there and cannot be decoded. The status is a
+	// 500: nothing about the request would change the answer.
+	errorCodeModelDamaged    = "model_damaged"
+	errorCodeManifestDamaged = "manifest_damaged"
 	// errorCodeHashMismatch answers a compare-and-write — a model save or a
 	// terrain replace carrying expected_hash — whose precondition failed:
 	// what is on disk is not what the client last saw. details.current_hash
@@ -129,11 +142,59 @@ func requireMethod(w http.ResponseWriter, r *http.Request, expected string) bool
 }
 
 func writeDomainError(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-	apiErr := apiError{
-		Code:    errorCodeInternalError,
-		Message: "request failed",
+	status, apiErr := describeDomainError(err, "request failed")
+
+	writeAPIError(w, status, apiErr)
+}
+
+// conditionAnswer is what the API answers one condition of the project with,
+// in place of what the error's kind alone would say.
+type conditionAnswer struct {
+	condition error
+	status    int
+	code      string
+	// prefix goes before the error's own message.
+	prefix string
+	hint   string
+}
+
+var conditionAnswers = []conditionAnswer{
+	{
+		condition: run.ErrModelFileMissing, status: http.StatusNotFound, code: errorCodeModelFileNotFound,
+		hint: "Send a model_path that exists in the project, or omit it to run the project's own model.",
+	},
+	{
+		condition: projectfs.ErrNoTerrain, status: http.StatusNotFound, code: errorCodeTerrainNotFound,
+		hint: "Import the terrain again with POST /api/v1/import/terrain or `aconiq import --terrain`.",
+	},
+	{
+		condition: projectfs.ErrModelDamaged, status: http.StatusInternalServerError, code: errorCodeModelDamaged,
+		prefix: "the project's stored model is damaged: ",
+		hint:   "Replace it with POST /api/v1/model or `aconiq import`.",
+	},
+	{
+		condition: projectfs.ErrManifestDamaged, status: http.StatusInternalServerError, code: errorCodeManifestDamaged,
+		prefix: "the project manifest .noise/project.json is damaged: ",
+		hint:   "Restore .noise/project.json from a backup.",
+	},
+}
+
+// describeDomainError is the status and the envelope err is answered with.
+// fallback is the message for an error nothing classified.
+func describeDomainError(err error, fallback string) (int, apiError) {
+	// A missing model has a message of its own on every route. The same
+	// KindNotFound would otherwise read "Initialize the project first", which is
+	// wrong here: the project loaded.
+	if stderrors.Is(err, projectfs.ErrNoModel) {
+		return http.StatusNotFound, apiError{
+			Code:    errorCodeModelNotFound,
+			Message: "the project has no model yet",
+			Hint:    "Save one with POST /api/v1/model, or import one with `aconiq import`.",
+		}
 	}
+
+	status := http.StatusInternalServerError
+	apiErr := apiError{Code: errorCodeInternalError, Message: fallback}
 
 	var appErr *domainerrors.AppError
 	if stderrors.As(err, &appErr) {
@@ -153,7 +214,18 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		}
 	}
 
-	writeAPIError(w, status, apiErr)
+	for _, answer := range conditionAnswers {
+		if stderrors.Is(err, answer.condition) {
+			status = answer.status
+			apiErr.Code = answer.code
+			apiErr.Message = answer.prefix + apiErr.Message
+			apiErr.Hint = answer.hint
+
+			break
+		}
+	}
+
+	return status, apiErr
 }
 
 // kindStatusAndCode is what the API answers an error of a kind with.

@@ -1,8 +1,7 @@
 package cli
 
-// What `aconiq` answers today, failure by failure: the results that look wrong
-// are in it too. A row changes only together with a changelog entry that says
-// so.
+// What `aconiq` answers today, failure by failure. A row
+// changes only together with a changelog entry that says so.
 var cliOtherFailures = []cliFailure{
 	{
 		name:    "import without a source",
@@ -183,7 +182,7 @@ var cliOtherFailures = []cliFailure{
 		name:    "import from a SoundPLAN project that is missing",
 		project: emptyProject,
 		args:    []string{"import", "--from-soundplan", "missing"},
-		exit:    1,
+		exit:    2,
 		message: "load soundplan project: soundplan: parse project: open ini file <project>/missing/Project.sp: open <project>/missing/Project.sp: no such file or directory",
 	},
 	{

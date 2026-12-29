@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/projectfs"
@@ -112,10 +113,6 @@ func (h Handler) handleModelGet(w http.ResponseWriter, r *http.Request) {
 	// one's receipt.
 	raw, hash, err := h.store.ReadModelWithHash()
 	if err != nil {
-		if writeModelNotFound(w, err) {
-			return
-		}
-
 		writeDomainError(w, err)
 
 		return
@@ -123,6 +120,13 @@ func (h Handler) handleModelGet(w http.ResponseWriter, r *http.Request) {
 
 	payload, featureCount, err := modelInCRS(raw, proj.CRS, responseCRS)
 	if err != nil {
+		damage := storedModelDamage(raw, proj.CRS)
+		if damage != nil {
+			writeDomainError(w, damage)
+
+			return
+		}
+
 		writeAPIError(w, http.StatusInternalServerError, apiError{
 			Code:    errorCodeInternalError,
 			Message: "failed to render the stored model: " + err.Error(),
@@ -173,25 +177,20 @@ func modelInCRS(raw []byte, projectCRS string, target string) (json.RawMessage, 
 	return encoded, len(model.Features), nil
 }
 
-// writeModelNotFound answers a missing model in its own words, and reports
-// whether it did.
-//
-// writeDomainError would turn the same KindNotFound into "Initialize the
-// project first", which is wrong here — the project loaded — and which a client
-// cannot tell apart from a genuinely missing project. A dedicated code lets the
-// frontend distinguish "no project" from "no model yet".
-func writeModelNotFound(w http.ResponseWriter, err error) bool {
-	if !stderrors.Is(err, projectfs.ErrNoModel) {
-		return false
+// storedModelDamage is why the stored model is no model document, or nil.
+func storedModelDamage(raw []byte, projectCRS string) error {
+	_, err := modelgeojson.Normalize(raw, projectCRS, modelReadSourceLabel)
+	if err == nil {
+		return nil
 	}
 
-	writeAPIError(w, http.StatusNotFound, apiError{
-		Code:    errorCodeModelNotFound,
-		Message: "the project has no model yet",
-		Hint:    "Save one with POST /api/v1/model, or import one with `aconiq import`.",
-	})
+	return damagedModelError(err)
+}
 
-	return true
+// damagedModelError is what a stored model that could not be decoded is
+// answered from.
+func damagedModelError(err error) error {
+	return domainerrors.New(domainerrors.KindValidation, "httpv1.readStoredModel", err.Error(), domainerrors.Mark(err, projectfs.ErrModelDamaged))
 }
 
 // validationIssueResponse is one validation finding as the API reports it.

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/aconiq/backend/internal/acoustics"
 	"github.com/aconiq/backend/internal/app/projectio"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
@@ -369,12 +370,7 @@ func loadRunInputs(
 
 	model, err := LoadValidatedModel(modelPath, proj.CRS, relModelPath)
 	if err != nil {
-		// Any other path is a file the request named, not the project's model.
-		if errors.Is(err, fs.ErrNotExist) && filepath.Clean(modelPath) == filepath.Clean(store.ModelArtifactPaths().Normalized) {
-			return runInputs{}, domainerrors.Mark(err, projectfs.ErrNoModel)
-		}
-
-		return runInputs{}, err
+		return runInputs{}, markModelFailure(store, modelPath, err)
 	}
 
 	model, projection, err := modules.ResolveComputeModel(model, proj.CRS)
@@ -412,6 +408,34 @@ func loadRunInputs(
 	inputs.module = module
 
 	return inputs, nil
+}
+
+// markModelFailure says what a model that could not be loaded means. The
+// project's own model is the project's state; any other path is a file the
+// request named.
+func markModelFailure(store projectfs.Store, modelPath string, err error) error {
+	own := filepath.Clean(modelPath) == filepath.Clean(store.ModelArtifactPaths().Normalized)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && own:
+		return domainerrors.Mark(err, projectfs.ErrNoModel)
+	case errors.Is(err, fs.ErrNotExist):
+		return domainerrors.Mark(err, ErrModelFileMissing)
+	case errors.Is(err, errNoModelFile) && own:
+		return domainerrors.Mark(err, projectfs.ErrModelDamaged)
+	default:
+		return err
+	}
+}
+
+// classifyRefusedInput makes a value of the model that only the kernel refuses
+// the validation error it would have been, had an earlier step looked at it.
+func classifyRefusedInput(err error) error {
+	if errors.Is(err, acoustics.ErrRefusedInput) {
+		return domainerrors.WithKind(domainerrors.KindValidation, "cli.run", err)
+	}
+
+	return err
 }
 
 // computeRun loads the inputs and hands them to the standard's module. From
@@ -466,7 +490,7 @@ func computeRun(ctx context.Context, prepared preparedRun, req Request) (modules
 			prepared.log.Addf("run cancelled: %v", context.Cause(ctx))
 		}
 
-		return modules.Result{}, finalizeRunFailure(prepared.store, prepared.run, prepared.log.all(), err)
+		return modules.Result{}, finalizeRunFailure(prepared.store, prepared.run, prepared.log.all(), classifyRefusedInput(err))
 	}
 
 	return result, nil
@@ -503,6 +527,7 @@ func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(strin
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			kind = domainerrors.KindNotFound
+			err = domainerrors.Mark(err, projectfs.ErrNoTerrain)
 		case errors.As(err, &pathErr):
 			kind = domainerrors.KindInternal
 		}

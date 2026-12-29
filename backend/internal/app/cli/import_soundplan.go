@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
 	"github.com/aconiq/backend/internal/app/projectio"
+	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/io/projectfs"
@@ -101,7 +104,12 @@ func runSoundPlanImport(
 
 	bundle, err := soundplanimport.LoadProjectBundle(absoluteInput)
 	if err != nil {
-		return soundPlanTerrainOutcome{}, fmt.Errorf("load soundplan project: %w", err)
+		err = fmt.Errorf("load soundplan project: %w", err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return soundPlanTerrainOutcome{}, domainerrors.WithKind(domainerrors.KindUserInput, "cli.import", err)
+		}
+
+		return soundPlanTerrainOutcome{}, err
 	}
 
 	model, importReport := buildSoundPlanModelAndReport(bundle, proj.CRS, relInput)

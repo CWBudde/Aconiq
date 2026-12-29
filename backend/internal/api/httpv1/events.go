@@ -2,13 +2,10 @@ package httpv1
 
 import (
 	"encoding/json"
-	stderrors "errors"
 	"fmt"
 	"io"
 	"net/http"
 	"time"
-
-	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 )
 
 func (h Handler) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -90,23 +87,8 @@ func (h Handler) buildProjectStatusStreamEvent() (map[string]any, string) {
 
 	proj, err := h.store.Load()
 	if err != nil {
-		apiErr := apiError{
-			Code:    errorCodeInternalError,
-			Message: "failed to load project status",
-		}
-
-		var appErr *domainerrors.AppError
-		if stderrors.As(err, &appErr) {
-			if appErr.Msg != "" {
-				apiErr.Message = appErr.Msg
-			}
-
-			_, apiErr.Code = kindStatusAndCode(appErr.Kind)
-			apiErr.Details = map[string]any{
-				"operation": appErr.Op,
-				"kind":      appErr.Kind,
-			}
-		}
+		_, apiErr := describeDomainError(err, "failed to load project status")
+		apiErr.Hint = ""
 
 		key := fmt.Sprintf("missing:%s:%s", apiErr.Code, apiErr.Message)
 

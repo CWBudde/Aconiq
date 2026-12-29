@@ -55,7 +55,7 @@ func computeReceiverIndicators(ctx context.Context, receiver geo.PointReceiver, 
 func checkReceiverInputs(receiver geo.PointReceiver, sources []PointSource, cfg PropagationConfig) error {
 	err := cfg.Validate()
 	if err != nil {
-		return err
+		return acoustics.RefuseInput(err)
 	}
 
 	err = checkReceiver(receiver)
@@ -70,7 +70,7 @@ func checkReceiverInputs(receiver geo.PointReceiver, sources []PointSource, cfg 
 	for _, source := range sources {
 		err := source.Validate()
 		if err != nil {
-			return err
+			return acoustics.RefuseInput(err)
 		}
 	}
 

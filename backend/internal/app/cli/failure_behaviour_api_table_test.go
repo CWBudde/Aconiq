@@ -3,8 +3,7 @@ package cli
 import "net/http"
 
 // apiChildFailures is what the API answers today when the run it starts
-// refuses, failure by failure: the results that look wrong are in it too. A row
-// changes only together with a changelog entry that says so.
+// refuses, failure by failure. A row changes only together with a changelog entry that says so.
 var apiChildFailures = []apiChildFailure{
 	{
 		name:    "run: unknown standard",
@@ -133,22 +132,13 @@ var apiChildFailures = []apiChildFailure{
 }`,
 	},
 	{
-		name:    "run: no model",
-		project: emptyProject,
-		method:  http.MethodPost,
-		path:    "/api/v1/runs",
-		body:    `{"standard_id": "rls19-road"}`,
-		status:  400,
-		response: `{
-  "error": {
-    "code": "user_input_error",
-    "message": "cli.loadValidatedModel: model file not found: <project>/.noise/model/model.normalized.geojson: open <project>/.noise/model/model.normalized.geojson: no such file or directory",
-    "details": {
-      "kind": "user_input",
-      "operation": "httpv1.runExecutor"
-    }
-  }
-}`,
+		name:     "run: no model",
+		project:  emptyProject,
+		method:   http.MethodPost,
+		path:     "/api/v1/runs",
+		body:     `{"standard_id": "rls19-road"}`,
+		status:   404,
+		response: "{\n  \"error\": {\n    \"code\": \"model_not_found\",\n    \"message\": \"the project has no model yet\",\n    \"hint\": \"Save one with POST /api/v1/model, or import one with `aconiq import`.\"\n  }\n}",
 	},
 	{
 		name:    "run: missing model file",
@@ -156,15 +146,16 @@ var apiChildFailures = []apiChildFailure{
 		method:  http.MethodPost,
 		path:    "/api/v1/runs",
 		body:    `{"standard_id": "rls19-road", "model_path": "missing.geojson"}`,
-		status:  400,
+		status:  404,
 		response: `{
   "error": {
-    "code": "user_input_error",
+    "code": "model_file_not_found",
     "message": "cli.loadValidatedModel: model file not found: <project>/missing.geojson: open <project>/missing.geojson: no such file or directory",
     "details": {
-      "kind": "user_input",
+      "kind": "not_found",
       "operation": "httpv1.runExecutor"
-    }
+    },
+    "hint": "Send a model_path that exists in the project, or omit it to run the project's own model."
   }
 }`,
 	},
@@ -174,8 +165,8 @@ var apiChildFailures = []apiChildFailure{
 		method:   http.MethodPost,
 		path:     "/api/v1/runs",
 		body:     `{"standard_id": "rls19-road"}`,
-		status:   400,
-		response: "{\n  \"error\": {\n    \"code\": \"user_input_error\",\n    \"message\": \"cli.loadRunTerrain: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: open <project>/.noise/model/terrain.tif: no such file or directory\",\n    \"details\": {\n      \"kind\": \"user_input\",\n      \"operation\": \"httpv1.runExecutor\"\n    }\n  }\n}",
+		status:   404,
+		response: "{\n  \"error\": {\n    \"code\": \"terrain_not_found\",\n    \"message\": \"cli.loadRunTerrain: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: open <project>/.noise/model/terrain.tif: no such file or directory\",\n    \"details\": {\n      \"kind\": \"not_found\",\n      \"operation\": \"httpv1.runExecutor\"\n    },\n    \"hint\": \"Import the terrain again with POST /api/v1/import/terrain or `aconiq import --terrain`.\"\n  }\n}",
 	},
 	{
 		name:     "run: terrain file is damaged",
@@ -331,22 +322,13 @@ var apiChildFailures = []apiChildFailure{
 }`,
 	},
 	{
-		name:    "estimate: no model",
-		project: emptyProject,
-		method:  http.MethodPost,
-		path:    "/api/v1/runs/estimate",
-		body:    `{"standard_id": "rls19-road"}`,
-		status:  400,
-		response: `{
-  "error": {
-    "code": "user_input_error",
-    "message": "cli.loadValidatedModel: model file not found: <project>/.noise/model/model.normalized.geojson: open <project>/.noise/model/model.normalized.geojson: no such file or directory",
-    "details": {
-      "kind": "user_input",
-      "operation": "httpv1.estimateExecutor"
-    }
-  }
-}`,
+		name:     "estimate: no model",
+		project:  emptyProject,
+		method:   http.MethodPost,
+		path:     "/api/v1/runs/estimate",
+		body:     `{"standard_id": "rls19-road"}`,
+		status:   404,
+		response: "{\n  \"error\": {\n    \"code\": \"model_not_found\",\n    \"message\": \"the project has no model yet\",\n    \"hint\": \"Save one with POST /api/v1/model, or import one with `aconiq import`.\"\n  }\n}",
 	},
 	{
 		name:    "estimate: missing model file",
@@ -354,15 +336,16 @@ var apiChildFailures = []apiChildFailure{
 		method:  http.MethodPost,
 		path:    "/api/v1/runs/estimate",
 		body:    `{"standard_id": "rls19-road", "model_path": "missing.geojson"}`,
-		status:  400,
+		status:  404,
 		response: `{
   "error": {
-    "code": "user_input_error",
+    "code": "model_file_not_found",
     "message": "cli.loadValidatedModel: model file not found: <project>/missing.geojson: open <project>/missing.geojson: no such file or directory",
     "details": {
-      "kind": "user_input",
+      "kind": "not_found",
       "operation": "httpv1.estimateExecutor"
-    }
+    },
+    "hint": "Send a model_path that exists in the project, or omit it to run the project's own model."
   }
 }`,
 	},
@@ -372,8 +355,8 @@ var apiChildFailures = []apiChildFailure{
 		method:   http.MethodPost,
 		path:     "/api/v1/runs/estimate",
 		body:     `{"standard_id": "rls19-road"}`,
-		status:   400,
-		response: "{\n  \"error\": {\n    \"code\": \"user_input_error\",\n    \"message\": \"cli.loadRunTerrain: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: open <project>/.noise/model/terrain.tif: no such file or directory\",\n    \"details\": {\n      \"kind\": \"user_input\",\n      \"operation\": \"httpv1.estimateExecutor\"\n    }\n  }\n}",
+		status:   404,
+		response: "{\n  \"error\": {\n    \"code\": \"terrain_not_found\",\n    \"message\": \"cli.loadRunTerrain: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: open <project>/.noise/model/terrain.tif: no such file or directory\",\n    \"details\": {\n      \"kind\": \"not_found\",\n      \"operation\": \"httpv1.estimateExecutor\"\n    },\n    \"hint\": \"Import the terrain again with POST /api/v1/import/terrain or `aconiq import --terrain`.\"\n  }\n}",
 	},
 	{
 		name:     "estimate: terrain file is damaged",
@@ -453,11 +436,15 @@ var apiChildFailures = []apiChildFailure{
 		method:  http.MethodPost,
 		path:    "/api/v1/runs/estimate",
 		body:    `{"standard_id": "iso9613"}`,
-		status:  500,
+		status:  400,
 		response: `{
   "error": {
-    "code": "run_failed",
-    "message": "estimate run: estimate ISO 9613-2 run: receiver \"grid-000000\": iso9613 point source \"s1\" source_height_m must be finite and \u003e= 0"
+    "code": "user_input_error",
+    "message": "estimate ISO 9613-2 run: receiver \"grid-000000\": iso9613 point source \"s1\" source_height_m must be finite and \u003e= 0",
+    "details": {
+      "kind": "user_input",
+      "operation": "httpv1.estimateExecutor"
+    }
   }
 }`,
 	},
@@ -472,6 +459,60 @@ var apiChildFailures = []apiChildFailure{
   "error": {
     "code": "user_input_error",
     "message": "cli.runRLS19RoadModule: model does not contain any rls19-road line source or parking area feature",
+    "details": {
+      "kind": "user_input",
+      "operation": "httpv1.estimateExecutor"
+    }
+  }
+}`,
+	},
+	{
+		name:     "run: model is damaged",
+		project:  roadProjectWithDamagedModel,
+		method:   http.MethodPost,
+		path:     "/api/v1/runs",
+		body:     `{"standard_id": "rls19-road"}`,
+		status:   500,
+		response: "{\n  \"error\": {\n    \"code\": \"model_damaged\",\n    \"message\": \"the project's stored model is damaged: cli.loadValidatedModel: normalize model file: decode geojson: unexpected end of JSON input\",\n    \"details\": {\n      \"kind\": \"validation\",\n      \"operation\": \"httpv1.runExecutor\"\n    },\n    \"hint\": \"Replace it with POST /api/v1/model or `aconiq import`.\"\n  }\n}",
+	},
+	{
+		name:    "run: model path is a directory",
+		project: roadProject,
+		method:  http.MethodPost,
+		path:    "/api/v1/runs",
+		body:    `{"standard_id": "rls19-road", "model_path": ".noise"}`,
+		status:  400,
+		response: `{
+  "error": {
+    "code": "user_input_error",
+    "message": "cli.loadValidatedModel: read model file <project>/.noise: read <project>/.noise: is a directory",
+    "details": {
+      "kind": "user_input",
+      "operation": "httpv1.runExecutor"
+    }
+  }
+}`,
+	},
+	{
+		name:     "estimate: model is damaged",
+		project:  roadProjectWithDamagedModel,
+		method:   http.MethodPost,
+		path:     "/api/v1/runs/estimate",
+		body:     `{"standard_id": "rls19-road"}`,
+		status:   500,
+		response: "{\n  \"error\": {\n    \"code\": \"model_damaged\",\n    \"message\": \"the project's stored model is damaged: cli.loadValidatedModel: normalize model file: decode geojson: unexpected end of JSON input\",\n    \"details\": {\n      \"kind\": \"validation\",\n      \"operation\": \"httpv1.estimateExecutor\"\n    },\n    \"hint\": \"Replace it with POST /api/v1/model or `aconiq import`.\"\n  }\n}",
+	},
+	{
+		name:    "estimate: model path is a directory",
+		project: roadProject,
+		method:  http.MethodPost,
+		path:    "/api/v1/runs/estimate",
+		body:    `{"standard_id": "rls19-road", "model_path": ".noise"}`,
+		status:  400,
+		response: `{
+  "error": {
+    "code": "user_input_error",
+    "message": "cli.loadValidatedModel: read model file <project>/.noise: read <project>/.noise: is a directory",
     "details": {
       "kind": "user_input",
       "operation": "httpv1.estimateExecutor"

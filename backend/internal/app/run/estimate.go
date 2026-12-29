@@ -68,7 +68,7 @@ func Estimate(ctx context.Context, store projectfs.Store, resolved Resolved, bud
 			return runestimate.Estimate{}, refused.Err
 		}
 
-		return runestimate.Estimate{}, fmt.Errorf("%w", err)
+		return runestimate.Estimate{}, classifyRefusedInput(fmt.Errorf("%w", err))
 	}
 
 	return estimate, nil

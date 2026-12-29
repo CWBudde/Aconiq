@@ -34,6 +34,16 @@ func mergeInputPaths(paths []string) []string {
 	return out
 }
 
+var (
+	// ErrModelFileMissing is a request for a model file that is not there. The
+	// project's own model missing is projectfs.ErrNoModel.
+	ErrModelFileMissing = errors.New("model file is missing")
+
+	// errNoModelFile is a path that holds no model document: a directory, or a
+	// file that is not one.
+	errNoModelFile = errors.New("not a model file")
+)
+
 func LoadValidatedModel(modelPath string, projectCRS string, sourcePath string) (modelgeojson.Model, error) {
 	payload, err := os.ReadFile(modelPath)
 	if err != nil {
@@ -41,12 +51,16 @@ func LoadValidatedModel(modelPath string, projectCRS string, sourcePath string) 
 			return modelgeojson.Model{}, domainerrors.New(domainerrors.KindNotFound, "cli.loadValidatedModel", "model file not found: "+modelPath, err)
 		}
 
+		if info, statErr := os.Stat(modelPath); statErr == nil && info.IsDir() {
+			return modelgeojson.Model{}, domainerrors.New(domainerrors.KindUserInput, "cli.loadValidatedModel", "read model file "+modelPath, domainerrors.Mark(err, errNoModelFile))
+		}
+
 		return modelgeojson.Model{}, domainerrors.New(domainerrors.KindInternal, "cli.loadValidatedModel", "read model file "+modelPath, err)
 	}
 
 	model, err := modelgeojson.Normalize(payload, projectCRS, sourcePath)
 	if err != nil {
-		return modelgeojson.Model{}, domainerrors.New(domainerrors.KindValidation, "cli.loadValidatedModel", "normalize model file", err)
+		return modelgeojson.Model{}, domainerrors.New(domainerrors.KindValidation, "cli.loadValidatedModel", "normalize model file", domainerrors.Mark(err, errNoModelFile))
 	}
 
 	report := modelgeojson.Validate(model)

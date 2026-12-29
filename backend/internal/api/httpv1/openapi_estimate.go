@@ -36,9 +36,16 @@ func openapiRunEstimatePathItems() map[string]any {
 					},
 					"400": openapiErrorResponse("Invalid run request, or one the run command refuses"),
 					"409": openapiErrorResponse("A newer estimate replaced this one before it finished (`" + errorCodeEstimateSuperseded + "`)"),
-					"404": openapiErrorResponse("Project not initialized"),
+					"404": openapiErrorResponse(
+						"Project not initialized (`not_found`), or it lacks what the run computes from: a model (`" +
+							errorCodeModelNotFound + "`), the file model_path names (`" + errorCodeModelFileNotFound +
+							"`) or the file of its terrain (`" + errorCodeTerrainNotFound + "`)",
+					),
 					"405": methodNotAllowedResponse(),
-					"500": openapiErrorResponse("The estimate could not be taken (`" + errorCodeRunFailed + "`)"),
+					"500": openapiErrorResponse(
+						"The estimate could not be taken (`" + errorCodeRunFailed + "`), or the project's stored model cannot be decoded (`" +
+							errorCodeModelDamaged + "`)",
+					),
 				},
 			},
 		},

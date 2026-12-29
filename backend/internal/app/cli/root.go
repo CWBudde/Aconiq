@@ -50,6 +50,12 @@ func Execute(args []string) int {
 		return 0
 	}
 
+	// Nothing before the start does more than read the arguments, and cobra
+	// does not classify what it refuses about them.
+	if !a.started {
+		err = domainerrors.WithKind(domainerrors.KindUserInput, "cli.arguments", err)
+	}
+
 	if a.started {
 		a.Logger.Error(
 			"command failed",

@@ -51,3 +51,20 @@ func TestMarkedCauseLeavesTheAppErrorFirst(t *testing.T) {
 		t.Fatalf("errors.As found %v, want the marked error's own AppError", appErr)
 	}
 }
+
+// WithKind classifies what nothing has classified, and only that.
+func TestWithKindLeavesAnEarlierClassification(t *testing.T) {
+	t.Parallel()
+
+	plain := fmt.Errorf("read: %w", errSentinel)
+
+	got := domainerrors.WithKind(domainerrors.KindUserInput, "op", plain)
+	if got.Error() != plain.Error() || !stderrors.Is(got, errSentinel) || !domainerrors.IsUserError(got) {
+		t.Errorf("a plain error became %v (user error %t)", got, domainerrors.IsUserError(got))
+	}
+
+	internal := domainerrors.New(domainerrors.KindInternal, "op", "msg", nil)
+	if domainerrors.IsUserError(domainerrors.WithKind(domainerrors.KindUserInput, "op", internal)) {
+		t.Error("an internal error was classified again")
+	}
+}

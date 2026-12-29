@@ -126,9 +126,11 @@ func awaitChild(cmd *exec.Cmd, request run.ChildRequest, op string, prefix strin
 
 	if decodeErr == nil && response.Error != nil {
 		if response.Error.IsUserError() {
-			// Every refusal is answered as a user error, whatever its own kind,
-			// so the API's status for it stays 400. PLAN.md Priority 7 corrects
-			// the statuses in a change of their own.
+			if cause := response.Error.Cause(); cause != nil {
+				return run.ChildResponse{}, domainerrors.Mark(domainerrors.New(response.Error.Kind, op, response.Error.Message, exitErr), cause)
+			}
+
+			// Any other refusal is about the request, whatever its own kind.
 			return run.ChildResponse{}, domainerrors.New(domainerrors.KindUserInput, op, response.Error.Message, exitErr)
 		}
 

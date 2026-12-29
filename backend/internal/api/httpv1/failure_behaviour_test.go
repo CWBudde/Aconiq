@@ -196,8 +196,8 @@ func TestEventStreamFailuresKeepTheirPayload(t *testing.T) {
 		},
 		{
 			"manifest is not JSON", storeWithDamagedManifest,
-			`{"error":{"code":"validation_error","message":"decode project manifest","details":{"kind":"validation","operation":"projectfs.Load"}},"project_available":false,"time":"2026-03-10T12:00:00Z"}`,
-			"missing:validation_error:decode project manifest",
+			`{"error":{"code":"manifest_damaged","message":"the project manifest .noise/project.json is damaged: decode project manifest","details":{"kind":"validation","operation":"projectfs.Load"}},"project_available":false,"time":"2026-03-10T12:00:00Z"}`,
+			"missing:manifest_damaged:the project manifest .noise/project.json is damaged: decode project manifest",
 		},
 		{
 			"manifest cannot be read", storeWithUnreadableManifest,

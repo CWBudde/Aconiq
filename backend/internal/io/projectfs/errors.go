@@ -10,3 +10,10 @@ var (
 	ErrNoModel        = errors.New("project has no model")
 	ErrNoTerrain      = errors.New("project has no terrain")
 )
+
+// What a project can hold that nothing can read. The kind is KindValidation:
+// the file is there and is not what it should be, which no request changes.
+var (
+	ErrManifestDamaged = errors.New("project manifest is damaged")
+	ErrModelDamaged    = errors.New("project model is damaged")
+)

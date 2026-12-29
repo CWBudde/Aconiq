@@ -359,7 +359,9 @@ func openapiFacadeWindowsProposePathItem() map[string]any {
 				"409": openapiErrorResponse(
 					"The saved model is not the one `expected_hash` names (`" + errorCodeHashMismatch + "`); nothing was written.",
 				),
-				"500": openapiErrorResponse("Failed to read or save the model"),
+				"500": openapiErrorResponse(
+					"Failed to read or save the model, or the stored one cannot be decoded (`" + errorCodeModelDamaged + "`)",
+				),
 			},
 		},
 	}

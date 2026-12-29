@@ -6,15 +6,16 @@ import (
 	"testing"
 
 	"github.com/aconiq/backend/internal/acoustics"
+	"github.com/aconiq/backend/internal/app/run"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/standards/framework"
 	"github.com/aconiq/backend/internal/standards/modules"
 )
 
 var failureConditions = []error{
-	projectfs.ErrNotInitialized, projectfs.ErrNoModel, projectfs.ErrNoTerrain,
+	projectfs.ErrNotInitialized, projectfs.ErrNoModel, projectfs.ErrNoTerrain, projectfs.ErrManifestDamaged, projectfs.ErrModelDamaged, run.ErrModelFileMissing,
 	framework.ErrUnknownStandard, framework.ErrUnknownVersion, framework.ErrUnknownProfile, framework.ErrInvalidParameter,
-	acoustics.ErrNoSources, acoustics.ErrNoReceivers, acoustics.ErrReceiverIDRequired, acoustics.ErrReceiverNotFinite,
+	acoustics.ErrNoSources, acoustics.ErrNoReceivers, acoustics.ErrReceiverIDRequired, acoustics.ErrReceiverNotFinite, acoustics.ErrRefusedInput,
 }
 
 // commandError runs a row of the failure tables in this process and returns
@@ -56,7 +57,7 @@ func TestCommandErrorsAreTheConditionTheyStartedAs(t *testing.T) {
 		"no model: import windows":                      projectfs.ErrNoModel,
 		"no model: run":                                 projectfs.ErrNoModel,
 		"no model: run estimate":                        projectfs.ErrNoModel,
-		"model file is missing":                         nil,
+		"model file is missing":                         run.ErrModelFileMissing,
 		"no model: reattach-facades":                    projectfs.ErrNoModel,
 		"unknown standard":                              framework.ErrUnknownStandard,
 		"unknown standard: estimate":                    framework.ErrUnknownStandard,
@@ -76,10 +77,10 @@ func TestCommandErrorsAreTheConditionTheyStartedAs(t *testing.T) {
 		"no sources: iso9613":                           acoustics.ErrNoSources,
 		"no sources: rls19-road":                        acoustics.ErrNoSources,
 		"every source is rejected":                      acoustics.ErrNoSources,
-		"manifest is not JSON: run":                     nil,
+		"manifest is not JSON: run":                     projectfs.ErrManifestDamaged,
 		"invalid receiver mode":                         nil,
-		"terrain file is gone":                          nil,
-		"cnossos-road source of negative speed":         nil,
+		"terrain file is gone":                          projectfs.ErrNoTerrain,
+		"cnossos-road source of negative speed":         acoustics.ErrRefusedInput,
 		"custom mode over proposed receivers":           nil,
 		"scaffold without --experimental: cnossos-road": nil,
 		"proposed source under a normative standard":    nil,

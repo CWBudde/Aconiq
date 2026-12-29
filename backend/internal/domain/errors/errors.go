@@ -71,9 +71,15 @@ type MarkedError struct {
 //
 // err is searched before mark, so an AppError in err still decides the kind.
 // Neither may be nil, and mark should carry no AppError: one in it would
-// classify an err that has none.
+// classify an err that has none, which is what WithKind is for.
 func Mark(err error, mark error) *MarkedError {
 	return &MarkedError{err: err, mark: mark}
+}
+
+// WithKind returns err with its text unchanged, classified as kind for an err
+// nothing has classified yet. An AppError in err keeps deciding.
+func WithKind(kind Kind, op string, err error) *MarkedError {
+	return Mark(err, New(kind, op, err.Error(), nil))
 }
 
 func (e *MarkedError) Error() string { return e.err.Error() }

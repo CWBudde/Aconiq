@@ -39,7 +39,10 @@ func openapiStatusPathItems() map[string]any {
 					},
 					"404": openapiErrorResponse("Project not initialized"),
 					"405": methodNotAllowedResponse(),
-					"500": openapiErrorResponse("Internal server error"),
+					"500": openapiErrorResponse(
+						"Internal server error, or the project manifest cannot be decoded (`" + errorCodeManifestDamaged +
+							"`), which every route that reads the project answers",
+					),
 				},
 			},
 		},

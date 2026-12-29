@@ -369,7 +369,7 @@ func fetchAndNormalizeOSM(
 		OverpassEndpoint: osmEndpoint,
 	})
 	if err != nil {
-		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", overpassFailureMessage(err), err)
+		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindInternal, "cli.import", overpassFailureMessage(err), err)
 	}
 
 	payload, err := json.Marshal(fc)
