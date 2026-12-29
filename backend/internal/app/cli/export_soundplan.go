@@ -32,8 +32,9 @@ type modelExportInputs struct {
 	// projectCRS is the CRS the project's DTM is stored in.
 	projectCRS string
 	// terrainPath is the absolute path of the project's DTM, empty when the
-	// project has none.
+	// project has none, and terrainRef the path the manifest lists it under.
 	terrainPath string
+	terrainRef  string
 	// date is stamped into the .dbf headers: the run's finish time, so that
 	// exporting one run twice writes the same layer bytes.
 	date time.Time
@@ -55,6 +56,7 @@ func newModelExportInputs(storeRoot string, proj project.Project, record project
 
 	if terrainPath := run.TerrainArtifactPath(proj); terrainPath != "" {
 		inputs.terrainPath = filepath.Join(storeRoot, filepath.FromSlash(terrainPath))
+		inputs.terrainRef = terrainPath
 	}
 
 	return inputs
@@ -103,7 +105,12 @@ func (c *formatExportContext) exportSoundPLAN(out map[string][]string) error {
 	if c.model.terrainPath != "" {
 		terrainPath := filepath.Join(dir, exportfmt.SoundPLANTerrainFile)
 
-		terrainReport, err := writeSoundPLANTerrain(terrainPath, c.model.terrainPath, c.model.projectCRS, targetCRS)
+		dtm, err := terrain.Load(c.model.terrainPath)
+		if err != nil {
+			return fmt.Errorf("%w", run.UnreadableTerrain("cli.export", c.model.terrainRef, err))
+		}
+
+		terrainReport, err := writeSoundPLANTerrain(terrainPath, dtm, c.model.projectCRS, targetCRS)
 		if err != nil {
 			return fmt.Errorf("soundplan export: %w", err)
 		}
@@ -198,12 +205,7 @@ func sameCRS(a, b string) (bool, error) {
 // targetCRS. The DTM is stored in the project CRS; when the run computed
 // elsewhere, every cell centre is projected, so the points stay exact samples
 // of the DTM but no longer sit on a regular grid.
-func writeSoundPLANTerrain(path, dtmPath, dtmCRS, targetCRS string) (exportfmt.SoundPLANTerrainReport, error) {
-	model, err := terrain.Load(dtmPath)
-	if err != nil {
-		return exportfmt.SoundPLANTerrainReport{}, fmt.Errorf("read the project DTM: %w", err)
-	}
-
+func writeSoundPLANTerrain(path string, model terrain.Model, dtmCRS, targetCRS string) (exportfmt.SoundPLANTerrainReport, error) {
 	project, err := cellProjection(dtmCRS, targetCRS)
 	if err != nil {
 		return exportfmt.SoundPLANTerrainReport{}, fmt.Errorf("terrain: %w", err)

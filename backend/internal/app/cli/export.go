@@ -163,51 +163,20 @@ func runExportCommand(cmd *cobra.Command, a *app, opts exportOptions) error {
 
 	bundleDir := filepath.Join(outRoot, exportID)
 
-	err = os.MkdirAll(bundleDir, 0o750)
+	created, err := createBundleDir(outRoot, bundleDir)
 	if err != nil {
 		return domainerrors.New(domainerrors.KindInternal, "cli.export", "create export directory: "+bundleDir, err)
 	}
 
-	staged, err := stageExportBundle(store.Root(), bundleDir, proj, run, opts.targetCRS)
+	summaryPath, summary, err := writeExportBundle(cmd.Context(), store, proj, run, opts, bundleDir, exportID)
 	if err != nil {
-		return err
-	}
+		if created {
+			removeErr := os.RemoveAll(bundleDir)
+			if removeErr != nil {
+				a.Logger.Warn("could not remove the folder of the failed export", "bundle_dir", bundleDir, "reason", removeErr.Error())
+			}
+		}
 
-	summary := exportSummary{
-		ExportID:        exportID,
-		ProjectID:       proj.ProjectID,
-		ProjectCRS:      proj.CRS,
-		RunID:           run.ID,
-		EvidenceTier:    evidenceTierFromProvenance(staged.provenancePath),
-		ExportedAt:      nowUTC(),
-		OutputDirectory: bundleDir,
-		CopiedFiles:     dedupeAndSort(staged.copiedFiles),
-	}
-
-	reportArtifacts, err := buildExportReports(exportReportInputs{
-		storeRoot: store.Root(),
-		bundleDir: bundleDir,
-		exportID:  exportID,
-		proj:      proj,
-		run:       run,
-		staged:    staged,
-		opts:      opts,
-	}, &summary)
-	if err != nil {
-		return err
-	}
-
-	summaryPath, err := finishExportBundle(cmd.Context(), finishExportInputs{
-		store:           store,
-		proj:            proj,
-		run:             run,
-		bundleDir:       bundleDir,
-		exportID:        exportID,
-		opts:            opts,
-		staged:          staged,
-		reportArtifacts: reportArtifacts,
-	}, &summary)
-	if err != nil {
 		return err
 	}
 
@@ -233,6 +202,84 @@ func runExportCommand(cmd *cobra.Command, a *app, opts exportOptions) error {
 	writeExportSummaryText(cmd, run.ID, bundleDir, summaryPath, summary, opts.emitSampleResults)
 
 	return nil
+}
+
+// createBundleDir makes the folder of one export and reports whether it is
+// new. An export in the same second has the same name; its folder is not this
+// one's to remove.
+func createBundleDir(outRoot, bundleDir string) (bool, error) {
+	err := os.MkdirAll(outRoot, 0o750)
+	if err != nil {
+		return false, fmt.Errorf("%w", err)
+	}
+
+	err = os.Mkdir(bundleDir, 0o750)
+	if errors.Is(err, os.ErrExist) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("%w", err)
+	}
+
+	return true, nil
+}
+
+// writeExportBundle fills bundleDir and records it in the manifest. It returns
+// the path of the export summary beside the summary itself.
+func writeExportBundle(
+	ctx context.Context,
+	store projectfs.Store,
+	proj project.Project,
+	run project.Run,
+	opts exportOptions,
+	bundleDir string,
+	exportID string,
+) (string, exportSummary, error) {
+	staged, err := stageExportBundle(store.Root(), bundleDir, proj, run, opts.targetCRS)
+	if err != nil {
+		return "", exportSummary{}, err
+	}
+
+	summary := exportSummary{
+		ExportID:        exportID,
+		ProjectID:       proj.ProjectID,
+		ProjectCRS:      proj.CRS,
+		RunID:           run.ID,
+		EvidenceTier:    evidenceTierFromProvenance(staged.provenancePath),
+		ExportedAt:      nowUTC(),
+		OutputDirectory: bundleDir,
+		CopiedFiles:     dedupeAndSort(staged.copiedFiles),
+	}
+
+	reportArtifacts, err := buildExportReports(exportReportInputs{
+		storeRoot: store.Root(),
+		bundleDir: bundleDir,
+		exportID:  exportID,
+		proj:      proj,
+		run:       run,
+		staged:    staged,
+		opts:      opts,
+	}, &summary)
+	if err != nil {
+		return "", exportSummary{}, err
+	}
+
+	summaryPath, err := finishExportBundle(ctx, finishExportInputs{
+		store:           store,
+		proj:            proj,
+		run:             run,
+		bundleDir:       bundleDir,
+		exportID:        exportID,
+		opts:            opts,
+		staged:          staged,
+		reportArtifacts: reportArtifacts,
+	}, &summary)
+	if err != nil {
+		return "", exportSummary{}, err
+	}
+
+	return summaryPath, summary, nil
 }
 
 // persistExportBundle writes the export summary and records the bundle plus the

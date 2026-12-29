@@ -1343,14 +1343,11 @@ Adding a standard means writing its package and that registration.
       client that sees the status can read the whole log at once, and both hold the manifest lock
       across the two, so a sweep cannot note an interruption in a run that is just ending. And **a format asked for by name is
       written or refused**: `rasterForExport` has no skip for a run without a raster.
-- [ ] **A refused export leaves its bundle folder behind.** `aconiq export` creates the folder and
-      copies the run into it before it looks at `--format` and `--target-crs`, so an unknown format, an
-      unknown CRS or a run without a raster exits 2 and leaves a folder the manifest does not list.
-- [ ] **Three wrong answers beside the ones #185 corrected.** `export --format soundplan-shp` over a
-      damaged terrain exits 1, where `run` exits 2 and says to import it again; a raster format for a
-      `beb-exposure` run over several buildings exits 1 and advises `--receiver-mode auto-grid`, the
-      only mode that standard has; and `import --traffic` exits 0 when no `feature_id` of the table is
-      in the model.
+- [x] **A failed export leaves no folder, and three more wrong answers are corrected.** (2026-12-29,
+      #186) The exit codes are in the changelog. Two constraints are live. **`aconiq export` removes only
+      a folder it made itself**; one in the same second has the same name and may be another export's.
+      And **a stored terrain that cannot be read is classified by `run.UnreadableTerrain`**, whoever
+      reads it.
 - [x] **The export panics on a user-supplied CRS are errors.** (2026-09-19, #74)
       Three constraints are live. **The refusal sits at the export boundary, not at `init`**: what
       a project may contain is unchanged, so `init --crs EPSG:102100` and `run` still succeed and

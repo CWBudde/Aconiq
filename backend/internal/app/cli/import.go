@@ -819,6 +819,10 @@ func mergeTrafficCSV(cmd *cobra.Command, a *app, traffic trafficTable, normalize
 	}
 
 	matched, unmatched := applyCSVRecords(fc, traffic.records)
+	if matched == 0 {
+		return domainerrors.New(domainerrors.KindUserInput, "cli.import",
+			fmt.Sprintf("traffic CSV %s names no feature of the model; none of its %d feature_id values is one", traffic.path, unmatched), nil)
+	}
 
 	err = projectio.WriteModelJSONFile(normalizedPath, fc)
 	if err != nil {
