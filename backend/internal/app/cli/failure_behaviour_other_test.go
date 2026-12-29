@@ -1,8 +1,7 @@
 package cli
 
-// What `aconiq` answers today, failure by failure: the results that look wrong
-// are in it too. A row changes only together with a changelog entry that says
-// so.
+// What `aconiq` answers today, failure by failure. A row
+// changes only together with a changelog entry that says so.
 var cliOtherFailures = []cliFailure{
 	{
 		name:    "import without a source",
@@ -173,6 +172,55 @@ var cliOtherFailures = []cliFailure{
 		message: "cli.import: invalid --from-osm bbox: expected 4 comma-separated values (south,west,north,east), got 3: expected 4 comma-separated values (south,west,north,east), got 3",
 	},
 	{
+		name:    "import from an OSM box turned round",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "52.38,9.70,52.37,9.72"},
+		exit:    2,
+		message: `cli.import: invalid --from-osm bbox: south must be less than north`,
+	},
+	{
+		name:    "import from an OSM box outside WGS84",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "152,9,153,10"},
+		exit:    2,
+		message: `cli.import: invalid --from-osm bbox: bounding box coordinates out of WGS84 range (lat: -90..90, lon: -180..180)`,
+	},
+	{
+		name:    "import from an OSM box that is no number",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "nan,9,53,10"},
+		exit:    2,
+		message: `cli.import: invalid --from-osm bbox: south must be less than north`,
+	},
+	{
+		name:    "import from an Overpass endpoint that is no URL",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "52.37,9.70,52.38,9.72", "--overpass-endpoint", "foo"},
+		exit:    2,
+		message: `cli.import: --overpass-endpoint "foo" must be an absolute http or https URL`,
+	},
+	{
+		name:    "import from an Overpass endpoint without a host",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "52.37,9.70,52.38,9.72", "--overpass-endpoint", "http://:80/api/interpreter"},
+		exit:    2,
+		message: `cli.import: --overpass-endpoint "http://:80/api/interpreter" must be an absolute http or https URL`,
+	},
+	{
+		name:    "import from an Overpass endpoint with a port out of range",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "52.37,9.70,52.38,9.72", "--overpass-endpoint", "http://127.0.0.1:65536/api/interpreter"},
+		exit:    2,
+		message: `cli.import: --overpass-endpoint "http://127.0.0.1:65536/api/interpreter" must name a port from 1 to 65535`,
+	},
+	{
+		name:    "import from an Overpass endpoint with port zero",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "52.37,9.70,52.38,9.72", "--overpass-endpoint", "http://127.0.0.1:0/api/interpreter"},
+		exit:    2,
+		message: `cli.import: --overpass-endpoint "http://127.0.0.1:0/api/interpreter" must name a port from 1 to 65535`,
+	},
+	{
 		name:    "import from a malformed LGLN box",
 		project: emptyProject,
 		args:    []string{"import", "--from-lgln", "a,b,c,d"},
@@ -183,7 +231,7 @@ var cliOtherFailures = []cliFailure{
 		name:    "import from a SoundPLAN project that is missing",
 		project: emptyProject,
 		args:    []string{"import", "--from-soundplan", "missing"},
-		exit:    1,
+		exit:    2,
 		message: "load soundplan project: soundplan: parse project: open ini file <project>/missing/Project.sp: open <project>/missing/Project.sp: no such file or directory",
 	},
 	{

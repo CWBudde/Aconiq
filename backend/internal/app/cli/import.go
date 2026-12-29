@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -331,6 +332,33 @@ func runOSMImport(
 	return writeOSMImportArtifacts(cmd, a, store, proj, model, report, osmBBox, normalizedPath, dumpPath, reportPath)
 }
 
+// validateOSMEndpoint refuses an --overpass-endpoint nothing can be sent to.
+// Empty is the default server.
+func validateOSMEndpoint(endpoint string) error {
+	if endpoint == "" {
+		return nil
+	}
+
+	parsed, err := url.Parse(endpoint)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+		return domainerrors.New(domainerrors.KindUserInput, "cli.import",
+			fmt.Sprintf("--overpass-endpoint %q must be an absolute http or https URL", endpoint), err)
+	}
+
+	if parsed.Port() == "" {
+		return nil
+	}
+
+	// url.Parse takes any digits for a port.
+	port, err := strconv.ParseUint(parsed.Port(), 10, 16)
+	if err != nil || port == 0 {
+		return domainerrors.New(domainerrors.KindUserInput, "cli.import",
+			fmt.Sprintf("--overpass-endpoint %q must name a port from 1 to 65535", endpoint), nil)
+	}
+
+	return nil
+}
+
 // overpassFailureMessage names the upstream status when there is one.
 //
 // "OSM/Overpass query failed" was the whole message for every cause, so a
@@ -359,6 +387,18 @@ func fetchAndNormalizeOSM(
 		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "invalid --from-osm bbox: "+err.Error(), err)
 	}
 
+	// Checked here rather than by the server, whose failures are not the
+	// user's.
+	err = bbox.Validate()
+	if err != nil {
+		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "invalid --from-osm bbox", err)
+	}
+
+	err = validateOSMEndpoint(osmEndpoint)
+	if err != nil {
+		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, err
+	}
+
 	ctx := cmd.Context()
 	if ctx == nil {
 		ctx = cmd.Root().Context()
@@ -369,7 +409,7 @@ func fetchAndNormalizeOSM(
 		OverpassEndpoint: osmEndpoint,
 	})
 	if err != nil {
-		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", overpassFailureMessage(err), err)
+		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindInternal, "cli.import", overpassFailureMessage(err), err)
 	}
 
 	payload, err := json.Marshal(fc)

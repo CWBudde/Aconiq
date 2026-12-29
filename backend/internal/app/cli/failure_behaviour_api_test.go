@@ -39,6 +39,15 @@ func sunkenSourceProject(t *testing.T) string {
      "geometry":{"type":"Point","coordinates":[0,0]}}`))
 }
 
+func roadProjectWithDamagedModel(t *testing.T) string {
+	t.Helper()
+
+	projectDir := roadProject(t)
+	writeProjectFile(t, projectDir, ".noise/model/model.normalized.geojson", "{")
+
+	return projectDir
+}
+
 func sourcelessProject(t *testing.T) string {
 	t.Helper()
 

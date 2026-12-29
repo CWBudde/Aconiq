@@ -4,6 +4,7 @@ package osmimport
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -84,6 +85,21 @@ func (c userAgentClient) Do(req *http.Request) (*http.Response, error) {
 // BBox is a geographic bounding box in WGS84 degrees.
 type BBox struct {
 	South, West, North, East float64
+}
+
+// Validate refuses a box no server can answer for: turned round, empty, outside
+// WGS84 or not a number.
+func (b BBox) Validate() error {
+	switch {
+	case !(b.South < b.North):
+		return errors.New("south must be less than north")
+	case !(b.West < b.East):
+		return errors.New("west must be less than east")
+	case b.South < -90 || b.North > 90 || b.West < -180 || b.East > 180:
+		return errors.New("bounding box coordinates out of WGS84 range (lat: -90..90, lon: -180..180)")
+	default:
+		return nil
+	}
 }
 
 // Config configures an OSM import operation.

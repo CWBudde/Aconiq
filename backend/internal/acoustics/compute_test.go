@@ -112,6 +112,10 @@ func TestComputeReceiverOutputsPropagatesTheModuleError(t *testing.T) {
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("expected the module's error unwrapped, got %v", err)
 	}
+
+	if !errors.Is(err, ErrRefusedInput) || err.Error() != sentinel.Error() {
+		t.Fatalf("expected the module's error marked as a refused input, its text unchanged, got %v", err)
+	}
 }
 
 // The walk checks the context before each receiver, so a cancellation lands
@@ -143,6 +147,10 @@ func TestComputeReceiverOutputsStopsBetweenReceiversOnCancel(t *testing.T) {
 		})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	if errors.Is(err, ErrRefusedInput) {
+		t.Fatalf("a cancellation is no refused input: %v", err)
 	}
 
 	if outputs != nil {

@@ -19,7 +19,17 @@ var (
 	ErrNoReceivers        = errors.New("at least one receiver is required")
 	ErrReceiverIDRequired = errors.New("receiver id is required")
 	ErrReceiverNotFinite  = errors.New("receiver is not finite")
+
+	// ErrRefusedInput is a source, a building or a setting with a value the
+	// kernel does not compute with: a negative speed, an unknown road class.
+	ErrRefusedInput = errors.New("input the standard does not compute with")
 )
+
+// RefuseInput marks what a kernel's own check of its inputs returned as
+// ErrRefusedInput, with its text unchanged.
+func RefuseInput(err error) *domainerrors.MarkedError {
+	return domainerrors.Mark(err, ErrRefusedInput)
+}
 
 // CheckReceiver refuses a receiver of a list that cannot be identified, or that
 // sits nowhere.

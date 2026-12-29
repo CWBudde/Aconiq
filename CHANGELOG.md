@@ -183,6 +183,23 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- **breaking** Failures exit and answer with the code that fits their cause. Exit code 2 means the
+  request or its input is at fault, 1 means something else failed.
+  - `aconiq run` exits 2, no longer 1, for a model value only the calculation refuses (a negative
+    speed, a source below the ground, an unknown road class) under `iso9613`, `beb-exposure` and the
+    `cnossos-*`, `bub-*` and `buf-aircraft` standards. For `iso9613`, the only one of them with an
+    estimate, `POST /api/v1/runs/estimate` answers it with 400 `user_input_error` instead of 500
+    `run_failed`.
+  - An unknown command or flag, `import --from-soundplan` on a directory that is missing and
+    `run --model` on a directory or on a path that leads through a file exit 2, no longer 1.
+  - `import --from-osm` exits 1, no longer 2, when the Overpass server fails, as `--from-lgln` does.
+    A box turned round or outside WGS84 and an `--overpass-endpoint` that is no URL, names no host or
+    has a port out of range are refused with exit code 2 before anything is sent.
+  - `POST /api/v1/runs` and `/runs/estimate` answer 404 instead of 400 when a file is missing:
+    `model_not_found`, `model_file_not_found` (the request's `model_path`) or `terrain_not_found`.
+  - A stored model that cannot be decoded is a 500 `model_damaged` on every route that reads it, and
+    a damaged `.noise/project.json` a 500 `manifest_damaged` instead of a 400 `validation_error`;
+    `/api/v1/events` uses the same code. The command line still exits 2 for both.
 - ISO 9613, Schall 03 and the CNOSSOS, BUB, BUF and BEB modules compute on all CPU cores by default,
   as RLS-19 already did; `aconiq run --workers` sets the number for them too, and `--workers 1` keeps a
   run on one core. Results are the same to the last bit for any number. `run.log` names the workers of

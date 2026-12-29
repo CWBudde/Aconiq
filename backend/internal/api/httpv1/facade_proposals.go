@@ -137,15 +137,13 @@ func (h Handler) savedModel(w http.ResponseWriter) (project.Project, modelgeojso
 	}
 
 	raw, err := h.store.ReadModel()
-	if writeModelNotFound(w, err) {
-		return project.Project{}, modelgeojson.Model{}, false
-	}
-
 	if err == nil {
 		var model modelgeojson.Model
 
 		model, err = modelgeojson.Normalize(raw, proj.CRS, h.store.RelativePath(h.store.ModelArtifactPaths().Normalized))
-		if err == nil {
+		if err != nil {
+			err = damagedModelError(err)
+		} else {
 			err = h.store.KeepImportRecord(&model)
 		}
 

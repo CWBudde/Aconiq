@@ -2,9 +2,8 @@ package httpv1
 
 import "net/http"
 
-// apiFailures is what the API answers today, failure by failure: the results
-// that look wrong are in it too. A row changes only together with a changelog
-// entry that says so.
+// apiFailures is what the API answers today, failure by failure. A row changes
+// only together with a changelog entry that says so.
 var apiFailures = []apiFailure{
 	{
 		name:     "project not initialised: status",
@@ -127,15 +126,16 @@ var apiFailures = []apiFailure{
 		project: storeWithDamagedManifest,
 		method:  http.MethodGet,
 		path:    "/api/v1/project/status",
-		status:  400,
+		status:  500,
 		response: `{
   "error": {
-    "code": "validation_error",
-    "message": "decode project manifest",
+    "code": "manifest_damaged",
+    "message": "the project manifest .noise/project.json is damaged: decode project manifest",
     "details": {
       "kind": "validation",
       "operation": "projectfs.Load"
-    }
+    },
+    "hint": "Restore .noise/project.json from a backup."
   }
 }`,
 	},
@@ -144,15 +144,16 @@ var apiFailures = []apiFailure{
 		project: storeWithoutManifestVersion,
 		method:  http.MethodGet,
 		path:    "/api/v1/project/status",
-		status:  400,
+		status:  500,
 		response: `{
   "error": {
-    "code": "validation_error",
-    "message": "manifest version must be set",
+    "code": "manifest_damaged",
+    "message": "the project manifest .noise/project.json is damaged: manifest version must be set",
     "details": {
       "kind": "validation",
       "operation": "projectfs.Load"
-    }
+    },
+    "hint": "Restore .noise/project.json from a backup."
   }
 }`,
 	},
@@ -243,15 +244,16 @@ var apiFailures = []apiFailure{
 		project: storeWithDamagedManifest,
 		method:  http.MethodDelete,
 		path:    "/api/v1/runs/x",
-		status:  400,
+		status:  500,
 		response: `{
   "error": {
-    "code": "validation_error",
-    "message": "decode project manifest",
+    "code": "manifest_damaged",
+    "message": "the project manifest .noise/project.json is damaged: decode project manifest",
     "details": {
       "kind": "validation",
       "operation": "projectfs.Load"
-    }
+    },
+    "hint": "Restore .noise/project.json from a backup."
   }
 }`,
 	},
@@ -286,15 +288,16 @@ var apiFailures = []apiFailure{
 		project: storeWithDamagedManifest,
 		method:  http.MethodGet,
 		path:    "/api/v1/model",
-		status:  400,
+		status:  500,
 		response: `{
   "error": {
-    "code": "validation_error",
-    "message": "decode project manifest",
+    "code": "manifest_damaged",
+    "message": "the project manifest .noise/project.json is damaged: decode project manifest",
     "details": {
       "kind": "validation",
       "operation": "projectfs.Load"
-    }
+    },
+    "hint": "Restore .noise/project.json from a backup."
   }
 }`,
 	},
@@ -321,15 +324,16 @@ var apiFailures = []apiFailure{
 		method:  http.MethodPost,
 		path:    "/api/v1/model",
 		body:    `{"model": {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "line"}, "geometry": {"type": "LineString", "coordinates": [[500000, 5700000], [500100, 5700000]]}}]}}`,
-		status:  400,
+		status:  500,
 		response: `{
   "error": {
-    "code": "validation_error",
-    "message": "decode project manifest",
+    "code": "manifest_damaged",
+    "message": "the project manifest .noise/project.json is damaged: decode project manifest",
     "details": {
       "kind": "validation",
       "operation": "projectfs.Load"
-    }
+    },
+    "hint": "Restore .noise/project.json from a backup."
   }
 }`,
 	},
@@ -339,15 +343,16 @@ var apiFailures = []apiFailure{
 		method:  http.MethodPost,
 		path:    "/api/v1/runs",
 		body:    `{"standard_id": "rls19-road"}`,
-		status:  400,
+		status:  500,
 		response: `{
   "error": {
-    "code": "validation_error",
-    "message": "decode project manifest",
+    "code": "manifest_damaged",
+    "message": "the project manifest .noise/project.json is damaged: decode project manifest",
     "details": {
       "kind": "validation",
       "operation": "projectfs.Load"
-    }
+    },
+    "hint": "Restore .noise/project.json from a backup."
   }
 }`,
 	},
@@ -449,44 +454,29 @@ var apiFailures = []apiFailure{
 }`,
 	},
 	{
-		name:    "model is damaged",
-		project: storeWithDamagedModel,
-		method:  http.MethodGet,
-		path:    "/api/v1/model",
-		status:  500,
-		response: `{
-  "error": {
-    "code": "internal_error",
-    "message": "failed to render the stored model: decode stored model: unexpected end of JSON input"
-  }
-}`,
+		name:     "model is damaged",
+		project:  storeWithDamagedModel,
+		method:   http.MethodGet,
+		path:     "/api/v1/model",
+		status:   500,
+		response: "{\n  \"error\": {\n    \"code\": \"model_damaged\",\n    \"message\": \"the project's stored model is damaged: decode geojson: unexpected end of JSON input\",\n    \"details\": {\n      \"kind\": \"validation\",\n      \"operation\": \"httpv1.readStoredModel\"\n    },\n    \"hint\": \"Replace it with POST /api/v1/model or `aconiq import`.\"\n  }\n}",
 	},
 	{
-		name:    "model is damaged, asked for in another CRS",
-		project: storeWithDamagedModel,
-		method:  http.MethodGet,
-		path:    "/api/v1/model?crs=EPSG:4326",
-		status:  500,
-		response: `{
-  "error": {
-    "code": "internal_error",
-    "message": "failed to render the stored model: reproject stored model into EPSG:4326: decode geojson: unexpected end of JSON input"
-  }
-}`,
+		name:     "model is damaged, asked for in another CRS",
+		project:  storeWithDamagedModel,
+		method:   http.MethodGet,
+		path:     "/api/v1/model?crs=EPSG:4326",
+		status:   500,
+		response: "{\n  \"error\": {\n    \"code\": \"model_damaged\",\n    \"message\": \"the project's stored model is damaged: decode geojson: unexpected end of JSON input\",\n    \"details\": {\n      \"kind\": \"validation\",\n      \"operation\": \"httpv1.readStoredModel\"\n    },\n    \"hint\": \"Replace it with POST /api/v1/model or `aconiq import`.\"\n  }\n}",
 	},
 	{
-		name:    "model is damaged when adding windows",
-		project: storeWithDamagedModel,
-		method:  http.MethodPost,
-		path:    "/api/v1/facades/windows",
-		body:    `{"transmission_basis": "basis-1", "expected_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "windows": []}`,
-		status:  500,
-		response: `{
-  "error": {
-    "code": "internal_error",
-    "message": "request failed"
-  }
-}`,
+		name:     "model is damaged when adding windows",
+		project:  storeWithDamagedModel,
+		method:   http.MethodPost,
+		path:     "/api/v1/facades/windows",
+		body:     `{"transmission_basis": "basis-1", "expected_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "windows": []}`,
+		status:   500,
+		response: "{\n  \"error\": {\n    \"code\": \"model_damaged\",\n    \"message\": \"the project's stored model is damaged: decode geojson: unexpected end of JSON input\",\n    \"details\": {\n      \"kind\": \"validation\",\n      \"operation\": \"httpv1.readStoredModel\"\n    },\n    \"hint\": \"Replace it with POST /api/v1/model or `aconiq import`.\"\n  }\n}",
 	},
 	{
 		name:     "model save without a model",

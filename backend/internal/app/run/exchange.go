@@ -7,6 +7,7 @@ import (
 	"io"
 
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
+	"github.com/aconiq/backend/internal/io/projectfs"
 )
 
 // The exchange between `aconiq serve` and the child process it computes a run
@@ -48,8 +49,26 @@ type ChildError struct {
 	// classified, which is an internal one.
 	Kind domainerrors.Kind `json:"kind,omitempty"`
 
+	// Condition names what of childConditions failed, or is empty. The server
+	// answers each of them with a status of its own.
+	Condition string `json:"condition,omitempty"`
+
 	// Message is the whole error text, as the command line prints it.
 	Message string `json:"message"`
+}
+
+// childConditions are the failures the server has to tell apart, by the name
+// each crosses the process boundary under.
+var childConditions = []struct {
+	name string
+	err  error
+}{
+	{"not_initialized", projectfs.ErrNotInitialized},
+	{"manifest_damaged", projectfs.ErrManifestDamaged},
+	{"no_model", projectfs.ErrNoModel},
+	{"model_damaged", projectfs.ErrModelDamaged},
+	{"model_file_missing", ErrModelFileMissing},
+	{"no_terrain", projectfs.ErrNoTerrain},
 }
 
 // NewChildError is err as the child reports it.
@@ -61,7 +80,27 @@ func NewChildError(err error) *ChildError {
 		childErr.Kind = appErr.Kind
 	}
 
+	for _, condition := range childConditions {
+		if stderrors.Is(err, condition.err) {
+			childErr.Condition = condition.name
+
+			break
+		}
+	}
+
 	return childErr
+}
+
+// Cause is the condition the child named, to ask for with errors.Is, or nil. A
+// name this server does not know, from a newer child, is none.
+func (e ChildError) Cause() error {
+	for _, condition := range childConditions {
+		if condition.name == e.Condition {
+			return condition.err
+		}
+	}
+
+	return nil
 }
 
 // IsUserError reports whether the child refused the request rather than failed

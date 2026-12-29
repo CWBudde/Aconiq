@@ -1,8 +1,7 @@
 package cli
 
-// What `aconiq` answers today, failure by failure: the results that look wrong
-// are in it too. A row changes only together with a changelog entry that says
-// so.
+// What `aconiq` answers today, failure by failure. A row
+// changes only together with a changelog entry that says so.
 var cliModelFailures = []cliFailure{
 	{
 		name:    "no sources: beb-exposure",
@@ -703,7 +702,7 @@ var cliModelFailures = []cliFailure{
 			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "point", "iso9613_source_height_m": -1}, "geometry": {"type": "Point", "coordinates": [0, 0]}}]}`,
 		},
 		args:    []string{"run", "--standard", "iso9613", "--model", "m.geojson"},
-		exit:    1,
+		exit:    2,
 		message: `compute ISO 9613-2 receiver outputs: receiver "grid-000000": iso9613 point source "s1" source_height_m must be finite and >= 0`,
 		logged:  `iso9613 compute failed: receiver "grid-000000": iso9613 point source "s1" source_height_m must be finite and >= 0`,
 	},
@@ -725,7 +724,7 @@ var cliModelFailures = []cliFailure{
 			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "line", "road_speed_kph": -5}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [100, 0]]}}]}`,
 		},
 		args:    []string{"run", "--standard", "cnossos-road", "--experimental", "--model", "m.geojson"},
-		exit:    1,
+		exit:    2,
 		message: `compute receiver outputs: road source "s1" speed_kph must be finite and > 0`,
 		logged:  `cnossos compute failed: compute receiver outputs: road source "s1" speed_kph must be finite and > 0`,
 	},
@@ -736,7 +735,7 @@ var cliModelFailures = []cliFailure{
 			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "line", "rail_average_train_speed_kph": -5}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [100, 0]]}}]}`,
 		},
 		args:    []string{"run", "--standard", "cnossos-rail", "--experimental", "--model", "m.geojson"},
-		exit:    1,
+		exit:    2,
 		message: `compute receiver outputs: rail source "s1" average_train_speed_kph must be finite and > 0`,
 		logged:  `cnossos rail compute failed: compute receiver outputs: rail source "s1" average_train_speed_kph must be finite and > 0`,
 	},
@@ -747,7 +746,7 @@ var cliModelFailures = []cliFailure{
 			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "point", "industry_source_height_m": -5}, "geometry": {"type": "Point", "coordinates": [0, 0]}}]}`,
 		},
 		args:    []string{"run", "--standard", "cnossos-industry", "--experimental", "--model", "m.geojson"},
-		exit:    1,
+		exit:    2,
 		message: `compute receiver outputs: industry source "s1" source_height_m must be finite and >= 0`,
 		logged:  `cnossos industry compute failed: compute receiver outputs: industry source "s1" source_height_m must be finite and >= 0`,
 	},
@@ -758,7 +757,7 @@ var cliModelFailures = []cliFailure{
 			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "line", "road_function_class": "nope"}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [100, 0]]}}]}`,
 		},
 		args:    []string{"run", "--standard", "bub-road", "--experimental", "--model", "m.geojson"},
-		exit:    1,
+		exit:    2,
 		message: `compute receiver outputs: validate road source: road source "s1" has unsupported road_function_class "nope"`,
 		logged:  `bub road compute failed: compute receiver outputs: validate road source: road source "s1" has unsupported road_function_class "nope"`,
 	},
@@ -802,7 +801,7 @@ var cliModelFailures = []cliFailure{
 			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "line"}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [100, 0]]}}, {"type": "Feature", "properties": {"id": "b1", "kind": "building", "height_m": 9, "floor_count": -1}, "geometry": {"type": "Polygon", "coordinates": [[[0, 20], [10, 20], [10, 30], [0, 30], [0, 20]]]}}]}`,
 		},
 		args:    []string{"run", "--standard", "beb-exposure", "--model", "m.geojson"},
-		exit:    1,
+		exit:    2,
 		message: `compute BEB exposure outputs: building "b1" floor_count must be finite and >= 0`,
 		logged:  `beb exposure compute failed: building "b1" floor_count must be finite and >= 0`,
 	},
@@ -839,5 +838,49 @@ var cliModelFailures = []cliFailure{
 		args:    []string{"export", "--out", ".noise/project.json"},
 		exit:    1,
 		message: "cli.export: create export directory: <project>/.noise/project.json/run-1-<time>: mkdir <project>/.noise/project.json: not a directory",
+	},
+	{
+		name:    "cnossos-aircraft source of negative movements",
+		project: emptyProject,
+		files: map[string]string{
+			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "line", "aircraft_reference_power_level_db": 95, "movement_day_per_hour": -1}, "geometry": {"type": "LineString", "coordinates": [[0, 0, 100], [1000, 0, 200]]}}]}`,
+		},
+		args:    []string{"run", "--standard", "cnossos-aircraft", "--experimental", "--model", "m.geojson"},
+		exit:    2,
+		message: `compute receiver outputs: aircraft source "s1" movement_day movements_per_hour must be finite and >= 0`,
+		logged:  `cnossos aircraft compute failed: compute receiver outputs: aircraft source "s1" movement_day movements_per_hour must be finite and >= 0`,
+	},
+	{
+		name:    "buf-aircraft source of negative movements",
+		project: emptyProject,
+		files: map[string]string{
+			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "line", "movement_day_per_hour": -1}, "geometry": {"type": "LineString", "coordinates": [[0, 0, 100], [1000, 0, 200]]}}]}`,
+		},
+		args:    []string{"run", "--standard", "buf-aircraft", "--experimental", "--model", "m.geojson"},
+		exit:    2,
+		message: `compute receiver outputs: aircraft source "s1" movement_day movements_per_hour must be finite and >= 0`,
+		logged:  `buf aircraft compute failed: compute receiver outputs: aircraft source "s1" movement_day movements_per_hour must be finite and >= 0`,
+	},
+	{
+		name:    "bub-rail source of negative speed",
+		project: emptyProject,
+		files: map[string]string{
+			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "line", "rail_average_train_speed_kph": -5}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [100, 0]]}}]}`,
+		},
+		args:    []string{"run", "--standard", "bub-rail", "--experimental", "--model", "m.geojson"},
+		exit:    2,
+		message: `compute receiver outputs: compute receiver outputs: rail source "s1" average_train_speed_kph must be finite and > 0`,
+		logged:  `bub rail compute failed: compute receiver outputs: compute receiver outputs: rail source "s1" average_train_speed_kph must be finite and > 0`,
+	},
+	{
+		name:    "bub-industry source below the ground",
+		project: emptyProject,
+		files: map[string]string{
+			"m.geojson": `{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": "s1", "kind": "source", "source_type": "point", "industry_source_height_m": -5}, "geometry": {"type": "Point", "coordinates": [0, 0]}}]}`,
+		},
+		args:    []string{"run", "--standard", "bub-industry", "--experimental", "--model", "m.geojson"},
+		exit:    2,
+		message: `compute receiver outputs: compute receiver outputs: industry source "s1" source_height_m must be finite and >= 0`,
+		logged:  `bub industry compute failed: compute receiver outputs: compute receiver outputs: industry source "s1" source_height_m must be finite and >= 0`,
 	},
 }

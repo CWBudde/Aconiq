@@ -114,9 +114,16 @@ func openapiCreateRunOperation() map[string]any {
 				},
 			},
 			"400": openapiErrorResponse("Invalid run request"),
-			"404": openapiErrorResponse("Project not initialized"),
+			"404": openapiErrorResponse(
+				"Project not initialized (`not_found`), or it lacks what the run computes from: a model (`" +
+					errorCodeModelNotFound + "`), the file model_path names (`" + errorCodeModelFileNotFound +
+					"`) or the file of its terrain (`" + errorCodeTerrainNotFound + "`)",
+			),
 			"405": methodNotAllowedResponse(),
-			"500": openapiErrorResponse("The run could not be started (`" + errorCodeRunFailed + "`)"),
+			"500": openapiErrorResponse(
+				"The run could not be started (`" + errorCodeRunFailed + "`), or the project's stored model cannot be decoded (`" +
+					errorCodeModelDamaged + "`)",
+			),
 			"503": openapiErrorResponse("The server is shutting down (`" + errorCodeServerStopping + "`)"),
 		},
 	}

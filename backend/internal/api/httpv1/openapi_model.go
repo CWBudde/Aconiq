@@ -40,7 +40,9 @@ func openapiModelPathItems() map[string]any {
 							"be able to tell them apart.",
 					),
 					"405": methodNotAllowedResponse(),
-					"500": openapiErrorResponse("Failed to read the stored model"),
+					"500": openapiErrorResponse(
+						"Failed to read the stored model, or it is there and cannot be decoded (`" + errorCodeModelDamaged + "`)",
+					),
 				},
 			},
 			"post": map[string]any{

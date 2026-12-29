@@ -1,8 +1,7 @@
 package cli
 
-// What `aconiq` answers today, failure by failure: the results that look wrong
-// are in it too. A row changes only together with a changelog entry that says
-// so.
+// What `aconiq` answers today, failure by failure. A row
+// changes only together with a changelog entry that says so.
 var cliRunFailures = []cliFailure{
 	{
 		name:    "project not initialised: run",
@@ -209,8 +208,15 @@ var cliRunFailures = []cliFailure{
 		name:    "model path is a directory",
 		project: emptyProject,
 		args:    []string{"run", "--standard", "rls19-road", "--model", ".noise"},
-		exit:    1,
+		exit:    2,
 		message: "cli.loadValidatedModel: read model file <project>/.noise: read <project>/.noise: is a directory",
+	},
+	{
+		name:    "model path leads through a file",
+		project: emptyProject,
+		args:    []string{"run", "--standard", "rls19-road", "--model", ".noise/project.json/m.geojson"},
+		exit:    2,
+		message: "cli.loadValidatedModel: read model file <project>/.noise/project.json/m.geojson: open <project>/.noise/project.json/m.geojson: not a directory",
 	},
 	{
 		name:    "model file is missing",
@@ -399,14 +405,14 @@ var cliRunFailures = []cliFailure{
 		name:    "unknown flag",
 		project: roadProject,
 		args:    []string{"run", "--nope"},
-		exit:    1,
+		exit:    2,
 		message: "unknown flag: --nope",
 	},
 	{
 		name:    "unknown command",
 		project: roadProject,
 		args:    []string{"nope"},
-		exit:    1,
+		exit:    2,
 		message: `unknown command "nope" for "aconiq"`,
 	},
 	{

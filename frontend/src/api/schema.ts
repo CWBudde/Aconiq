@@ -1672,7 +1672,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Failed to read or save the model */
+            /** @description Failed to read or save the model, or the stored one cannot be decoded (`model_damaged`) */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2089,7 +2089,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Failed to read the stored model */
+            /** @description Failed to read the stored model, or it is there and cannot be decoded (`model_damaged`) */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2309,7 +2309,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Internal server error */
+            /** @description Internal server error, or the project manifest cannot be decoded (`manifest_damaged`), which every route that reads the project answers */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2439,7 +2439,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Project not initialized */
+            /** @description Project not initialized (`not_found`), or it lacks what the run computes from: a model (`model_not_found`), the file model_path names (`model_file_not_found`) or the file of its terrain (`terrain_not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2475,7 +2475,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The run could not be started (`run_failed`) */
+            /** @description The run could not be started (`run_failed`), or the project's stored model cannot be decoded (`model_damaged`) */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2547,7 +2547,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Project not initialized */
+            /** @description Project not initialized (`not_found`), or it lacks what the run computes from: a model (`model_not_found`), the file model_path names (`model_file_not_found`) or the file of its terrain (`terrain_not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2592,7 +2592,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The estimate could not be taken (`run_failed`) */
+            /** @description The estimate could not be taken (`run_failed`), or the project's stored model cannot be decoded (`model_damaged`) */
             500: {
                 headers: {
                     [name: string]: unknown;

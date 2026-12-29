@@ -120,3 +120,33 @@ func TestChildErrorKeepsTheClassification(t *testing.T) {
 		}
 	}
 }
+
+// The server tells the conditions apart by what the child named. The names are
+// what crosses, so each has to be its own.
+func TestChildErrorKeepsTheCondition(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range childConditions {
+		sent, err := json.Marshal(NewChildError(domainerrors.Mark(stderrors.New("m"), want.err)))
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+
+		var got ChildError
+
+		err = json.Unmarshal(sent, &got)
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+
+		if !stderrors.Is(got.Cause(), want.err) {
+			t.Errorf("%s arrived as %v", sent, got.Cause())
+		}
+	}
+
+	for _, unknown := range []ChildError{{}, {Condition: "a_later_condition"}} {
+		if cause := unknown.Cause(); cause != nil {
+			t.Errorf("%+v is %v", unknown, cause)
+		}
+	}
+}

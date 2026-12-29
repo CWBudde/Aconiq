@@ -11,6 +11,9 @@ import (
 // PeriodLevelsFunc computes the day/evening/night levels one receiver sees from
 // a module's own source type. It is what ComputeReceiverOutputs delegates the
 // acoustics to: everything the modules share is the walk around it.
+//
+// The only thing it may fail on is a source or a setting it does not compute
+// with: the walk marks each of its errors as ErrRefusedInput.
 type PeriodLevelsFunc[S any] func(receiver geo.PointReceiver, sources []S) (PeriodLevels, error)
 
 // ComputeReceiverOutputs walks receivers in the order given, validates each one
@@ -80,7 +83,7 @@ func ComputeReceiverOutputsProgress[S any](
 
 		levels, err := periodLevels(receiver, sources)
 		if err != nil {
-			return ReceiverOutput{}, err
+			return ReceiverOutput{}, RefuseInput(err)
 		}
 
 		return ReceiverOutput{

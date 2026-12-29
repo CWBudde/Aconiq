@@ -134,7 +134,7 @@ func computeOutputs(buildings []BuildingUnit, cfg ExposureConfig, receiverHeight
 
 	err := cfg.Validate()
 	if err != nil {
-		return nil, Summary{}, err
+		return nil, Summary{}, acoustics.RefuseInput(err)
 	}
 
 	prepared, receivers, err := prepareBuildings(buildings, receiverHeightM, cfg.FacadeEvaluationMode)
@@ -181,12 +181,12 @@ func prepareBuildings(buildings []BuildingUnit, receiverHeightM float64, facadeE
 	for _, building := range buildings {
 		err := building.Validate()
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, acoustics.RefuseInput(err)
 		}
 
 		centroid, err := representativePoint(building.Footprint)
 		if err != nil {
-			return nil, nil, fmt.Errorf("building %q representative point: %w", building.ID, err)
+			return nil, nil, acoustics.RefuseInput(fmt.Errorf("building %q representative point: %w", building.ID, err))
 		}
 
 		candidateReceivers := []geo.PointReceiver{{

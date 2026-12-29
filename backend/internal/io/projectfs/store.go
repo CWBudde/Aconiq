@@ -221,11 +221,11 @@ func (s Store) Load() (project.Project, error) {
 
 	err = json.Unmarshal(payload, &proj)
 	if err != nil {
-		return project.Project{}, domainerrors.New(domainerrors.KindValidation, "projectfs.Load", "decode project manifest", err)
+		return project.Project{}, domainerrors.New(domainerrors.KindValidation, "projectfs.Load", "decode project manifest", domainerrors.Mark(err, ErrManifestDamaged))
 	}
 
 	if proj.ManifestVersion <= 0 {
-		return project.Project{}, domainerrors.New(domainerrors.KindValidation, "projectfs.Load", "manifest version must be set", nil)
+		return project.Project{}, domainerrors.Mark(domainerrors.New(domainerrors.KindValidation, "projectfs.Load", "manifest version must be set", nil), ErrManifestDamaged)
 	}
 
 	return proj, nil
