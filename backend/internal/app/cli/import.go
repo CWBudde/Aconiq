@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -331,6 +332,22 @@ func runOSMImport(
 	return writeOSMImportArtifacts(cmd, a, store, proj, model, report, osmBBox, normalizedPath, dumpPath, reportPath)
 }
 
+// validateOSMEndpoint refuses an --overpass-endpoint nothing can be sent to.
+// Empty is the default server.
+func validateOSMEndpoint(endpoint string) error {
+	if endpoint == "" {
+		return nil
+	}
+
+	parsed, err := url.Parse(endpoint)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return domainerrors.New(domainerrors.KindUserInput, "cli.import",
+			fmt.Sprintf("--overpass-endpoint %q must be an absolute http or https URL", endpoint), err)
+	}
+
+	return nil
+}
+
 // overpassFailureMessage names the upstream status when there is one.
 //
 // "OSM/Overpass query failed" was the whole message for every cause, so a
@@ -357,6 +374,18 @@ func fetchAndNormalizeOSM(
 	bbox, err := parseOSMBBox(osmBBox)
 	if err != nil {
 		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "invalid --from-osm bbox: "+err.Error(), err)
+	}
+
+	// Checked here rather than by the server, whose failures are not the
+	// user's.
+	err = bbox.Validate()
+	if err != nil {
+		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "invalid --from-osm bbox", err)
+	}
+
+	err = validateOSMEndpoint(osmEndpoint)
+	if err != nil {
+		return modelgeojson.Model{}, modelgeojson.ValidationReport{}, err
 	}
 
 	ctx := cmd.Context()

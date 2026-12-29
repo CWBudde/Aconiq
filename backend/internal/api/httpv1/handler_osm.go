@@ -34,40 +34,17 @@ func (h Handler) handleImportOSM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.South >= req.North {
-		writeAPIError(w, http.StatusBadRequest, apiError{
-			Code:    errorCodeBadRequest,
-			Message: "south must be less than north",
-		})
+	bbox := osmimport.BBox{South: req.South, West: req.West, North: req.North, East: req.East}
 
-		return
-	}
-
-	if req.West >= req.East {
-		writeAPIError(w, http.StatusBadRequest, apiError{
-			Code:    errorCodeBadRequest,
-			Message: "west must be less than east",
-		})
-
-		return
-	}
-
-	if req.South < -90 || req.North > 90 || req.West < -180 || req.East > 180 {
-		writeAPIError(w, http.StatusBadRequest, apiError{
-			Code:    errorCodeBadRequest,
-			Message: "bounding box coordinates out of WGS84 range (lat: -90..90, lon: -180..180)",
-		})
+	err := bbox.Validate()
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, apiError{Code: errorCodeBadRequest, Message: err.Error()})
 
 		return
 	}
 
 	fc, err := osmimport.Fetch(r.Context(), osmimport.Config{
-		BBox: osmimport.BBox{
-			South: req.South,
-			West:  req.West,
-			North: req.North,
-			East:  req.East,
-		},
+		BBox:             bbox,
 		OverpassEndpoint: req.OverpassEndpoint,
 	})
 	if err != nil {
