@@ -135,7 +135,6 @@ levels breaking, so these belong together, ideally before or with the first tag:
 - Whether a deleted run's export bundle keeps addressable artifact refs (P8, Phase D).
 - An uncovered DTM query reads 0 m in RLS-19 on both targets; keep it or refuse like Schall 03
   (P2). Either way both targets move in one commit.
-- The exit-code kind of an Overpass upstream failure, today `KindUserInput` (P8, Phase D).
 - Validation from the Go kernel plus `POST /api/v1/validate`, and whether to run it per keystroke
   over the network (P8, Phase F).
 - The shape of a run-log event on `/api/v1/events` — a cursor over the lines, or none (P8,
@@ -1331,20 +1330,15 @@ Adding a standard means writing its package and that registration.
       a correction is a diff in them.
       This entry said "20 files" and "zero package-level sentinels". It was 69 files, and
       several packages had sentinels already. The one-off messages stay plain text on purpose.
-- [ ] **Correct the wrong exit codes and HTTP statuses**, in one PR with a changelog entry, before
-      the first tag (owner, 2026-12-22). The `failure_behaviour_*` tables pin each as it is today.
-  - [ ] A model value only the kernel refuses (negative speed, source below ground, unknown road
-        class, a building of no floors) exits 1 in `cnossos-*`, `bub-*`, `beb-exposure` and
-        `iso9613`; `rls19-road` and `schall03` exit 2. Over `POST /runs/estimate` the same is a 500
-        `run_failed`.
-  - [ ] Every refusal of the API's run child is a 400 `user_input_error`, a missing model, model
-        file or terrain included; `GET /model` answers a missing model with 404 `model_not_found`.
-  - [ ] An unknown flag or command, `import --from-soundplan` on a missing directory and
-        `run --model <directory>` exit 1.
-  - [ ] A damaged stored model is a 500 "request failed" on `POST /facades/windows` and a 500 on
-        `GET /model`; the CLI treats it as a validation error. A damaged manifest is a 400
-        `validation_error`, though the request is not at fault.
-  - [ ] The kind of a failing Overpass server, an open owner decision (listed at the top).
+- [x] **The wrong exit codes and HTTP statuses are corrected.** (2026-12-29, #184) The changelog lists
+      them. Three constraints are live. **A kernel marks what its own checks refuse as
+      `acoustics.ErrRefusedInput`** (the shared END walk does it for its callers), and `app/run` makes
+      that a validation error; an unmarked compute error exits 1. **A condition the server has to
+      tell apart needs a name in `run.childConditions`** and an answer in `httpv1.conditionAnswers`;
+      any other refusal of the child stays a 400. And **a failing third-party server is
+      `KindInternal`**, Overpass and LGLN alike (owner, 2026-12-29).
+- [ ] **A terrain file that is there and cannot be read is still a 400** `user_input_error` on
+      `POST /runs` and `/runs/estimate`, though a damaged model or manifest is a 500 since #184.
 - [ ] **Small oddities found while pinning the failures** (2026-12-27, #183): `export --format contour-geojson` on a run without a raster and `import --traffic`
       with an empty CSV both exit 0; a missing `.gpkg` reports "out of memory (14)"; `bub-rail` and
       `bub-industry` print "compute receiver outputs:" twice; which of several unknown run
@@ -1978,8 +1972,7 @@ before the pages they protect are cut apart.
       **The 502 branch has no integration test and should not grow one cheaply**: reaching it needs
       an httptest server standing in for Overpass, and `validateOverpassEndpoint` admits neither
       `127.0.0.1` nor `http`. The mapping is a pure function so it can be tested without weakening
-      the allowlist. Still open: the CLI classifies the failure `KindUserInput`, which decides the
-      exit code, and a 504 from a third party is not the user's input.
+      the allowlist. The CLI exits 1 for it since #184.
 - [x] **A raster byte write that hits quota is retried, and browser mode sweeps the byte records
       nothing names** (2026-09-19). Shipped together: the retry's intermediate state — bytes stored
       under a document that does not yet name them — is what the sweep reclaims. Both files are
