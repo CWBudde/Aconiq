@@ -35,10 +35,11 @@ const (
 	// errorCodeTerrainNotFound answers a run request over a project that lists a
 	// terrain whose file is gone.
 	errorCodeTerrainNotFound = "terrain_not_found"
-	// errorCodeModelDamaged and errorCodeManifestDamaged answer a request that
-	// needs a project file which is there and cannot be decoded. The status is a
-	// 500: nothing about the request would change the answer.
+	// The three *_damaged codes answer a request that needs a project file which
+	// is there and cannot be decoded. The status is a 500: nothing about the
+	// request would change the answer.
 	errorCodeModelDamaged    = "model_damaged"
+	errorCodeTerrainDamaged  = "terrain_damaged"
 	errorCodeManifestDamaged = "manifest_damaged"
 	// errorCodeHashMismatch answers a compare-and-write — a model save or a
 	// terrain replace carrying expected_hash — whose precondition failed:
@@ -171,6 +172,10 @@ var conditionAnswers = []conditionAnswer{
 		condition: projectfs.ErrModelDamaged, status: http.StatusInternalServerError, code: errorCodeModelDamaged,
 		prefix: "the project's stored model is damaged: ",
 		hint:   "Replace it with POST /api/v1/model or `aconiq import`.",
+	},
+	{
+		condition: projectfs.ErrTerrainDamaged, status: http.StatusInternalServerError, code: errorCodeTerrainDamaged,
+		hint: "Import the terrain again with POST /api/v1/import/terrain or `aconiq import --terrain`.",
 	},
 	{
 		condition: projectfs.ErrManifestDamaged, status: http.StatusInternalServerError, code: errorCodeManifestDamaged,

@@ -67,18 +67,32 @@ func finalizeRun(
 		finishedAt = nowUTC()
 	}
 
-	err := saveRunStatus(store, run, status, finishedAt, artifacts)
+	// The manifest lock covers the log and the status: another `aconiq run` on
+	// the same project may be creating or finishing its own run at this moment,
+	// and without the lock the later save drops the other's change. A sweep for
+	// interrupted runs between the two would note an interruption in the log of
+	// a run that then ends as it should.
+	unlock, err := store.LockManifest()
 	if err != nil {
-		return err
+		return fmt.Errorf("lock project manifest: %w", err)
+	}
+	defer unlock()
+
+	// The log first: whoever sees the terminal status may read the log at once
+	// and has to find it whole. A log that cannot be written still leaves the
+	// run with its status.
+	logErr := writeFinalRunLog(store, run, status, finishedAt, logLines)
+
+	err = saveRunStatus(store, run, status, finishedAt, artifacts)
+	if err != nil {
+		return errors.Join(err, logErr)
 	}
 
-	return writeFinalRunLog(store, run, status, finishedAt, logLines)
+	return logErr
 }
 
 // saveRunStatus records the run's terminal status and artifacts in the
-// manifest, under the cross-process manifest lock: another `aconiq run` on the
-// same project may be creating or finishing its own run at this moment, and
-// without the lock the later save drops the other's change.
+// manifest. The caller holds the manifest lock.
 func saveRunStatus(
 	store projectfs.Store,
 	run project.Run,
@@ -86,12 +100,6 @@ func saveRunStatus(
 	finishedAt time.Time,
 	artifacts []project.ArtifactRef,
 ) error {
-	unlock, err := store.LockManifest()
-	if err != nil {
-		return fmt.Errorf("lock project manifest: %w", err)
-	}
-	defer unlock()
-
 	proj, err := store.Load()
 	if err != nil {
 		return fmt.Errorf("load project manifest: %w", err)
@@ -137,8 +145,7 @@ func writeFinalRunLog(store projectfs.Store, run project.Run, status string, fin
 
 	logPath := filepath.Join(store.Root(), filepath.FromSlash(run.LogPath))
 
-	// The manifest above already says the run is done, so the UI may fetch
-	// the log while this replaces it. A rename hands it the provisional log or
+	// The UI may fetch the log while this replaces it. A rename hands it the provisional log or
 	// the final one; an in-place rewrite could hand it a truncated prefix.
 	err := atomicfile.WriteFile(logPath, []byte(logContent))
 	if err != nil {

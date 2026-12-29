@@ -69,6 +69,7 @@ var childConditions = []struct {
 	{"model_damaged", projectfs.ErrModelDamaged},
 	{"model_file_missing", ErrModelFileMissing},
 	{"no_terrain", projectfs.ErrNoTerrain},
+	{"terrain_damaged", projectfs.ErrTerrainDamaged},
 }
 
 // NewChildError is err as the child reports it.

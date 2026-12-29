@@ -199,7 +199,13 @@ anyone who ran an earlier working tree holds results those changes invalidate.
     `model_not_found`, `model_file_not_found` (the request's `model_path`) or `terrain_not_found`.
   - A stored model that cannot be decoded is a 500 `model_damaged` on every route that reads it, and
     a damaged `.noise/project.json` a 500 `manifest_damaged` instead of a 400 `validation_error`;
-    `/api/v1/events` uses the same code. The command line still exits 2 for both.
+    `/api/v1/events` uses the same code. A stored terrain that cannot be decoded is a 500
+    `terrain_damaged` instead of a 400 `user_input_error` on `POST /api/v1/runs` and `/runs/estimate`.
+    `aconiq run` still exits 2 for all three.
+  - `aconiq export --format` with `geotiff`, `cog`, `contour-geojson` or `contour-gpkg` exits 2 for a
+    run that has no raster, as one over custom or facade receivers. It used to exit 0 without the file.
+  - `aconiq import --traffic` exits 2 for a table without a single row that has a `feature_id`. It used
+    to exit 0 and merge nothing.
 - ISO 9613, Schall 03 and the CNOSSOS, BUB, BUF and BEB modules compute on all CPU cores by default,
   as RLS-19 already did; `aconiq run --workers` sets the number for them too, and `--workers 1` keeps a
   run on one core. Results are the same to the last bit for any number. `run.log` names the workers of

@@ -13,7 +13,7 @@ import (
 )
 
 var failureConditions = []error{
-	projectfs.ErrNotInitialized, projectfs.ErrNoModel, projectfs.ErrNoTerrain, projectfs.ErrManifestDamaged, projectfs.ErrModelDamaged, run.ErrModelFileMissing,
+	projectfs.ErrNotInitialized, projectfs.ErrNoModel, projectfs.ErrNoTerrain, projectfs.ErrManifestDamaged, projectfs.ErrModelDamaged, projectfs.ErrTerrainDamaged, run.ErrModelFileMissing,
 	framework.ErrUnknownStandard, framework.ErrUnknownVersion, framework.ErrUnknownProfile, framework.ErrInvalidParameter,
 	acoustics.ErrNoSources, acoustics.ErrNoReceivers, acoustics.ErrReceiverIDRequired, acoustics.ErrReceiverNotFinite, acoustics.ErrRefusedInput,
 }
@@ -80,6 +80,7 @@ func TestCommandErrorsAreTheConditionTheyStartedAs(t *testing.T) {
 		"manifest is not JSON: run":                     projectfs.ErrManifestDamaged,
 		"invalid receiver mode":                         nil,
 		"terrain file is gone":                          projectfs.ErrNoTerrain,
+		"terrain file is damaged":                       projectfs.ErrTerrainDamaged,
 		"cnossos-road source of negative speed":         acoustics.ErrRefusedInput,
 		"custom mode over proposed receivers":           nil,
 		"scaffold without --experimental: cnossos-road": nil,

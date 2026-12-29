@@ -110,18 +110,18 @@ func (s Store) failOpenRuns(now func() time.Time, keep func(project.Run) bool, n
 		proj.Runs[i].FinishedAt = at
 	}
 
-	err = s.Save(proj)
-	if err != nil {
-		return 0, fmt.Errorf("save project: %w", err)
-	}
-
 	// The status alone says "failed", which reads like the computation
 	// refused something. Say what actually happened, in the file the UI
 	// already shows for a run. A log that cannot be appended to is not worth
 	// failing the reconciliation over — the status is the part that stops the
-	// spinner.
+	// spinner. It goes before the status, so whoever sees "failed" finds it.
 	for _, i := range toClose {
 		_ = s.appendRunLogNote(proj.Runs[i].ID, at.Format(time.RFC3339)+" "+note)
+	}
+
+	err = s.Save(proj)
+	if err != nil {
+		return 0, fmt.Errorf("save project: %w", err)
 	}
 
 	return len(toClose), nil

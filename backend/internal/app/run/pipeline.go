@@ -530,6 +530,8 @@ func loadRunTerrain(store projectfs.Store, proj project.Project, logf func(strin
 			err = domainerrors.Mark(err, projectfs.ErrNoTerrain)
 		case errors.As(err, &pathErr):
 			kind = domainerrors.KindInternal
+		default:
+			err = domainerrors.Mark(err, projectfs.ErrTerrainDamaged)
 		}
 
 		return nil, nil, domainerrors.New(kind, "cli.loadRunTerrain",

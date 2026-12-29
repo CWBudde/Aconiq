@@ -869,8 +869,8 @@ var cliModelFailures = []cliFailure{
 		},
 		args:    []string{"run", "--standard", "bub-rail", "--experimental", "--model", "m.geojson"},
 		exit:    2,
-		message: `compute receiver outputs: compute receiver outputs: rail source "s1" average_train_speed_kph must be finite and > 0`,
-		logged:  `bub rail compute failed: compute receiver outputs: compute receiver outputs: rail source "s1" average_train_speed_kph must be finite and > 0`,
+		message: `compute receiver outputs: rail source "s1" average_train_speed_kph must be finite and > 0`,
+		logged:  `bub rail compute failed: compute receiver outputs: rail source "s1" average_train_speed_kph must be finite and > 0`,
 	},
 	{
 		name:    "bub-industry source below the ground",
@@ -880,7 +880,7 @@ var cliModelFailures = []cliFailure{
 		},
 		args:    []string{"run", "--standard", "bub-industry", "--experimental", "--model", "m.geojson"},
 		exit:    2,
-		message: `compute receiver outputs: compute receiver outputs: industry source "s1" source_height_m must be finite and >= 0`,
-		logged:  `bub industry compute failed: compute receiver outputs: compute receiver outputs: industry source "s1" source_height_m must be finite and >= 0`,
+		message: `compute receiver outputs: industry source "s1" source_height_m must be finite and >= 0`,
+		logged:  `bub industry compute failed: compute receiver outputs: industry source "s1" source_height_m must be finite and >= 0`,
 	},
 }

@@ -99,6 +99,13 @@ func runImport(cmd *cobra.Command, a *app, sources importSources, layerName, inp
 		return fmt.Errorf("load project manifest: %w", err)
 	}
 
+	// Read before anything is imported, so a table that cannot be merged does
+	// not leave the project with half of what was asked for.
+	traffic, err := readTrafficTable(store.Root(), trafficPath)
+	if err != nil {
+		return err
+	}
+
 	// The store owns the model artifact names: `aconiq run` reads them by
 	// default and the HTTP API writes the same files, so they are not chosen here.
 	modelPaths := store.ModelArtifactPaths()
@@ -137,7 +144,7 @@ func runImport(cmd *cobra.Command, a *app, sources importSources, layerName, inp
 
 	var windowResult map[string]any
 	if err == nil {
-		windowResult, err = mergeIntoModel(cmd, a, store, trafficPath, sources.windowsPath)
+		windowResult, err = mergeIntoModel(cmd, a, store, traffic, sources.windowsPath)
 	}
 
 	if err == nil && terrainPath != "" {
@@ -160,11 +167,11 @@ func runImport(cmd *cobra.Command, a *app, sources importSources, layerName, inp
 // mergeIntoModel merges the traffic table and then the window list into the
 // model, each when given, and returns what the JSON result reports about the
 // window list.
-func mergeIntoModel(cmd *cobra.Command, a *app, store projectfs.Store, trafficPath, windowsPath string) (map[string]any, error) {
-	if trafficPath != "" {
+func mergeIntoModel(cmd *cobra.Command, a *app, store projectfs.Store, traffic trafficTable, windowsPath string) (map[string]any, error) {
+	if len(traffic.records) > 0 {
 		paths := store.ModelArtifactPaths()
 
-		err := mergeTrafficCSV(cmd, a, trafficPath, paths.Normalized, paths.Dump, store.Root())
+		err := mergeTrafficCSV(cmd, a, traffic, paths.Normalized, paths.Dump, store.Root())
 		if err != nil {
 			return nil, err
 		}
@@ -782,21 +789,36 @@ func runTerrainImport(
 	return nil
 }
 
-// mergeTrafficCSV reads a CSV file and merges its properties into the normalized model.
-func mergeTrafficCSV(cmd *cobra.Command, a *app, trafficPath string, normalizedPath string, dumpPath string, root string) error {
-	absTraffic := projectio.ResolvePath(root, trafficPath)
+// trafficTable is the table --traffic names. It has no records only when the
+// flag is not given.
+type trafficTable struct {
+	path    string
+	records []csvimport.Record
+}
 
-	records, err := readCSVRecords(absTraffic)
-	if err != nil {
-		return err
+func readTrafficTable(root, trafficPath string) (trafficTable, error) {
+	if trafficPath == "" {
+		return trafficTable{}, nil
 	}
 
+	path := projectio.ResolvePath(root, trafficPath)
+
+	records, err := readCSVRecords(path)
+	if err != nil {
+		return trafficTable{}, err
+	}
+
+	return trafficTable{path: path, records: records}, nil
+}
+
+// mergeTrafficCSV merges the table's properties into the normalized model.
+func mergeTrafficCSV(cmd *cobra.Command, a *app, traffic trafficTable, normalizedPath string, dumpPath string, root string) error {
 	fc, err := loadNormalizedModel(normalizedPath)
 	if err != nil {
 		return err
 	}
 
-	matched, unmatched := applyCSVRecords(fc, records)
+	matched, unmatched := applyCSVRecords(fc, traffic.records)
 
 	err = projectio.WriteModelJSONFile(normalizedPath, fc)
 	if err != nil {
@@ -807,7 +829,7 @@ func mergeTrafficCSV(cmd *cobra.Command, a *app, trafficPath string, normalizedP
 
 	a.Logger.Info(
 		"traffic CSV merged",
-		"csv", projectio.RelativePath(root, absTraffic),
+		"csv", projectio.RelativePath(root, traffic.path),
 		"matched", matched,
 		"unmatched", unmatched,
 	)
@@ -828,6 +850,10 @@ func readCSVRecords(absPath string) ([]csvimport.Record, error) {
 	records, err := csvimport.ReadTable(f)
 	if err != nil {
 		return nil, domainerrors.New(domainerrors.KindUserInput, "cli.import", "read traffic CSV", err)
+	}
+
+	if len(records) == 0 {
+		return nil, domainerrors.New(domainerrors.KindUserInput, "cli.import", "traffic CSV "+absPath+" has no row with a feature_id", nil)
 	}
 
 	return records, nil

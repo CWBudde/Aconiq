@@ -2,6 +2,8 @@ package gpkgimport
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -104,9 +106,21 @@ func TestOpenReadOnly_RefusesWrites(t *testing.T) {
 func TestOpenReadOnly_DoesNotCreateMissingFiles(t *testing.T) {
 	path := t.TempDir() + "/absent.gpkg"
 
-	db, err := openReadOnly(path)
+	_, err := openReadOnly(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("openReadOnly: got %v, want a missing file", err)
+	}
+
+	// openReadOnly looks for the file first, so the handle it would have made
+	// is asked on its own.
+	dsn, err := readOnlyDSN(path)
 	if err != nil {
-		t.Fatalf("openReadOnly: %v", err)
+		t.Fatalf("readOnlyDSN: %v", err)
+	}
+
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open: %v", err)
 	}
 
 	defer func() { _ = db.Close() }()

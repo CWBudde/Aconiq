@@ -60,9 +60,9 @@ type formatExportContext struct {
 	// and gets the reason if that one thing is unreadable.
 	//
 	// Rather than raised, because the alternative was to drop these on the
-	// floor — which left `ctx.raster` nil, which every raster format reads as
-	// "this run computed none" and skips. `aconiq export --format geotiff` then
-	// printed its success line over a bundle with no GeoTIFF in it.
+	// floor — which left `ctx.raster` nil, which every raster format refuses as
+	// "the run has no raster". That names the wrong reason for a raster that is
+	// there and unreadable.
 	rasterErr        error
 	receiverTableErr error
 	// Why the declared georeference could not be used, where one was declared.
@@ -173,9 +173,6 @@ func newFormatExportContext(
 	return ctx
 }
 
-// rasterForExport returns the run's raster, the reason it is unreadable, or
-// nil for a run that wrote none. The three are different answers and only the
-// last one is a skip.
 // epsgCodeForExport resolves a CRS string to its EPSG code through
 // geo.ParseCRS, the one parser in this repository that validates one.
 //
@@ -196,11 +193,24 @@ func epsgCodeForExport(crs string) (int, error) {
 	return parsed.EPSGCode(), nil
 }
 
-func (c *formatExportContext) rasterForExport() (*results.Raster, error) {
-	return c.raster, c.rasterErr
+// rasterForExport returns the run's raster, or why there is none to export. A
+// run without one is refused as user input: the format was asked for by name,
+// and skipping it would report an export that lacks the file.
+func (c *formatExportContext) rasterForExport(format exportfmt.Format) (*results.Raster, error) {
+	if c.rasterErr != nil {
+		return nil, c.rasterErr
+	}
+
+	if c.raster == nil {
+		return nil, domainerrors.New(domainerrors.KindUserInput, "cli.export",
+			fmt.Sprintf("the run has no raster to export as %s; only a completed run with --receiver-mode auto-grid writes one", format), nil)
+	}
+
+	return c.raster, nil
 }
 
-// receiverTableForExport is the same contract for the receiver table.
+// receiverTableForExport returns the run's receiver table, the reason it is
+// unreadable, or nil for a run that wrote none, which is a skip.
 func (c *formatExportContext) receiverTableForExport() (*results.ReceiverTable, error) {
 	return c.receiverTable, c.receiverTableErr
 }
@@ -324,13 +334,9 @@ func (c *formatExportContext) exportFormat(ctx context.Context, f exportfmt.Form
 }
 
 func (c *formatExportContext) exportGeoTIFF(out map[string][]string) error {
-	raster, err := c.rasterForExport()
+	raster, err := c.rasterForExport(exportfmt.FormatGeoTIFF)
 	if err != nil {
 		return fmt.Errorf("geotiff export: %w", err)
-	}
-
-	if raster == nil {
-		return nil // skip if no raster available
 	}
 
 	geoTransform, err := c.rasterGeoTransform()
@@ -356,13 +362,9 @@ func (c *formatExportContext) exportGeoTIFF(out map[string][]string) error {
 }
 
 func (c *formatExportContext) exportCOG(out map[string][]string) error {
-	raster, err := c.rasterForExport()
+	raster, err := c.rasterForExport(exportfmt.FormatCOG)
 	if err != nil {
 		return fmt.Errorf("cog export: %w", err)
-	}
-
-	if raster == nil {
-		return nil
 	}
 
 	geoTransform, err := c.rasterGeoTransform()
@@ -541,13 +543,9 @@ func (c *formatExportContext) generateContours(raster *results.Raster, geoTransf
 }
 
 func (c *formatExportContext) exportContourGeoJSON(out map[string][]string) error {
-	raster, err := c.rasterForExport()
+	raster, err := c.rasterForExport(exportfmt.FormatContourGeoJSON)
 	if err != nil {
 		return fmt.Errorf("contour generation: %w", err)
-	}
-
-	if raster == nil {
-		return nil
 	}
 
 	geoTransform, err := c.rasterGeoTransform()
@@ -582,13 +580,9 @@ func (c *formatExportContext) exportContourGeoPackage(ctx context.Context, out m
 		return fmt.Errorf("contour geopackage export: %w", c.resultsCRSErr)
 	}
 
-	raster, err := c.rasterForExport()
+	raster, err := c.rasterForExport(exportfmt.FormatContourGeoPackage)
 	if err != nil {
 		return fmt.Errorf("contour generation: %w", err)
-	}
-
-	if raster == nil {
-		return nil
 	}
 
 	geoTransform, err := c.rasterGeoTransform()

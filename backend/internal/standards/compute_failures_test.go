@@ -103,10 +103,10 @@ var computeRefusals = []computeRefusal{
 
 			return err
 		},
-		noReceivers:  `compute receiver outputs: compute receiver outputs: at least one receiver is required`,
-		noReceiverID: `compute receiver outputs: compute receiver outputs: receiver id is required`,
-		notFinite:    `compute receiver outputs: compute receiver outputs: receiver "r1" coordinates are not finite`,
-		noSources:    `compute receiver outputs: compute receiver outputs: at least one source is required`,
+		noReceivers:  `compute receiver outputs: at least one receiver is required`,
+		noReceiverID: `compute receiver outputs: receiver id is required`,
+		notFinite:    `compute receiver outputs: receiver "r1" coordinates are not finite`,
+		noSources:    `compute receiver outputs: at least one source is required`,
 	},
 	{
 		name: "bub-industry",
@@ -115,10 +115,10 @@ var computeRefusals = []computeRefusal{
 
 			return err
 		},
-		noReceivers:  `compute receiver outputs: compute receiver outputs: at least one receiver is required`,
-		noReceiverID: `compute receiver outputs: compute receiver outputs: receiver id is required`,
-		notFinite:    `compute receiver outputs: compute receiver outputs: receiver "r1" coordinates are not finite`,
-		noSources:    `compute receiver outputs: compute receiver outputs: at least one source is required`,
+		noReceivers:  `compute receiver outputs: at least one receiver is required`,
+		noReceiverID: `compute receiver outputs: receiver id is required`,
+		notFinite:    `compute receiver outputs: receiver "r1" coordinates are not finite`,
+		noSources:    `compute receiver outputs: at least one source is required`,
 	},
 	{
 		name: "buf-aircraft",
