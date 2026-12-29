@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/aconiq/backend/internal/domain/project"
+	exportfmt "github.com/aconiq/backend/internal/report/export"
+	"github.com/aconiq/backend/internal/results"
 	"github.com/aconiq/backend/internal/standards/modules"
 )
 
@@ -216,9 +218,21 @@ func TestExportRefusesOnlyTheFormatsThatCarryTheUnreadableCRS(t *testing.T) {
 			t.Fatalf("resultsEPSG = %d, want 25832 — a bad project CRS must not stop the results CRS being read", ctx.resultsEPSG)
 		}
 
-		// No raster, so this returns before it would need the results CRS;
-		// what matters is that it does not refuse over the project's.
-		err := ctx.exportContourGeoPackage(t.Context(), map[string][]string{})
+		raster, err := results.NewRaster(results.RasterMetadata{Width: 2, Height: 2, Bands: 1, NoData: -9999, Units: results.UniformUnits([]string{"Lden"}, results.UnitDecibel), BandNames: []string{"Lden"}})
+		if err != nil {
+			t.Fatalf("make a raster: %v", err)
+		}
+
+		ctx.raster = raster
+		ctx.geoTransform = exportfmt.GeoTransform{OriginX: 500000, OriginY: 5800000, PixelSizeX: 10, PixelSizeY: -10}
+		ctx.hasGeoTransform = true
+
+		err = os.MkdirAll(ctx.formatsDir, 0o750)
+		if err != nil {
+			t.Fatalf("make the formats folder: %v", err)
+		}
+
+		err = ctx.exportContourGeoPackage(t.Context(), map[string][]string{})
 		if err != nil {
 			t.Fatalf("the contour export refused over a CRS it does not carry: %v", err)
 		}

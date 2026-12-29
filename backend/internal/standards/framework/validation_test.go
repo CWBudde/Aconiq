@@ -721,6 +721,19 @@ func TestNormalizeAndValidateRefusesUnknownParameters(t *testing.T) {
 	}
 }
 
+func TestNormalizeAndValidateNamesTheFirstUnknownParameter(t *testing.T) {
+	t.Parallel()
+
+	schema := ParameterSchema{Parameters: []ParameterDefinition{{Name: "known", Kind: ParameterKindFloat}}}
+
+	for range 50 {
+		_, err := schema.NormalizeAndValidate(map[string]string{"d": "1", "b": "1", "known": "1", "a": "1", "c": "1"})
+		if err == nil || err.Error() != `unknown run parameter "a"` {
+			t.Fatalf("got %v, want the alphabetically first unknown parameter", err)
+		}
+	}
+}
+
 // NormalizeAndValidate validates its own schema first, so a module whose schema
 // is malformed cannot run with plausible-looking parameters.
 func TestNormalizeAndValidateValidatesTheSchemaFirst(t *testing.T) {

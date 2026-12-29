@@ -111,7 +111,7 @@ func ComputeReceiverOutputsProgress(
 ) ([]ReceiverOutput, error) {
 	outputs, err := cnossosindustry.ComputeReceiverOutputsProgress(ctx, receivers, sources, cfg, workers, progress)
 	if err != nil {
-		return nil, fmt.Errorf("compute receiver outputs: %w", err)
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	return outputs, nil

@@ -43,8 +43,8 @@ func openapiRunEstimatePathItems() map[string]any {
 					),
 					"405": methodNotAllowedResponse(),
 					"500": openapiErrorResponse(
-						"The estimate could not be taken (`" + errorCodeRunFailed + "`), or the project's stored model cannot be decoded (`" +
-							errorCodeModelDamaged + "`)",
+						"The estimate could not be taken (`" + errorCodeRunFailed + "`), or the project's stored model (`" +
+							errorCodeModelDamaged + "`) or terrain (`" + errorCodeTerrainDamaged + "`) cannot be decoded",
 					),
 				},
 			},

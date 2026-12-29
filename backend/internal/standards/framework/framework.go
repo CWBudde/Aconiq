@@ -3,6 +3,7 @@ package framework
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -226,7 +227,8 @@ func (s ParameterSchema) NormalizeAndValidate(raw map[string]string) (map[string
 		known[param.Name] = param
 	}
 
-	for key := range raw {
+	// Sorted, so that the parameter named does not depend on the map's order.
+	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		if _, ok := known[key]; !ok {
 			return nil, domainerrors.Mark(fmt.Errorf("unknown run parameter %q", key), ErrInvalidParameter)
 		}

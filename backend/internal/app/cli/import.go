@@ -830,6 +830,10 @@ func readCSVRecords(absPath string) ([]csvimport.Record, error) {
 		return nil, domainerrors.New(domainerrors.KindUserInput, "cli.import", "read traffic CSV", err)
 	}
 
+	if len(records) == 0 {
+		return nil, domainerrors.New(domainerrors.KindUserInput, "cli.import", "traffic CSV "+absPath+" has no row with a feature_id", nil)
+	}
+
 	return records, nil
 }
 

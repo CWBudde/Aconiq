@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -28,7 +29,17 @@ const maxIdentifierLength = 255
 // the connection to read-only and "immutable=1" additionally tells SQLite the
 // file cannot change, which disables locking and ignores any -wal/-shm
 // sidecars a hostile file might point at.
+//
+// The file is opened once before SQLite does, which reports any file it cannot
+// open as "out of memory".
 func openReadOnly(path string) (*sql.DB, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("gpkg: open %q: %w", path, err)
+	}
+
+	_ = file.Close()
+
 	dsn, err := readOnlyDSN(path)
 	if err != nil {
 		return nil, err

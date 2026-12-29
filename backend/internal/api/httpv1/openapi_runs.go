@@ -121,8 +121,8 @@ func openapiCreateRunOperation() map[string]any {
 			),
 			"405": methodNotAllowedResponse(),
 			"500": openapiErrorResponse(
-				"The run could not be started (`" + errorCodeRunFailed + "`), or the project's stored model cannot be decoded (`" +
-					errorCodeModelDamaged + "`)",
+				"The run could not be started (`" + errorCodeRunFailed + "`), or the project's stored model (`" +
+					errorCodeModelDamaged + "`) or terrain (`" + errorCodeTerrainDamaged + "`) cannot be decoded",
 			),
 			"503": openapiErrorResponse("The server is shutting down (`" + errorCodeServerStopping + "`)"),
 		},

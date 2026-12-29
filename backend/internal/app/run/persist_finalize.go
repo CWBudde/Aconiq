@@ -67,12 +67,17 @@ func finalizeRun(
 		finishedAt = nowUTC()
 	}
 
+	// The log first: whoever sees the terminal status may read the log at once
+	// and has to find it whole. A log that cannot be written still leaves the
+	// run with its status.
+	logErr := writeFinalRunLog(store, run, status, finishedAt, logLines)
+
 	err := saveRunStatus(store, run, status, finishedAt, artifacts)
 	if err != nil {
-		return err
+		return errors.Join(err, logErr)
 	}
 
-	return writeFinalRunLog(store, run, status, finishedAt, logLines)
+	return logErr
 }
 
 // saveRunStatus records the run's terminal status and artifacts in the
@@ -137,8 +142,7 @@ func writeFinalRunLog(store projectfs.Store, run project.Run, status string, fin
 
 	logPath := filepath.Join(store.Root(), filepath.FromSlash(run.LogPath))
 
-	// The manifest above already says the run is done, so the UI may fetch
-	// the log while this replaces it. A rename hands it the provisional log or
+	// The UI may fetch the log while this replaces it. A rename hands it the provisional log or
 	// the final one; an in-place rewrite could hand it a truncated prefix.
 	err := atomicfile.WriteFile(logPath, []byte(logContent))
 	if err != nil {

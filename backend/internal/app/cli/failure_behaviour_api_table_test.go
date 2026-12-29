@@ -174,8 +174,8 @@ var apiChildFailures = []apiChildFailure{
 		method:   http.MethodPost,
 		path:     "/api/v1/runs",
 		body:     `{"standard_id": "rls19-road"}`,
-		status:   400,
-		response: "{\n  \"error\": {\n    \"code\": \"user_input_error\",\n    \"message\": \"cli.loadRunTerrain: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: terrain: parse: file too short for TIFF header\",\n    \"details\": {\n      \"kind\": \"user_input\",\n      \"operation\": \"httpv1.runExecutor\"\n    }\n  }\n}",
+		status:   500,
+		response: "{\n  \"error\": {\n    \"code\": \"terrain_damaged\",\n    \"message\": \"cli.loadRunTerrain: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: terrain: parse: file too short for TIFF header\",\n    \"details\": {\n      \"kind\": \"validation\",\n      \"operation\": \"httpv1.runExecutor\"\n    },\n    \"hint\": \"Import the terrain again with POST /api/v1/import/terrain or `aconiq import --terrain`.\"\n  }\n}",
 	},
 	{
 		name:    "run: facade mode without a rule",
@@ -364,8 +364,8 @@ var apiChildFailures = []apiChildFailure{
 		method:   http.MethodPost,
 		path:     "/api/v1/runs/estimate",
 		body:     `{"standard_id": "rls19-road"}`,
-		status:   400,
-		response: "{\n  \"error\": {\n    \"code\": \"user_input_error\",\n    \"message\": \"cli.loadRunTerrain: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: terrain: parse: file too short for TIFF header\",\n    \"details\": {\n      \"kind\": \"user_input\",\n      \"operation\": \"httpv1.estimateExecutor\"\n    }\n  }\n}",
+		status:   500,
+		response: "{\n  \"error\": {\n    \"code\": \"terrain_damaged\",\n    \"message\": \"cli.loadRunTerrain: the project's terrain .noise/model/terrain.tif cannot be read; import it again with `aconiq import --terrain`: terrain: parse: file too short for TIFF header\",\n    \"details\": {\n      \"kind\": \"validation\",\n      \"operation\": \"httpv1.estimateExecutor\"\n    },\n    \"hint\": \"Import the terrain again with POST /api/v1/import/terrain or `aconiq import --terrain`.\"\n  }\n}",
 	},
 	{
 		name:    "estimate: facade mode without a rule",

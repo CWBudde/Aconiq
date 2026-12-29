@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,5 +102,53 @@ func TestSweepClosesWhatIsOpen(t *testing.T) {
 
 	if proj.Runs[0].ID != run.ID || proj.Runs[0].Status != project.RunStatusFailed {
 		t.Fatalf("run after the sweep: %+v", proj.Runs[0])
+	}
+}
+
+// Whoever sees "failed" may read the log at once, so the note is in it before
+// the status is saved. A manifest that cannot be replaced shows the order.
+func TestSweepNotesTheInterruptionBeforeItSavesTheStatus(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permission bits do not make a folder read-only on Windows")
+	}
+
+	store, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+
+	_, err = store.Init("Sweep order", "EPSG:25832")
+	if err != nil {
+		t.Fatalf("init: %v", err)
+	}
+
+	run, _, err := store.CreateRun(CreateRunSpec{
+		ScenarioID: "default",
+		Standard:   project.StandardRef{ID: "rls19-road", Version: "2019", Profile: "default"},
+		Status:     project.RunStatusRunning,
+	})
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+
+	control := filepath.Join(store.Root(), ".noise")
+
+	err = os.Chmod(control, 0o500)
+	if err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(control, 0o750) })
+
+	_, err = store.FailInterruptedRuns(time.Now, nil)
+	if err == nil {
+		t.Skip("running with privileges that ignore a read-only directory")
+	}
+
+	payload, err := os.ReadFile(filepath.Join(store.Root(), filepath.FromSlash(run.LogPath)))
+	if err != nil || !strings.Contains(string(payload), interruptedRunNote) {
+		t.Fatalf("log %q, %v: want the note", payload, err)
 	}
 }

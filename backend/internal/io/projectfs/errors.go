@@ -16,4 +16,5 @@ var (
 var (
 	ErrManifestDamaged = errors.New("project manifest is damaged")
 	ErrModelDamaged    = errors.New("project model is damaged")
+	ErrTerrainDamaged  = errors.New("project terrain is damaged")
 )

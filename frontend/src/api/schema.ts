@@ -2475,7 +2475,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The run could not be started (`run_failed`), or the project's stored model cannot be decoded (`model_damaged`) */
+            /** @description The run could not be started (`run_failed`), or the project's stored model (`model_damaged`) or terrain (`terrain_damaged`) cannot be decoded */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2592,7 +2592,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The estimate could not be taken (`run_failed`), or the project's stored model cannot be decoded (`model_damaged`) */
+            /** @description The estimate could not be taken (`run_failed`), or the project's stored model (`model_damaged`) or terrain (`terrain_damaged`) cannot be decoded */
             500: {
                 headers: {
                     [name: string]: unknown;
