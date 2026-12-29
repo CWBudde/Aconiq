@@ -212,6 +212,13 @@ var cliRunFailures = []cliFailure{
 		message: "cli.loadValidatedModel: read model file <project>/.noise: read <project>/.noise: is a directory",
 	},
 	{
+		name:    "model path leads through a file",
+		project: emptyProject,
+		args:    []string{"run", "--standard", "rls19-road", "--model", ".noise/project.json/m.geojson"},
+		exit:    2,
+		message: "cli.loadValidatedModel: read model file <project>/.noise/project.json/m.geojson: open <project>/.noise/project.json/m.geojson: not a directory",
+	},
+	{
 		name:    "model file is missing",
 		project: roadProject,
 		args:    []string{"run", "--standard", "rls19-road", "--model", "missing.geojson"},

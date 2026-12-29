@@ -146,7 +146,8 @@ func (h Handler) handleModelGet(w http.ResponseWriter, r *http.Request) {
 
 // modelInCRS renders the stored model in target. When the target is the project
 // CRS the stored bytes are returned untouched — cheaper, and byte-identical to
-// what is on disk, which is what the hash is a receipt for.
+// what is on disk, which is what the hash is a receipt for. They are still
+// normalised once, so a document a run refuses is not handed out as a model.
 //
 // A transform reuses the save path in reverse rather than adding transform code
 // of its own: the stored file's CRS takes the "import" slot and the requested
@@ -154,9 +155,7 @@ func (h Handler) handleModelGet(w http.ResponseWriter, r *http.Request) {
 // write reprojected through.
 func modelInCRS(raw []byte, projectCRS string, target string) (json.RawMessage, int, error) {
 	if strings.EqualFold(strings.TrimSpace(target), strings.TrimSpace(projectCRS)) {
-		var stored modelgeojson.FeatureCollection
-
-		err := json.Unmarshal(raw, &stored)
+		stored, err := modelgeojson.Normalize(raw, projectCRS, modelReadSourceLabel)
 		if err != nil {
 			return nil, 0, fmt.Errorf("decode stored model: %w", err)
 		}

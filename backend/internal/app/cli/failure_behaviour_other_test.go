@@ -200,6 +200,27 @@ var cliOtherFailures = []cliFailure{
 		message: `cli.import: --overpass-endpoint "foo" must be an absolute http or https URL`,
 	},
 	{
+		name:    "import from an Overpass endpoint without a host",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "52.37,9.70,52.38,9.72", "--overpass-endpoint", "http://:80/api/interpreter"},
+		exit:    2,
+		message: `cli.import: --overpass-endpoint "http://:80/api/interpreter" must be an absolute http or https URL`,
+	},
+	{
+		name:    "import from an Overpass endpoint with a port out of range",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "52.37,9.70,52.38,9.72", "--overpass-endpoint", "http://127.0.0.1:65536/api/interpreter"},
+		exit:    2,
+		message: `cli.import: --overpass-endpoint "http://127.0.0.1:65536/api/interpreter" must name a port from 1 to 65535`,
+	},
+	{
+		name:    "import from an Overpass endpoint with port zero",
+		project: emptyProject,
+		args:    []string{"import", "--from-osm", "52.37,9.70,52.38,9.72", "--overpass-endpoint", "http://127.0.0.1:0/api/interpreter"},
+		exit:    2,
+		message: `cli.import: --overpass-endpoint "http://127.0.0.1:0/api/interpreter" must name a port from 1 to 65535`,
+	},
+	{
 		name:    "import from a malformed LGLN box",
 		project: emptyProject,
 		args:    []string{"import", "--from-lgln", "a,b,c,d"},

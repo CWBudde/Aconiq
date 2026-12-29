@@ -494,6 +494,24 @@ var apiChildFailures = []apiChildFailure{
 }`,
 	},
 	{
+		name:    "run: model path leads through a file",
+		project: roadProject,
+		method:  http.MethodPost,
+		path:    "/api/v1/runs",
+		body:    `{"standard_id": "rls19-road", "model_path": ".noise/project.json/m.geojson"}`,
+		status:  400,
+		response: `{
+  "error": {
+    "code": "user_input_error",
+    "message": "cli.loadValidatedModel: read model file <project>/.noise/project.json/m.geojson: open <project>/.noise/project.json/m.geojson: not a directory",
+    "details": {
+      "kind": "user_input",
+      "operation": "httpv1.runExecutor"
+    }
+  }
+}`,
+	},
+	{
 		name:     "estimate: model is damaged",
 		project:  roadProjectWithDamagedModel,
 		method:   http.MethodPost,
@@ -513,6 +531,24 @@ var apiChildFailures = []apiChildFailure{
   "error": {
     "code": "user_input_error",
     "message": "cli.loadValidatedModel: read model file <project>/.noise: read <project>/.noise: is a directory",
+    "details": {
+      "kind": "user_input",
+      "operation": "httpv1.estimateExecutor"
+    }
+  }
+}`,
+	},
+	{
+		name:    "estimate: model path leads through a file",
+		project: roadProject,
+		method:  http.MethodPost,
+		path:    "/api/v1/runs/estimate",
+		body:    `{"standard_id": "rls19-road", "model_path": ".noise/project.json/m.geojson"}`,
+		status:  400,
+		response: `{
+  "error": {
+    "code": "user_input_error",
+    "message": "cli.loadValidatedModel: read model file <project>/.noise/project.json/m.geojson: open <project>/.noise/project.json/m.geojson: not a directory",
     "details": {
       "kind": "user_input",
       "operation": "httpv1.estimateExecutor"

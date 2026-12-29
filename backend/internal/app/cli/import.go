@@ -340,9 +340,20 @@ func validateOSMEndpoint(endpoint string) error {
 	}
 
 	parsed, err := url.Parse(endpoint)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
 		return domainerrors.New(domainerrors.KindUserInput, "cli.import",
 			fmt.Sprintf("--overpass-endpoint %q must be an absolute http or https URL", endpoint), err)
+	}
+
+	if parsed.Port() == "" {
+		return nil
+	}
+
+	// url.Parse takes any digits for a port.
+	port, err := strconv.ParseUint(parsed.Port(), 10, 16)
+	if err != nil || port == 0 {
+		return domainerrors.New(domainerrors.KindUserInput, "cli.import",
+			fmt.Sprintf("--overpass-endpoint %q must name a port from 1 to 65535", endpoint), nil)
 	}
 
 	return nil
