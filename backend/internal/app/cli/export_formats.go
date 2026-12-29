@@ -296,8 +296,8 @@ func (c *formatExportContext) resolveGeoTransform() {
 // beb-exposure run holds the totals of all buildings in one cell.
 var errNoGeoTransform = errors.New(
 	"the run's raster carries no georeference and none could be inferred from its receivers, " +
-		"so a georeferenced format would have to invent one; the raster of a receiver grid has one, " +
-		"the totals beb-exposure writes have none",
+		"so a georeferenced format would have to invent one; the totals of a beb-exposure run never have one, " +
+		"and a receiver grid computed by an older version gets one when it is run again",
 )
 
 // rasterGeoTransform returns the resolved transform, or refuses.

@@ -205,9 +205,12 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   - `aconiq export --format` with `geotiff`, `cog`, `contour-geojson` or `contour-gpkg` exits 2 for a
     run that has no raster, as one over custom or facade receivers. It used to exit 0 without the file.
     A raster without a place on the ground, as the totals of a `beb-exposure` run, and a damaged
-    terrain under `soundplan-shp` exit 2, no longer 1. A failed export removes the folder it made.
+    terrain under `soundplan-shp` exit 2, no longer 1; over a single building the totals used to be
+    written as one map cell of invented size. A failed export removes its bundle folder, except when
+    only the PDF failed, and a second export of a run in the same second gets a folder of its own.
   - `aconiq import --traffic` exits 2 for a table without a single row that has a `feature_id`, and for
-    one that names no feature of the model. It used to exit 0 and merge nothing.
+    one that names no feature of the model; the other files of the same import are still imported in
+    the second case. It used to exit 0 and merge nothing.
 - ISO 9613, Schall 03 and the CNOSSOS, BUB, BUF and BEB modules compute on all CPU cores by default,
   as RLS-19 already did; `aconiq run --workers` sets the number for them too, and `--workers 1` keeps a
   run on one core. Results are the same to the last bit for any number. `run.log` names the workers of

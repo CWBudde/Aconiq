@@ -158,7 +158,7 @@ var cliOtherFailures = []cliFailure{
 		files:   map[string]string{"t.csv": "feature_id,speed\nnope,50\nnada,50\n"},
 		args:    []string{"import", "--traffic", "t.csv"},
 		exit:    2,
-		message: "cli.import: traffic CSV <project>/t.csv names no feature of the model; none of its 2 feature_id values is one",
+		message: "cli.import: traffic CSV <project>/t.csv names no feature of the model; none of its 2 feature_id values is one, so nothing was merged",
 	},
 	{
 		name:    "import windows that are missing",
@@ -319,14 +319,14 @@ var cliOtherFailures = []cliFailure{
 		project: exposureProjectWithRun,
 		args:    []string{"export", "--skip-report", "--format", "geotiff"},
 		exit:    2,
-		message: "geotiff export: cli.export: the run's raster carries no georeference and none could be inferred from its receivers, so a georeferenced format would have to invent one; the raster of a receiver grid has one, the totals beb-exposure writes have none",
+		message: "geotiff export: cli.export: the run's raster carries no georeference and none could be inferred from its receivers, so a georeferenced format would have to invent one; the totals of a beb-exposure run never have one, and a receiver grid computed by an older version gets one when it is run again",
 	},
 	{
 		name:    "export of a raster that is no grid: one building",
 		project: oneBuildingExposureProjectWithRun,
 		args:    []string{"export", "--skip-report", "--format", "geotiff"},
 		exit:    2,
-		message: "geotiff export: cli.export: the run's raster carries no georeference and none could be inferred from its receivers, so a georeferenced format would have to invent one; the raster of a receiver grid has one, the totals beb-exposure writes have none",
+		message: "geotiff export: cli.export: the run's raster carries no georeference and none could be inferred from its receivers, so a georeferenced format would have to invent one; the totals of a beb-exposure run never have one, and a receiver grid computed by an older version gets one when it is run again",
 	},
 	{
 		name:    "export to SoundPLAN over a damaged terrain",

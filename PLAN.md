@@ -1344,10 +1344,10 @@ Adding a standard means writing its package and that registration.
       across the two, so a sweep cannot note an interruption in a run that is just ending. And **a format asked for by name is
       written or refused**: `rasterForExport` has no skip for a run without a raster.
 - [x] **A failed export leaves no folder, and three more wrong answers are corrected.** (2026-12-29,
-      #186) The exit codes are in the changelog. Two constraints are live. **`aconiq export` removes only
-      a folder it made itself**; one in the same second has the same name and may be another export's.
-      And **a stored terrain that cannot be read is classified by `run.UnreadableTerrain`**, whoever
-      reads it.
+      #186) The exit codes are in the changelog. Two constraints are live. **Every export has a
+      folder of its own** (`createBundleDir`), because a failed one removes its folder, unless only the
+      PDF failed or the manifest already lists the bundle. And **a stored terrain that cannot be read
+      is classified by `run.UnreadableTerrain`**, whoever reads it.
 - [x] **The export panics on a user-supplied CRS are errors.** (2026-09-19, #74)
       Three constraints are live. **The refusal sits at the export boundary, not at `init`**: what
       a project may contain is unchanged, so `init --crs EPSG:102100` and `run` still succeed and

@@ -147,8 +147,11 @@ func runImport(cmd *cobra.Command, a *app, sources importSources, layerName, inp
 		windowResult, err = mergeIntoModel(cmd, a, store, traffic, sources.windowsPath)
 	}
 
-	if err == nil && terrainPath != "" {
-		err = runTerrainImport(cmd, a, store, &proj, terrainPath)
+	// By now the model is imported, and only it could tell that the traffic
+	// table names none of its features. Stopping there would leave it over the
+	// terrain of the project before.
+	if (err == nil || errors.Is(err, errNoTrafficMatch)) && terrainPath != "" {
+		err = errors.Join(err, runTerrainImport(cmd, a, store, &proj, terrainPath))
 	}
 
 	if jsonMode && err == nil {
@@ -166,18 +169,23 @@ func runImport(cmd *cobra.Command, a *app, sources importSources, layerName, inp
 
 // mergeIntoModel merges the traffic table and then the window list into the
 // model, each when given, and returns what the JSON result reports about the
-// window list.
+// window list. A traffic table that names no feature is reported once the window
+// list is merged.
 func mergeIntoModel(cmd *cobra.Command, a *app, store projectfs.Store, traffic trafficTable, windowsPath string) (map[string]any, error) {
+	var trafficErr error
+
 	if len(traffic.records) > 0 {
 		paths := store.ModelArtifactPaths()
 
-		err := mergeTrafficCSV(cmd, a, traffic, paths.Normalized, paths.Dump, store.Root())
-		if err != nil {
-			return nil, err
+		trafficErr = mergeTrafficCSV(cmd, a, traffic, paths.Normalized, paths.Dump, store.Root())
+		if trafficErr != nil && !errors.Is(trafficErr, errNoTrafficMatch) {
+			return nil, trafficErr
 		}
 	}
 
-	return mergeWindowListIfGiven(cmd, a, store, windowsPath)
+	windowResult, err := mergeWindowListIfGiven(cmd, a, store, windowsPath)
+
+	return windowResult, errors.Join(trafficErr, err)
 }
 
 // addLGLNResult adds what an LGLN import reports to the JSON result; it adds
@@ -789,6 +797,10 @@ func runTerrainImport(
 	return nil
 }
 
+// errNoTrafficMatch is a traffic table none of whose rows names a feature of
+// the model.
+var errNoTrafficMatch = errors.New("no feature_id of the traffic table is in the model")
+
 // trafficTable is the table --traffic names. It has no records only when the
 // flag is not given.
 type trafficTable struct {
@@ -820,8 +832,8 @@ func mergeTrafficCSV(cmd *cobra.Command, a *app, traffic trafficTable, normalize
 
 	matched, unmatched := applyCSVRecords(fc, traffic.records)
 	if matched == 0 {
-		return domainerrors.New(domainerrors.KindUserInput, "cli.import",
-			fmt.Sprintf("traffic CSV %s names no feature of the model; none of its %d feature_id values is one", traffic.path, unmatched), nil)
+		return domainerrors.Mark(domainerrors.New(domainerrors.KindUserInput, "cli.import",
+			fmt.Sprintf("traffic CSV %s names no feature of the model; none of its %d feature_id values is one, so nothing was merged", traffic.path, unmatched), nil), errNoTrafficMatch)
 	}
 
 	err = projectio.WriteModelJSONFile(normalizedPath, fc)

@@ -9,11 +9,13 @@ import (
 	"time"
 
 	"github.com/aconiq/backend/internal/app/projectio"
+	"github.com/aconiq/backend/internal/atomicfile"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
 	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/io/projectfs"
 	"github.com/aconiq/backend/internal/report/contour"
 	exportfmt "github.com/aconiq/backend/internal/report/export"
+	"github.com/aconiq/backend/internal/report/reporting"
 	"github.com/spf13/cobra"
 )
 
@@ -159,18 +161,15 @@ func runExportCommand(cmd *cobra.Command, a *app, opts exportOptions) error {
 	}
 
 	outRoot := projectio.ResolvePath(store.Root(), opts.outDir)
-	exportID := fmt.Sprintf("%s-%s", run.ID, time.Now().UTC().Format("20060102T150405Z"))
 
-	bundleDir := filepath.Join(outRoot, exportID)
-
-	created, err := createBundleDir(outRoot, bundleDir)
+	exportID, bundleDir, err := createBundleDir(outRoot, fmt.Sprintf("%s-%s", run.ID, time.Now().UTC().Format("20060102T150405Z")))
 	if err != nil {
 		return domainerrors.New(domainerrors.KindInternal, "cli.export", "create export directory: "+bundleDir, err)
 	}
 
 	summaryPath, summary, err := writeExportBundle(cmd.Context(), store, proj, run, opts, bundleDir, exportID)
 	if err != nil {
-		if created {
+		if !keepsFailedBundle(err) {
 			removeErr := os.RemoveAll(bundleDir)
 			if removeErr != nil {
 				a.Logger.Warn("could not remove the folder of the failed export", "bundle_dir", bundleDir, "reason", removeErr.Error())
@@ -204,25 +203,43 @@ func runExportCommand(cmd *cobra.Command, a *app, opts exportOptions) error {
 	return nil
 }
 
-// createBundleDir makes the folder of one export and reports whether it is
-// new. An export in the same second has the same name; its folder is not this
-// one's to remove.
-func createBundleDir(outRoot, bundleDir string) (bool, error) {
+// keepsFailedBundle reports whether the bundle of an export that failed with
+// err stays: a PDF that did not compile leaves the reports and the Typst source
+// the compiler complains about, and a manifest that is in place but not
+// confirmed on disk lists the bundle already.
+func keepsFailedBundle(err error) bool {
+	return errors.Is(err, reporting.ErrPDF) || errors.Is(err, atomicfile.ErrNotFlushed)
+}
+
+// maxExportsPerSecond bounds the search for a free bundle name.
+const maxExportsPerSecond = 1000
+
+// createBundleDir makes a folder of its own for one export and returns the
+// export's id, which is the folder's name, and its path. A second export with
+// the same name gets a number: a shared folder would be removed under the one
+// when the other fails.
+func createBundleDir(outRoot, name string) (string, string, error) {
+	bundleDir := filepath.Join(outRoot, name)
+
 	err := os.MkdirAll(outRoot, 0o750)
 	if err != nil {
-		return false, fmt.Errorf("%w", err)
+		return "", bundleDir, fmt.Errorf("%w", err)
 	}
 
-	err = os.Mkdir(bundleDir, 0o750)
-	if errors.Is(err, os.ErrExist) {
-		return false, nil
-	}
+	exportID := name
 
-	if err != nil {
-		return false, fmt.Errorf("%w", err)
-	}
+	for i := 2; ; i++ {
+		err = os.Mkdir(filepath.Join(outRoot, exportID), 0o750)
+		if err == nil {
+			return exportID, filepath.Join(outRoot, exportID), nil
+		}
 
-	return true, nil
+		if !errors.Is(err, os.ErrExist) || i > maxExportsPerSecond {
+			return "", bundleDir, fmt.Errorf("%w", err)
+		}
+
+		exportID = fmt.Sprintf("%s-%d", name, i)
+	}
 }
 
 // writeExportBundle fills bundleDir and records it in the manifest. It returns
