@@ -356,7 +356,7 @@ fe-coverage-report:
 fe-bundle-check:
     node frontend/scripts/check-bundle-size.mjs
 
-# Run E2E tests with Playwright (Vite dev server in WASM mode; see playwright.config.ts)
+# Run E2E tests with Playwright on their own Vite server (WASM mode); E2E_PORT moves it off 5174
 fe-e2e: wasm-build
     cd frontend && bun run test:e2e
 

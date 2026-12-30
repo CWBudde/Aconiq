@@ -1,11 +1,17 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const port = process.env.E2E_PORT ?? "5174";
+if (!/^\d+$/.test(port)) {
+  throw new Error(`E2E_PORT must be a port number, got "${port}"`);
+}
+const appURL = `http://localhost:${port}/Aconiq/`;
+
 /**
  * Playwright config for E2E tests.
- * Run with: just fe-e2e
+ * Run with: just fe-e2e (E2E_PORT=5188 just fe-e2e when port 5174 is taken)
  *
  * The app is served under `base: "/Aconiq/"` (vite.config.ts), so the dev
- * server answers at http://localhost:5174/Aconiq/ and the bare origin is a 404.
+ * server answers at `appURL` and the bare origin is a 404.
  * `baseURL` therefore carries the base path. Note that `page.goto("/map")`
  * would still resolve against the origin and drop it; the specs go through
  * `appPath()` in e2e/app.ts, which prefixes the base explicitly.
@@ -22,7 +28,7 @@ export default defineConfig({
   reporter: "html",
 
   use: {
-    baseURL: "http://localhost:5174/Aconiq/",
+    baseURL: appURL,
     trace: "on-first-retry",
   },
 
@@ -52,17 +58,21 @@ export default defineConfig({
   // public/wasm_exec.js, which `just wasm-build` produces; `just fe-e2e`
   // depends on that recipe.
   //
-  // Port 5174 rather than Vite's configured 5173: `just dev` and `just fe-dev`
-  // put an HTTP-mode server on 5173, and with `reuseExistingServer` Playwright
-  // would silently test that backend instead. The CLI flag overrides
-  // `server.port` in vite.config.ts (bun forwards the arguments verbatim), and
-  // --strictPort makes a taken port a startup failure instead of a silent hop
-  // to the next free one. Only an E2E server can be on 5174, so reusing one is
-  // safe.
+  // Port 5174 rather than Vite's configured 5173, where `just dev` and
+  // `just fe-dev` put an HTTP-mode server. The CLI flag overrides `server.port`
+  // in vite.config.ts (bun forwards the arguments verbatim), and --strictPort
+  // makes a taken port a startup failure instead of a silent hop to the next
+  // free one.
+  //
+  // The suite always starts its own server. A server already on the port can be
+  // another project's, or Aconiq from another worktree or in HTTP mode, and
+  // reusing it fails the specs with timeouts that name no cause, or tests the
+  // wrong code. When Playwright reports the port as used, set E2E_PORT rather
+  // than follow its hint to set `reuseExistingServer`.
   webServer: {
-    command: "VITE_WASM_MODE=true bun run dev -- --port 5174 --strictPort",
-    url: "http://localhost:5174/Aconiq/",
-    reuseExistingServer: !process.env.CI,
+    command: `VITE_WASM_MODE=true bun run dev -- --port ${port} --strictPort`,
+    url: appURL,
+    reuseExistingServer: false,
     timeout: 60_000,
   },
 });
