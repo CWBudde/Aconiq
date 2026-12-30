@@ -97,6 +97,7 @@ const house: FacadeElevationResponse = {
               level: "warning",
               code: "window.frame.above_building",
               feature_id: "attic",
+              params: { head_m: 10, building_height_m: 9 },
               message: "rises above the building",
             },
           ],
@@ -131,6 +132,7 @@ const house: FacadeElevationResponse = {
       level: "warning",
       code: "building.levels.disagrees",
       feature_id: "house",
+      params: { part: 0, ring: 0, edge: 0, rows: 3, levels: 2 },
       message: "more rows than storeys",
     },
   ],
@@ -141,6 +143,7 @@ const house: FacadeElevationResponse = {
           level: "warning",
           code: "window.facade.moved",
           feature_id: "moved",
+          params: { building_ref: "house", part: 0, ring: 0, edge: 9 },
           message: "its facade moved",
         },
       ],
@@ -367,7 +370,9 @@ describe("FacadeElevationDialog", () => {
       name: m.heading_facade_review_flags(),
     });
     expect(
-      within(flags).getByText(m.msg_validation_building_levels_disagrees()),
+      within(flags).getByText(
+        m.msg_validation_building_levels_rows({ rows: 3, levels: 2 }),
+      ),
     ).toBeInTheDocument();
     expect(
       within(flags).queryByText("facade.windows.no_candidate"),
@@ -399,8 +404,9 @@ describe("FacadeElevationDialog", () => {
 
   it("words a window's findings in the reader's language", async () => {
     // The kernel's finding carries English prose built by the Go validator;
-    // the dialog shows the code's sentence from the catalogue instead, and a
-    // code it has no sentence for as a plain finding, never the prose.
+    // the dialog shows the code's sentence from the catalogue instead, with a
+    // wrapped reason below it marked as English, and a finding whose values
+    // did not arrive as a plain finding, never the prose.
     overwriteGetLocale(() => "de");
     kernel.answer = () =>
       Promise.resolve({
@@ -412,7 +418,19 @@ describe("FacadeElevationDialog", () => {
                 level: "warning",
                 code: "window.facade.moved",
                 feature_id: "moved",
+                params: { building_ref: "house", part: 0, ring: 0, edge: 9 },
                 message: "its facade moved",
+              },
+              {
+                level: "error",
+                code: "window.invalid",
+                feature_id: "moved",
+                params: {
+                  field: "evidence",
+                  reason: "evidence [0] must be an object, got string",
+                },
+                message:
+                  'window "moved": evidence [0] must be an object, got string',
               },
               {
                 level: "error",
@@ -430,18 +448,33 @@ describe("FacadeElevationDialog", () => {
     await screen.findByText(m.heading_facade_detached());
     const row = screen.getByText("moved").closest("tr") as HTMLElement;
     expect(
-      within(row).getByText(m.msg_validation_window_facade_moved()),
+      within(row).getByText(
+        m.msg_validation_window_facade_moved({ buildingRef: "house" }),
+      ),
     ).toBeInTheDocument();
     expect(
       within(row).getByText(m.msg_facade_finding_unnamed()),
     ).toBeInTheDocument();
-    expect(within(row).getByText("window.invalid")).toBeInTheDocument();
+    expect(within(row).getAllByText("window.invalid")).toHaveLength(2);
+    expect(
+      within(row).getByText(
+        m.msg_validation_window_invalid({ field: "evidence" }),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(row).getByText("evidence [0] must be an object, got string"),
+    ).toHaveAttribute("lang", "en");
     expect(row.textContent).not.toContain("its facade moved");
     expect(row.textContent).not.toContain("must be true or false");
 
     const attic = screen.getByText("attic").closest("tr") as HTMLElement;
     expect(
-      within(attic).getByText(m.msg_validation_window_frame_above_building()),
+      within(attic).getByText(
+        m.msg_validation_window_frame_above_building({
+          head: "10,000",
+          height: "9,000",
+        }),
+      ),
     ).toBeInTheDocument();
   });
 

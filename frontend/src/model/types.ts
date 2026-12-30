@@ -104,27 +104,6 @@ export interface ValidationIssueParams {
   "source.review.invalid": { field: string };
 
   /*
-   * The warnings that measure a window against its building. `validate.ts`
-   * emits none of them — measuring a key against its edge is the kernel's
-   * alone — but the facade elevation shows the kernel's findings, and their
-   * sentences live here with every other one. The kernel's finding carries no
-   * parameters, only English prose, so these interpolate nothing.
-   */
-  "window.facade.unresolved": NoIssueParams;
-  "window.facade.moved": NoIssueParams;
-  "window.frame.outside": NoIssueParams;
-  "window.frame.above_building": NoIssueParams;
-
-  /*
-   * The review flags that cross-check a building's windows against its
-   * geometry (P18 D3), the kernel's alone like the four above: a storey
-   * count its windows or its height disagree with, and windows on a facade a
-   * neighbour stands against from end to end. Warnings that never refuse.
-   */
-  "building.levels.disagrees": NoIssueParams;
-  "facade.windows.no_candidate": NoIssueParams;
-
-  /*
    * Self-intersection, mirroring `modelgeojson.checkSelfIntersection` — the
    * spellings are the backend's, deliberately, because two lists that mean the
    * same thing and say it differently are how this drifted in the first place.
@@ -184,6 +163,104 @@ export interface ValidationIssueParams {
   "source.rls19.parking.movements.invalid": { field: string };
 }
 
+/** A finding wrapping coordinates the Go parser could not read. */
+export type CoordinatesIssueParams = { geometry: string };
+
+/** The facade a key names, by its building and canonical indices. */
+export type FacadeKeyParams = {
+  buildingRef: string;
+  part: number;
+  ring: number;
+  edge: number;
+};
+
+/**
+ * How a facade key no longer agrees with its building, in the three ways the
+ * Go validator tells apart: the edge is elsewhere, by these distances; the key
+ * could not be checked, for a `reason` that travels beside the finding; or it
+ * names no edge.
+ */
+export type FacadeMovedParams = FacadeKeyParams &
+  (
+    | { fromOffsetM: number; toOffsetM: number; toleranceM: number }
+    | { unchecked: true }
+    | { noEdge: true }
+  );
+
+/**
+ * The findings only the Go validator produces, and the values their sentences
+ * take: rules `validate.ts` has no part in, because the answer needs the
+ * canonical footprint in the metric frame, the raw GeoJSON, or the project's
+ * CRS. They reach the reader with a refused save and in the facade elevation,
+ * through `backend-finding.ts`, which is where a finding's snake_case `params`
+ * become these.
+ *
+ * A code both validators produce stands in `ValidationIssueParams` alone and
+ * has one sentence. `backend-finding.test.ts` holds both lists to the codes
+ * and values the Go package's own fixture records.
+ */
+export interface BackendIssueParams {
+  "feature.id.required": { index: number };
+  "feature.kind.invalid": { expected: string };
+  "model.calc_area.duplicate": { firstId: string };
+
+  "source.type.invalid": NoIssueParams;
+  "source.lanes.ignored": NoIssueParams;
+
+  "receiver.height.required": NoIssueParams;
+  "receiver.geometry.invalid": NoIssueParams;
+  "calcarea.geometry.invalid": NoIssueParams;
+
+  "geometry.type.unsupported": { geometry: string };
+  "geometry.point.invalid": CoordinatesIssueParams;
+  "geometry.multipoint.invalid": CoordinatesIssueParams;
+  "geometry.linestring.invalid": CoordinatesIssueParams;
+  "geometry.multilinestring.invalid": CoordinatesIssueParams;
+  "geometry.polygon.invalid": CoordinatesIssueParams;
+  "geometry.multipolygon.invalid": CoordinatesIssueParams;
+
+  "crs.no_coordinates": NoIssueParams;
+  "crs.missing": NoIssueParams;
+  "crs.range.mismatch": {
+    crs: string;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  };
+  "crs.possible_mismatch": { crs: string };
+
+  "receiver.facade.invalid": { field: string };
+  "receiver.facade.unresolved": { buildingRef: string };
+  "receiver.facade.moved": FacadeMovedParams;
+
+  /*
+   * The warnings that measure a window against its building. Browser mode
+   * meets them through the kernel's facade elevation.
+   */
+  "window.facade.unresolved": { buildingRef: string };
+  "window.facade.moved": FacadeMovedParams;
+  "window.frame.outside": { uM: number; widthM: number; facadeLengthM: number };
+  "window.frame.above_building": { headM: number; buildingHeightM: number };
+
+  /*
+   * The review flags that cross-check a building's windows against its
+   * geometry (P18 D3): a storey count its height or its windows disagree
+   * with, and windows on a facade a neighbour stands against from end to end.
+   * Warnings that never refuse.
+   */
+  "building.levels.disagrees":
+    | {
+        heightM: number;
+        levels: number;
+        storeyHeightM: number;
+        minStoreyHeightM: number;
+        maxStoreyHeightM: number;
+      }
+    | { rows: number; levels: number };
+  "facade.windows.no_candidate": NoIssueParams;
+}
+
 /** The codes `ValidationIssueParams` declares, as a type. */
 export type ValidationCode = keyof ValidationIssueParams;
 
@@ -203,6 +280,28 @@ export type ValidationIssue = {
     params: ValidationIssueParams[Code];
   };
 }[ValidationCode];
+
+/** The codes only the Go validator produces, as a type. */
+export type BackendIssueCode = keyof BackendIssueParams;
+
+/**
+ * What a finding's sentence is made of, whichever validator produced it: a
+ * code and its parameters. A `ValidationIssue` is one.
+ */
+export type IssueContent =
+  | ValidationIssue
+  | {
+      [Code in ValidationCode]: {
+        code: Code;
+        params: ValidationIssueParams[Code];
+      };
+    }[ValidationCode]
+  | {
+      [Code in BackendIssueCode]: {
+        code: Code;
+        params: BackendIssueParams[Code];
+      };
+    }[BackendIssueCode];
 
 /** Full validation report */
 export interface ValidationReport {

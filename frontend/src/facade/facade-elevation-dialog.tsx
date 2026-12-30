@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/ui/components/dialog";
 import { Label } from "@/ui/components/label";
+import { FindingReason } from "@/ui/finding-reason";
 import { formatNumber, MISSING_VALUE } from "@/ui/format";
 import type {
   ElevationFinding,
@@ -215,12 +216,23 @@ function ReviewFlags({ findings }: { findings: ElevationFinding[] }) {
       <ul className="grid gap-1 text-xs">
         {findings.map((f, i) => (
           <li key={`${f.code}-${String(i)}`}>
-            {findingText(f)}{" "}
-            <span className="font-mono text-muted-foreground">{f.code}</span>
+            <FindingLine finding={f} />
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** A finding: its sentence, its code, and the validator's reason below. */
+function FindingLine({ finding }: { finding: ElevationFinding }) {
+  const { text, reason } = findingText(finding);
+  return (
+    <>
+      {text}{" "}
+      <span className="font-mono text-muted-foreground">{finding.code}</span>
+      <FindingReason reason={reason} />
+    </>
   );
 }
 
@@ -292,10 +304,7 @@ function WindowTable({ windows }: { windows: ElevationWindow[] }) {
                     : MISSING_VALUE
                   : w.findings.map((f, i) => (
                       <p key={`${f.code}-${String(i)}`}>
-                        {findingText(f)}{" "}
-                        <span className="font-mono text-muted-foreground">
-                          {f.code}
-                        </span>
+                        <FindingLine finding={f} />
                       </p>
                     ))}
               </td>
