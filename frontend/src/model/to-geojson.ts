@@ -76,6 +76,25 @@ function resolveCalcAreaID(area: CalcArea, taken: ReadonlySet<string>): string {
   return candidate;
 }
 
+/**
+ * The carried properties, with an `id` among them rewritten to the one the
+ * workspace holds.
+ *
+ * The backend's `featureID` reads `properties.id` *before* the GeoJSON `id`
+ * member, and spells a number in its own way: 1e-7 comes out as "0.0000001",
+ * which names nothing here. Rewriting an existing key, and adding none, leaves
+ * the emitted key order as it was, and with it the saved file's bytes.
+ */
+function carriedProperties(
+  carried: Record<string, unknown> | undefined,
+  id: string,
+): Record<string, unknown> {
+  return {
+    ...carried,
+    ...(carried !== undefined && "id" in carried ? { id } : {}),
+  };
+}
+
 export function featuresToGeoJSON(
   features: ModelFeature[],
 ): GeoJSONFeatureCollection {
@@ -85,7 +104,7 @@ export function featuresToGeoJSON(
       type: "Feature" as const,
       id: f.id,
       properties: {
-        ...(f.properties ?? {}),
+        ...carriedProperties(f.properties, f.id),
         kind: f.kind,
         ...(f.sourceType != null ? { source_type: f.sourceType } : {}),
         ...(f.heightM != null ? { height_m: f.heightM } : {}),
@@ -134,7 +153,7 @@ export function receiversToGeoJSON(
       type: "Feature" as const,
       id: r.id,
       properties: {
-        ...(r.properties ?? {}),
+        ...carriedProperties(r.properties, r.id),
         kind: "receiver",
         height_m: r.heightM,
       },
@@ -167,21 +186,14 @@ export function calcAreaToGeoJSON(
   taken: ReadonlySet<string> = new Set<string>(),
 ): GeoJSONFeatureCollection["features"][number] {
   const id = resolveCalcAreaID(area, taken);
-  const carried = area.properties ?? {};
 
   return {
     type: "Feature" as const,
     id,
     properties: {
-      ...carried,
-      // A carried `properties.id` is rewritten rather than passed on, and only
-      // when the area carried one. The backend's `featureID` reads
-      // `properties.id` *before* the GeoJSON `id` member, so one still naming
-      // an id a feature has since taken would recreate exactly the
-      // `feature.id.duplicate` that `resolveCalcAreaID` just stepped past.
-      // Rewriting an existing key leaves it where it was, so the emitted key
-      // order — and with it the saved file's bytes — stays deterministic.
-      ...("id" in carried ? { id } : {}),
+      // The area's id is not always the stored one: a feature may have taken
+      // that, and `resolveCalcAreaID` then stepped past it.
+      ...carriedProperties(area.properties, id),
       kind: "calc-area",
     },
     geometry: {

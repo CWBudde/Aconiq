@@ -15,21 +15,29 @@ interface Findings {
   warnings: ValidationIssue[];
 }
 
+/**
+ * What makes two findings one to the reader. One about the whole model counts
+ * by its code and CRS: the bounds it names are the merged model's on one side
+ * and the file's on the other.
+ */
+function identity(issue: ValidationIssue): string {
+  return issue.featureId === ""
+    ? `${issue.code} ${String(issue.params?.["crs"])}`
+    : JSON.stringify(issue);
+}
+
 /** The findings of `a` that `b` has, or has not. */
 function pick(a: Findings, b: Findings, shared: boolean): Findings {
-  const inB = new Set(
-    [...b.errors, ...b.warnings].map((issue) => JSON.stringify(issue)),
-  );
-  const keep = (issue: ValidationIssue) =>
-    inB.has(JSON.stringify(issue)) === shared;
+  const inB = new Set([...b.errors, ...b.warnings].map(identity));
+  const keep = (issue: ValidationIssue) => inB.has(identity(issue)) === shared;
   return { errors: a.errors.filter(keep), warnings: a.warnings.filter(keep) };
 }
 
 /**
  * What the check found, before the reader chooses.
  *
- * Add and Replace can store one file in different CRS, and then each has an
- * answer of its own (`replaceCheck`): a finding both share is listed once, and
+ * Add and Replace leave different models behind, and where there is a choice
+ * each has an answer of its own (`replaceCheck`): a finding both share is listed once, and
  * one that holds for a single action under that action's name.
  */
 export function PreviewFindings({

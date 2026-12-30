@@ -779,8 +779,7 @@ describe("ImportPage", () => {
     expect(screen.getByText(/EPSG:4326/)).toBeInTheDocument();
   });
 
-  it("asks once where Add and Replace store the same CRS", async () => {
-    seedWorkspace();
+  it("asks once where the workspace is empty", async () => {
     renderImportPage();
     kernel.asked = 0;
     fireEvent.change(getFileInput(), {
@@ -788,6 +787,138 @@ describe("ImportPage", () => {
     });
     await previewChecked();
     expect(kernel.asked).toBe(1);
+  });
+
+  describe("against what the workspace holds", () => {
+    const ring = (size: number): [number, number][] => [
+      [10, 51],
+      [10 + size, 51],
+      [10 + size, 51 + size],
+      [10, 51 + size],
+      [10, 51],
+    ];
+    const house = (size: number): ModelFeature => ({
+      id: "house",
+      kind: "building",
+      heightM: 9,
+      geometry: { type: "Polygon", coordinates: [ring(size)] },
+    });
+    const facadeReceiver = (buildingRef: string) => ({
+      type: "Feature",
+      properties: {
+        id: "at-house",
+        kind: "receiver",
+        height_m: 4,
+        // The first edge of the canonical ring of house(0.001).
+        facade: {
+          building_ref: buildingRef,
+          part: 0,
+          ring: 0,
+          edge: 0,
+          from: [10, 51.001],
+          to: [10, 51],
+        },
+      },
+      geometry: { type: "Point", coordinates: [10, 51.0005] },
+    });
+    /** A source of an unknown type: one error, in the file or the workspace. */
+    const broken = (id: string) => ({
+      type: "Feature",
+      properties: { id, kind: "source", source_type: "volume" },
+      geometry: { type: "Point", coordinates: [10, 51] },
+    });
+
+    async function previewInto(
+      workspace: ModelFeature[],
+      ...file: unknown[]
+    ): Promise<void> {
+      act(() => {
+        useModelStore.getState().loadModel({
+          features: workspace,
+          receivers: [],
+          calcArea: null,
+        });
+      });
+      renderImportPage();
+      fireEvent.change(getFileInput(), {
+        target: {
+          files: [
+            makeFile(
+              JSON.stringify({ type: "FeatureCollection", features: file }),
+            ),
+          ],
+        },
+      });
+      await previewChecked();
+    }
+    const unresolved = m.msg_validation_receiver_facade_unresolved({
+      buildingRef: "house",
+    });
+    const warningsOnly = (action: string) =>
+      `${onlyFor(action)} ${m.msg_validation_warning_count({ count: 1 })}`;
+
+    it("resolves a facade receiver's building in the workspace on Add", async () => {
+      await previewInto([house(0.001)], facadeReceiver("house"));
+
+      // Only a Replace loses the building it names.
+      expect(screen.queryByText(unresolved)).toBeNull();
+      expect(
+        screen.queryByText(warningsOnly(m.action_import_add())),
+      ).toBeNull();
+      expect(
+        screen.getByText(warningsOnly(m.action_import_replace())),
+      ).toBeInTheDocument();
+    });
+
+    it("finds a receiver off the building the workspace keeps under its id", async () => {
+      // The file's own house fits its receiver. An Add skips that house for
+      // the workspace's, which has another shape.
+      const own = {
+        type: "Feature",
+        properties: { id: "house", kind: "building", height_m: 9 },
+        geometry: { type: "Polygon", coordinates: [ring(0.001)] },
+      };
+      await previewInto([house(0.002)], own, facadeReceiver("house"));
+
+      expect(
+        screen.getByText(warningsOnly(m.action_import_add())),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(warningsOnly(m.action_import_replace())),
+      ).toBeNull();
+    });
+
+    it("does not blame the import for what was wrong before it", async () => {
+      const old: ModelFeature = {
+        id: "old",
+        kind: "source",
+        properties: { source_type: "volume" },
+        // Metres in a workspace in degrees: an error of the whole model.
+        geometry: { type: "Point", coordinates: [550000, 5800000] },
+      };
+      await previewInto([old], broken("new"));
+
+      const alerts = screen.getAllByRole("alert");
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]).toHaveTextContent("new");
+      expect(alerts[0]).not.toHaveTextContent("old");
+      expect(alerts[0]).not.toHaveTextContent("EPSG:4326");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: m.action_import_add() }),
+      );
+      await settleModelCheck();
+      expect(screen.getByRole("link", { name: /new/ })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /old/ })).toBeNull();
+      expect(screen.queryByText(/EPSG:4326/)).toBeNull();
+    });
+
+    it("lists a finding both actions leave once", async () => {
+      await previewInto([house(0.001)], broken("new"));
+
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.queryByText(new RegExp(onlyFor("")))).toBeNull();
+    });
   });
 
   it("reports what is wrong with the area it landed, without a link", async () => {

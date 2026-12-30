@@ -2,7 +2,6 @@ import { XCircle } from "lucide-react";
 import { Link } from "react-router";
 import { SELECT_PARAM } from "@/map/map-params";
 import { useModelStore } from "@/model/model-store";
-import { calcAreaID } from "@/model/to-geojson";
 import { useModelValidation } from "@/model/use-model-validation";
 import { Callout } from "@/ui/callout";
 import { Button } from "@/ui/components/button";
@@ -10,27 +9,20 @@ import { FindingBody } from "@/ui/finding-reason";
 import { LoadingLine } from "@/ui/loading-line";
 import { ModelUncheckedCallout } from "@/ui/model-check-status";
 import { m } from "@/i18n/messages";
+import { landedFindings, type Landed } from "./landed";
 
 /**
  * The errors left in the workspace after an import, by the workspace's own
  * check: the import is in the store by now, so each one that names a feature
  * links to the editor that can fix it.
  *
- * Only what the import landed is listed, and what is wrong with the model as a
- * whole, such as coordinates its CRS cannot hold. An error of a feature that
- * was there before is not this step's to report. A calculation area has no link:
+ * Only the import's own are listed (`landedFindings`). An error the workspace
+ * had before is not this step's to report. A calculation area has no link:
  * the map has no editor for one.
  */
-export function DoneFindings({
-  landedIds,
-  areaLanded,
-}: {
-  landedIds: ReadonlySet<string>;
-  /** Whether the workspace's calculation area is the imported one. */
-  areaLanded: boolean;
-}) {
+export function DoneFindings({ landed }: { landed: Landed }) {
   const { state, report, unreadable } = useModelValidation();
-  const areaId = useModelStore(calcAreaID);
+  const model = useModelStore();
 
   if (state === "checking") {
     return <LoadingLine role="status" text={m.status_model_checking()} />;
@@ -39,12 +31,8 @@ export function DoneFindings({
     return <ModelUncheckedCallout unreadable={unreadable} />;
   }
 
-  const errors = (report?.errors ?? []).filter(
-    ({ featureId }) =>
-      featureId === "" ||
-      landedIds.has(featureId) ||
-      (areaLanded && featureId === areaId),
-  );
+  if (report === null) return null;
+  const { errors } = landedFindings(report, model, landed);
   if (errors.length === 0) return null;
 
   return (
@@ -59,7 +47,7 @@ export function DoneFindings({
         {errors.map((issue, i) => (
           <li key={i}>
             <FindingBody finding={issue} />
-            {!landedIds.has(issue.featureId) ? null : (
+            {!landed.ids.has(issue.featureId) ? null : (
               <Button asChild variant="link" size="sm" className="h-auto p-0">
                 <Link
                   to={`/model?${SELECT_PARAM}=${encodeURIComponent(issue.featureId)}`}

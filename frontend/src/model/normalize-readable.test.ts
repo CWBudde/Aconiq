@@ -68,34 +68,53 @@ describe("a file with a height that is no number", () => {
     ]);
   });
 
-  it.each(["12 m", "0x10", "1e999", "Infinity", true, [8], { value: 8 }])(
-    "stays readable for every kind with height_m %j",
-    async (height_m) => {
-      await check(
-        ...Object.keys(geometries).map((kind) =>
-          feature(kind, {
-            height_m,
-            ...(kind === "ground-zone" ? { ground_factor: 0.5 } : {}),
-          }),
-        ),
-      );
-    },
-  );
+  it.each([
+    "12 m",
+    "0x10",
+    "1__0",
+    "_1",
+    "1_",
+    "0xp1",
+    "\ufeff8",
+    "-inf",
+    "1e999",
+    "Infinity",
+    true,
+    [8],
+    { value: 8 },
+  ])("stays readable for every kind with height_m %j", async (height_m) => {
+    await check(
+      ...Object.keys(geometries).map((kind) =>
+        feature(kind, {
+          height_m,
+          ...(kind === "ground-zone" ? { ground_factor: 0.5 } : {}),
+        }),
+      ),
+    );
+  });
 
   it.each([
     [8, 8],
     ["8", 8],
     [" 8.5 ", 8.5],
     ["1e1", 10],
+    ["8.", 8],
+    ["\u00a08\u00a0", 8],
+    ["\u00858\u3000", 8],
+    ["1_000", 1000],
+    ["1_0.2_5e0_1", 102.5],
+    ["0x1p3", 8],
+    ["0X1.8P+3", 12],
+    ["0x_1_0p-1", 8],
+    ["0x.8p1", 1],
   ])("keeps the height %j, which the Go parser reads", async (raw, height) => {
     const { model, errors } = await check(
       feature("building", { height_m: raw }),
-      // A kind without a height field carries it on as it came.
       feature("source", { height_m: raw }),
     );
     expect(errors).toEqual([]);
     expect(model.features[0]?.heightM).toBe(height);
-    expect(model.features[1]?.properties?.["height_m"]).toBe(raw);
+    expect(model.features[1]?.properties?.["height_m"]).toBe(height);
   });
 
   it("leaves a stated 0 for the validator to refuse as one", async () => {
@@ -123,6 +142,30 @@ describe("other values of the wrong type", () => {
     expect(errors).toEqual(
       model.features.map((f) => `${f.id} building.height.required`),
     );
+  });
+
+  it("names a feature with a numeric id as the workspace does", async () => {
+    // Go writes 1e-7 out as "0.0000001".
+    const { model, errors } = await check(
+      feature("building", { id: 1e-7 }),
+      feature("building", { id: 1e21 }),
+      feature("receiver", {
+        id: 1e-8,
+        height_m: 4,
+        facade: "north",
+      }),
+      {
+        ...feature("calc-area", { id: 1e-9 }),
+        geometry: { type: "Polygon", coordinates: [ring.slice(0, 3)] },
+      },
+    );
+    expect(model.receivers[0]?.id).toBe("1e-8");
+    expect(errors).toEqual([
+      "1e-7 building.height.required",
+      "1e+21 building.height.required",
+      "1e-8 receiver.facade.invalid",
+      "1e-9 geometry.polygon.invalid",
+    ]);
   });
 
   it("skips a feature whose kind is no string", async () => {

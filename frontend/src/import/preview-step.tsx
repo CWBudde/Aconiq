@@ -55,11 +55,7 @@ export function PreviewStep({
   skippedCount: number;
   /** About what Add, or the only button there is, would store. */
   check: PreviewCheck;
-  /**
-   * About what Replace would store, where that is not the same: the two can
-   * label one file's coordinates with different CRS. Null where one answer
-   * holds for both.
-   */
+  /** About what Replace would store. Null where only one action is offered. */
   replaceCheck?: PreviewCheck | null;
   /** Asks again after a check the kernel gave no answer to. */
   onRetryCheck: () => void;

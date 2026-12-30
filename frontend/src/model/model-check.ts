@@ -117,11 +117,18 @@ function checkWanted(): void {
   void checkModel(model).then((outcome) => {
     running = null;
     if (epoch === startedIn) {
-      const current = wanted !== null && isSameModel(model, wanted);
+      const { settled: known } = useSettledCheck.getState();
+      const isWanted = (m: CheckedModel) =>
+        wanted !== null && isSameModel(m, wanted);
       // Only one check runs at a time, so an answer is never older than the
       // one it replaces. One about a model that has since changed still brings
-      // newer findings to show meanwhile, unless it brings none.
-      if (current || outcome.status === "checked") {
+      // newer findings to show meanwhile, unless it brings none, or an undo
+      // brought back the model whose answer is known.
+      if (
+        isWanted(model) ||
+        (outcome.status === "checked" &&
+          (known === null || !isWanted(known.model)))
+      ) {
         useSettledCheck.setState({ settled: { model, outcome } });
       }
     }

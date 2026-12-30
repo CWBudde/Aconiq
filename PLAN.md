@@ -2207,7 +2207,7 @@ before the pages they protect are cut apart.
       `height_m` that is no number is dropped on import, so it is a finding on its own feature; a
       draft stored before #189 skips `normalize.ts` and shows the whole model as unreadable until
       the file is imported again.
-- [ ] **The JavaScript budget is nearly spent.** (2026-12-30) 649.1 of 650 KB gzipped after #189, so
+- [ ] **The JavaScript budget is nearly spent.** (2026-12-30) 649.5 of 650 KB gzipped after #189, so
       the next frontend feature needs a split or a deliberate new limit.
 - [x] **The WASM kernel runs off the main thread** (#82). A module
       Worker behind an RPC client, time-sized progress chunks, cancellation by terminating

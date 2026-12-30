@@ -24,27 +24,33 @@ async function connect(): Promise<KernelClient> {
   return connectKernel(spawnValidationWorker());
 }
 
+/** Gives a connection up, unless a newer one has taken its place. */
+function release(connection: Promise<KernelClient>): void {
+  if (connecting === connection) connecting = null;
+}
+
 /**
  * The findings of `model`, whose coordinates are in `crs`.
  *
  * It rejects only when the kernel gave no answer: it did not load, or it died.
- * The Worker is then given up, so the next call starts a fresh one.
+ * The Worker is then given up, so the next call starts a fresh one, and so is
+ * one that dies while nobody is asking.
  */
 export async function validateWithKernel(
   model: GeoJSONFeatureCollection,
   crs: string,
 ): Promise<ValidateModelResponse> {
-  const current = (connecting ??= connect());
+  const connection = (connecting ??= connect());
+  let client: KernelClient | undefined;
   try {
-    return await (await current).validateModel(model, crs);
+    client = await connection;
+    client.onLost(() => {
+      release(connection);
+    });
+    return await client.validateModel(model, crs);
   } catch (cause) {
-    if (connecting === current) connecting = null;
-    void current.then(
-      (client) => {
-        client.cancel();
-      },
-      () => undefined,
-    );
+    release(connection);
+    client?.cancel();
     throw cause;
   }
 }

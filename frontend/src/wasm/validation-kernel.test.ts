@@ -137,6 +137,31 @@ describe("validateWithKernel", () => {
     expect(validationWorkers).toHaveLength(2);
   });
 
+  it("starts another Worker after one that died between checks", async () => {
+    const { validateWithKernel } = await import("./validation-kernel");
+    const first = validateWithKernel(model, "EPSG:4326");
+    validationWorkers[0]?.ready();
+    await flush();
+    validationWorkers[0]?.reply(answer);
+    await first;
+    validationWorkers[0]?.die();
+
+    const next = validateWithKernel(model, "EPSG:4326");
+    expect(validationWorkers).toHaveLength(2);
+    // And the dead one takes nothing with it when it is heard of again.
+    validationWorkers[0]?.die();
+    validationWorkers[1]?.ready();
+    await flush();
+    validationWorkers[1]?.reply(answer);
+    expect(await next).toEqual(answer);
+
+    const third = validateWithKernel(model, "EPSG:4326");
+    expect(validationWorkers).toHaveLength(2);
+    await flush();
+    validationWorkers[1]?.reply(answer);
+    await third;
+  });
+
   it("rejects where there is no Worker", async () => {
     vi.stubGlobal("Worker", undefined);
     const { validateWithKernel } = await import("./validation-kernel");

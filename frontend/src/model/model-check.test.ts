@@ -262,6 +262,20 @@ describe("the workspace's check", () => {
     expect(askedIds()).toEqual(["a"]);
   });
 
+  it("keeps the answer about a model an undo brought back from a check in flight", async () => {
+    const a = model("a");
+    requestModelCheck(a);
+    await asked[0]?.answer(report("a"));
+    requestModelCheck(model("b"));
+    await sitStill();
+    requestModelCheck(a);
+
+    await asked[1]?.answer(report("b"));
+    await sitStill();
+    expect(settledCodes()).toEqual(["a"]);
+    expect(askedIds()).toEqual(["a", "b"]);
+  });
+
   it("drops the answer about a workspace that was emptied meanwhile", async () => {
     requestModelCheck(model("a"));
     clearModelCheck();

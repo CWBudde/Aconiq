@@ -13,8 +13,10 @@ import { backend } from "@/api/backend";
 import type { LglnImportResponse } from "@/api/client";
 import type { LonLatBBox } from "@/model/footprint";
 import { DoneFindings } from "@/import/done-findings";
+import { landedFindings, modelWideCodes, type Landed } from "@/import/landed";
 import { PreviewStep } from "@/import/preview-step";
-import { usePreviewCheck } from "@/import/use-preview-check";
+import { usePreviewCheck, type PreviewCheck } from "@/import/use-preview-check";
+import { retryModelCheck, type CheckedModel } from "@/model/model-check";
 import {
   countModelObjects,
   DEFAULT_MODEL_CRS,
@@ -24,6 +26,7 @@ import {
 } from "@/model/model-store";
 import { normalizeModelGeoJSON } from "@/model/normalize";
 import { idsOf } from "@/model/to-geojson";
+import { useModelValidation } from "@/model/use-model-validation";
 import type {
   CalcArea,
   GeoJSONFeatureCollection,
@@ -117,91 +120,93 @@ export default function ImportPage() {
   // An LGLN load is planned the same way, with the OSM buildings it removes
   // counted first, so the preview can say "removes n, adds m" before the
   // reader commits to it.
+  const workspace = useMemo(
+    () => ({
+      features: workspaceFeatures,
+      receivers: workspaceReceivers,
+      calcArea: workspaceCalcArea,
+      crs: workspaceCRS,
+    }),
+    [workspaceFeatures, workspaceReceivers, workspaceCalcArea, workspaceCRS],
+  );
+  const incoming = useMemo(
+    () => ({
+      features,
+      receivers,
+      calcArea,
+      ...(importCRS !== null && { crs: importCRS }),
+    }),
+    [features, receivers, calcArea, importCRS],
+  );
   const replacePlan = useMemo(
     () =>
       lglnLoad === null
         ? null
-        : planReplaceBuildings(
-            {
-              features: workspaceFeatures,
-              receivers: workspaceReceivers,
-              calcArea: workspaceCalcArea,
-              crs: workspaceCRS,
-            },
-            {
-              features,
-              receivers,
-              calcArea,
-              ...(importCRS !== null && { crs: importCRS }),
-            },
-            lglnLoad.bbox,
-          ),
-    [
-      lglnLoad,
-      workspaceFeatures,
-      workspaceReceivers,
-      workspaceCalcArea,
-      workspaceCRS,
-      features,
-      receivers,
-      calcArea,
-      importCRS,
-    ],
+        : planReplaceBuildings(workspace, incoming, lglnLoad.bbox),
+    [lglnLoad, workspace, incoming],
   );
   const addPlan = useMemo(
-    () =>
-      replacePlan?.merge ??
-      planMerge(
-        {
-          features: workspaceFeatures,
-          receivers: workspaceReceivers,
-          calcArea: workspaceCalcArea,
-          crs: workspaceCRS,
-        },
-        {
-          features,
-          receivers,
-          calcArea,
-          ...(importCRS !== null && { crs: importCRS }),
-        },
-      ),
-    [
-      replacePlan,
-      workspaceFeatures,
-      workspaceReceivers,
-      workspaceCalcArea,
-      workspaceCRS,
-      features,
-      receivers,
-      calcArea,
-      importCRS,
-    ],
+    () => replacePlan?.merge ?? planMerge(workspace, incoming),
+    [replacePlan, workspace, incoming],
   );
 
-  // The file is checked in the CRS it would be stored in, which the reader's
-  // choice can decide: Add keeps the CRS of a workspace that holds something,
-  // and Replace takes the file's, or the default for one that names none. A
-  // file carrying only a calculation area holds nothing a run could compute
-  // and is not checked, as a workspace holding only one is not.
-  const [checkAttempt, setCheckAttempt] = useState(0);
-  const previewed = useMemo(
+  // The reader is shown what each action would leave behind, so each is asked
+  // about the model it would leave: the file for a Replace, and the workspace
+  // with what lands for an Add, where a window may be in a building of the
+  // workspace. Into an empty workspace the file is checked as it is, so an id
+  // it holds twice is reported before one of the two is skipped.
+  const filed = useMemo<CheckedModel | null>(
     () =>
-      step === "preview" && features.length + receivers.length > 0
-        ? { features, receivers, calcArea }
-        : null,
-    [step, features, receivers, calcArea],
+      step !== "preview" || lglnLoad !== null
+        ? null
+        : { ...incoming, crs: importCRS ?? DEFAULT_MODEL_CRS },
+    [step, lglnLoad, incoming, importCRS],
   );
-  const replaceCRS = importCRS ?? DEFAULT_MODEL_CRS;
-  const replaceDiffers =
-    lglnLoad === null &&
-    !workspaceEmpty &&
-    replaceCRS.toUpperCase() !== addPlan.crs.toUpperCase();
-  const check = usePreviewCheck(previewed, addPlan.crs, checkAttempt);
+  const merged = useMemo<CheckedModel | null>(() => {
+    if (step !== "preview" || replacePlan?.comparable === false) return null;
+    if (workspaceEmpty) return { ...incoming, crs: addPlan.crs };
+    const removed = new Set(replacePlan?.removed);
+    return {
+      features: [
+        ...workspace.features.filter((f) => !removed.has(f)),
+        ...addPlan.features,
+      ],
+      receivers: [...workspace.receivers, ...addPlan.receivers],
+      calcArea: addPlan.calcArea,
+      crs: addPlan.crs,
+    };
+  }, [step, replacePlan, workspaceEmpty, workspace, incoming, addPlan]);
+
+  const before = useModelValidation();
+  const priorCodes = useMemo(
+    () => modelWideCodes(before.report),
+    [before.report],
+  );
+  const added = useMemo<Landed>(
+    () => ({
+      ids: idsOf(addPlan),
+      area: calcArea !== null && workspaceCalcArea === null,
+      priorCodes,
+    }),
+    [addPlan, calcArea, workspaceCalcArea, priorCodes],
+  );
+
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const mergedCheck = usePreviewCheck(merged, checkAttempt);
   const replaceCheck = usePreviewCheck(
-    previewed,
-    replaceDiffers ? replaceCRS : null,
+    workspaceEmpty ? null : filed,
     checkAttempt,
   );
+  const check = useMemo<PreviewCheck>(() => {
+    if (merged === null || mergedCheck.status !== "checked") return mergedCheck;
+    // Until the workspace's own answer is in, what the import causes cannot be
+    // told from what was there.
+    if (before.state === "checking") return { status: "checking" };
+    return {
+      status: "checked",
+      report: landedFindings(mergedCheck.report, merged, added),
+    };
+  }, [merged, mergedCheck, before.state, added]);
 
   // The whole v1 schema, not the three kinds the map draws as features.
   // The feature-only reader this page used to call reported `kind: "receiver"`
@@ -265,104 +270,39 @@ export default function ImportPage() {
   const replaced = useRef(false);
   const goToMapRef = useRef<HTMLButtonElement>(null);
 
-  // What the import landed. The done step shows the findings of the workspace
-  // about these and leaves out what was in it before: an Add skips what the
-  // workspace already holds, and skipping can resolve a finding the preview
-  // had, so the preview's own report is not what is shown.
-  const [landedIds, setLandedIds] = useState<ReadonlySet<string>>(new Set());
-  const [areaLanded, setAreaLanded] = useState(false);
+  // What the import landed, for the done step to tell its findings from the
+  // workspace's own.
+  const [landed, setLanded] = useState<Landed>(added);
+
+  const finish = useCallback((count: number, what: Landed) => {
+    setDoneCount(count);
+    setLanded(what);
+    setStep("done");
+  }, []);
 
   const handleConfirm = useCallback(() => {
-    loadModel({
-      features,
-      receivers,
-      calcArea,
-      ...(importCRS !== null && { crs: importCRS }),
-    });
-    setDoneCount(importedCount);
-    setLandedIds(idsOf({ features, receivers }));
-    setAreaLanded(calcArea !== null);
+    loadModel(incoming);
     replaced.current = true;
     setConfirmingReplace(false);
-    setStep("done");
-  }, [features, receivers, calcArea, importCRS, importedCount, loadModel]);
+    finish(importedCount, {
+      ids: idsOf(incoming),
+      area: calcArea !== null,
+      priorCodes: new Set(),
+    });
+  }, [incoming, calcArea, importedCount, loadModel, finish]);
 
   // The LGLN confirm: one undoable step that removes the OSM buildings in the
   // box and merges the rest, planned by the same function the preview read.
   const handleReplaceBuildings = useCallback(() => {
-    if (lglnLoad === null) return;
-    const current = {
-      features: workspaceFeatures,
-      receivers: workspaceReceivers,
-      calcArea: workspaceCalcArea,
-      crs: workspaceCRS,
-    };
-    const incoming = {
-      features,
-      receivers,
-      calcArea,
-      ...(importCRS !== null && { crs: importCRS }),
-    };
-    const plan = planReplaceBuildings(current, incoming, lglnLoad.bbox);
-    if (!plan.comparable) return;
+    if (lglnLoad === null || replacePlan?.comparable !== true) return;
     replaceBuildingsInBBox(incoming, lglnLoad.bbox);
-    const landed = plan.merge;
-    setDoneCount(
-      landed.features.length +
-        landed.receivers.length +
-        (landed.calcArea !== null && workspaceCalcArea === null ? 1 : 0),
-    );
-    setLandedIds(idsOf(landed));
-    setAreaLanded(calcArea !== null && workspaceCalcArea === null);
-    setStep("done");
-  }, [
-    lglnLoad,
-    features,
-    receivers,
-    calcArea,
-    importCRS,
-    replaceBuildingsInBBox,
-    workspaceFeatures,
-    workspaceReceivers,
-    workspaceCalcArea,
-    workspaceCRS,
-  ]);
+    finish(added.ids.size + (added.area ? 1 : 0), added);
+  }, [lglnLoad, replacePlan, incoming, replaceBuildingsInBBox, added, finish]);
 
   const handleAdd = useCallback(() => {
-    const landed = planMerge(
-      {
-        features: workspaceFeatures,
-        receivers: workspaceReceivers,
-        calcArea: workspaceCalcArea,
-      },
-      { features, receivers, calcArea },
-    );
-    const skipped = mergeModel({
-      features,
-      receivers,
-      calcArea,
-      ...(importCRS !== null && { crs: importCRS }),
-    });
-    setDoneCount(
-      importedCount -
-        skipped.features -
-        skipped.receivers -
-        (skipped.calcArea ? 1 : 0),
-    );
-    setLandedIds(idsOf(landed));
-    setAreaLanded(calcArea !== null && workspaceCalcArea === null);
-    setStep("done");
-  }, [
-    features,
-    receivers,
-    calcArea,
-    importCRS,
-    importedCount,
-    mergeModel,
-    workspaceFeatures,
-    workspaceReceivers,
-    workspaceCalcArea,
-  ]);
+    mergeModel(incoming);
+    finish(added.ids.size + (added.area ? 1 : 0), added);
+  }, [incoming, mergeModel, added, finish]);
 
   // Confirming removes the Import button the dialog was opened from, so Radix
   // has nothing to restore focus to and it would fall to `<body>`. The done
@@ -446,8 +386,11 @@ export default function ImportPage() {
             calcArea={calcArea}
             skippedCount={skippedCount}
             check={check}
-            replaceCheck={replaceDiffers ? replaceCheck : null}
+            replaceCheck={
+              workspaceEmpty || lglnLoad !== null ? null : replaceCheck
+            }
             onRetryCheck={() => {
+              if (before.state === "unchecked") retryModelCheck();
               setCheckAttempt((attempt) => attempt + 1);
             }}
             workspaceEmpty={workspaceEmpty}
@@ -486,7 +429,7 @@ export default function ImportPage() {
               {m.action_go_to_map()}
             </Button>
 
-            <DoneFindings landedIds={landedIds} areaLanded={areaLanded} />
+            <DoneFindings landed={landed} />
           </div>
         ) : null}
       </div>
