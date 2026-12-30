@@ -143,7 +143,7 @@ export function measure({ manifest, sizes, kernel }, limits = LIMITS) {
   );
 
   if (kernel === null) {
-    problems.push("the build has no aconiq.wasm; run `just wasm-build`");
+    problems.push("the build has no aconiq.wasm; run `just fe-build`");
   } else {
     rows.push({ label: "WASM kernel", size: kernel, limit: limits.kernel });
   }

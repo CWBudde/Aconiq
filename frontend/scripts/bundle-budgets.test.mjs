@@ -129,7 +129,10 @@ describe("measure", () => {
 
   it("refuses a build without the kernel", () => {
     const { problems } = measure({ ...build(), kernel: null }, roomy);
-    expect(problems).toEqual([expect.stringContaining("no aconiq.wasm")]);
+    // `just wasm-build` alone would not do: it writes public/, not dist/.
+    expect(problems).toEqual([
+      "the build has no aconiq.wasm; run `just fe-build`",
+    ]);
   });
 
   it("does not guess about a build that contradicts its manifest", () => {
