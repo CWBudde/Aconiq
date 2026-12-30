@@ -1,6 +1,5 @@
 import { m } from "@/i18n/messages";
-import type { ValidationIssue } from "@/model/types";
-import { validationIssueText } from "@/model/validation-message";
+import { backendFindingText, type FindingText } from "@/model/backend-finding";
 import { formatNumber } from "@/ui/format";
 import type {
   ElevationFinding,
@@ -21,41 +20,17 @@ export function windowLabel(w: ElevationWindow): string {
 }
 
 /**
- * A window's finding in the reader's language, through `validationIssueText`
- * as every other finding on screen is. The kernel's finding carries its code
- * and English prose but no parameters, so a code whose sentence wants one
- * (`window.invalid` names the property) and a code the catalogue has no
- * sentence for read as a plain finding; the code shown beside it names it.
- * The prose is never shown: it would be English under a German heading.
+ * A window's finding in the reader's language, through the one catalogue every
+ * other finding on screen is worded by. A code the catalogue has no sentence
+ * for, or a finding whose values did not arrive, reads as a plain finding; the
+ * code shown beside it names it. Its English message is never shown in the
+ * sentence's place: it would be English under a German heading. The `reason`
+ * a finding carries is a detail below the sentence, marked as English.
  */
-export function findingText(finding: ElevationFinding): string {
-  const issue = plainIssue(finding);
-  return issue === null
-    ? m.msg_facade_finding_unnamed()
-    : validationIssueText(issue);
-}
-
-/** The finding as a `ValidationIssue`, for the codes that take no parameters. */
-function plainIssue(finding: ElevationFinding): ValidationIssue | null {
-  const featureId = finding.feature_id ?? "";
-  switch (finding.code) {
-    case "feature.id.duplicate":
-    case "window.geometry.invalid":
-    case "window.facade.unresolved":
-    case "window.facade.moved":
-    case "window.frame.outside":
-    case "window.frame.above_building":
-    case "building.levels.disagrees":
-    case "facade.windows.no_candidate":
-      return {
-        level: finding.level,
-        code: finding.code,
-        featureId,
-        params: {},
-      };
-    default:
-      return null;
-  }
+export function findingText(finding: ElevationFinding): FindingText {
+  return (
+    backendFindingText(finding) ?? { text: m.msg_facade_finding_unnamed() }
+  );
 }
 
 /** A facade as the picker names it: its number, the way it faces, its length. */

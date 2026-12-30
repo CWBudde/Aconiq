@@ -161,6 +161,28 @@ export async function errorFromResponse(response: Response): Promise<Error> {
 }
 
 /**
+ * A finding's params with only the values the contract allows: strings,
+ * finite numbers and booleans. Anything else is dropped, and a sentence that
+ * needed it falls back to the finding's message.
+ */
+function findingParams(
+  value: unknown,
+): NonNullable<APIValidationIssue["params"]> | undefined {
+  if (!isRecord(value) || Array.isArray(value)) return undefined;
+  const params: NonNullable<APIValidationIssue["params"]> = {};
+  for (const [name, param] of Object.entries(value)) {
+    if (
+      typeof param === "string" ||
+      typeof param === "boolean" ||
+      (typeof param === "number" && Number.isFinite(param))
+    ) {
+      params[name] = param;
+    }
+  }
+  return Object.keys(params).length > 0 ? params : undefined;
+}
+
+/**
  * The validation findings a `model_invalid` refusal carries, or `null` when
  * there is nothing to list — the error is something else, or the envelope
  * names no findings. Each entry is checked field by field: the details
@@ -183,10 +205,12 @@ export function modelValidationIssues(
     if (!isRecord(entry)) continue;
     const { code, message, feature_id: featureId } = entry;
     if (typeof code !== "string" || typeof message !== "string") continue;
+    const params = findingParams(entry.params);
     issues.push({
       code,
       message,
       ...(typeof featureId === "string" ? { feature_id: featureId } : {}),
+      ...(params === undefined ? {} : { params }),
     });
   }
   return issues.length > 0 ? issues : null;

@@ -372,13 +372,16 @@ export interface FacadeElevationRequest {
 /**
  * A validation finding about a window, a facade or a building, with its level.
  * `facade` names the facade of the building `feature_id` names, for a finding
- * about one facade (`facade.windows.no_candidate`).
+ * about one facade (`facade.windows.no_candidate`). `params` are the values
+ * `message` interpolates (`modelgeojson.IssueParams`); absent when there are
+ * none.
  */
 export interface ElevationFinding {
   level: "error" | "warning";
   code: string;
   feature_id?: string;
   facade?: { part: number; ring: number; edge: number };
+  params?: Record<string, string | number | boolean>;
   message: string;
 }
 

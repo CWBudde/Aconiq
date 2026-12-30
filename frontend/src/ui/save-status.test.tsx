@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { APIRequestError, ERROR_CODE_MODEL_INVALID } from "@/api/api-error";
 import type { ProjectSync } from "@/model/use-project-sync";
 import { SaveStatus } from "./save-status";
 import { m } from "@/i18n/messages";
+import { setLocale } from "@/i18n/runtime";
 
 const sync = vi.hoisted(() => {
   const value: {
@@ -133,6 +134,87 @@ describe("SaveStatus", () => {
     expect(dialog).toHaveTextContent("no receivers in model");
     const ids = screen.getAllByTestId("issue-feature-id");
     expect(ids.map((el) => el.textContent)).toEqual(["b1"]);
+  });
+
+  describe("a finding's text", () => {
+    afterEach(() => {
+      void setLocale("en", { reload: false });
+    });
+
+    /** Opens the details of a save refused for one finding, in German. */
+    function showRefusal(finding: Record<string, unknown>): HTMLElement {
+      void setLocale("de", { reload: false });
+      setSync({
+        status: "error",
+        dirty: true,
+        error: new APIRequestError({
+          code: ERROR_CODE_MODEL_INVALID,
+          message: "model failed validation",
+          details: { errors: [finding] },
+        }),
+      });
+      render(<SaveStatus />);
+      fireEvent.click(
+        screen.getByRole("button", { name: m.action_show_details() }),
+      );
+      return screen.getByRole("dialog", {
+        name: m.dialog_title_model_invalid(),
+      });
+    }
+
+    it("is the catalogue's sentence, not the English message", () => {
+      const dialog = showRefusal({
+        code: "source.geometry.mismatch",
+        feature_id: "s1",
+        params: { geometry: "Point", source_type: "line" },
+        message: "geometry type Point does not match source_type line",
+      });
+      expect(dialog).toHaveTextContent(
+        "Geometrie Point passt nicht zu source_type line",
+      );
+      expect(dialog).not.toHaveTextContent("does not match");
+    });
+
+    it("has the validator's English reason below it, marked as English", () => {
+      const dialog = showRefusal({
+        code: "geometry.polygon.invalid",
+        feature_id: "b1",
+        params: { geometry: "Polygon", reason: "ring 0 is not closed" },
+        message: "ring 0 is not closed",
+      });
+      expect(dialog).toHaveTextContent(
+        "Die Koordinaten der Geometrie Polygon sind fehlerhaft",
+      );
+      expect(screen.getByText("ring 0 is not closed")).toHaveAttribute(
+        "lang",
+        "en",
+      );
+    });
+
+    it("falls back to the message for a code the catalogue does not know", () => {
+      showRefusal({ code: "model.haunted", message: "the model is haunted" });
+      expect(screen.getByText("the model is haunted")).toHaveAttribute(
+        "lang",
+        "en",
+      );
+    });
+
+    it.each([
+      ["missing", undefined],
+      ["not an object", "Point"],
+      ["incomplete", { geometry: "Point" }],
+      ["of the wrong type", { geometry: "Point", source_type: 7 }],
+    ])("falls back to the message when the params are %s", (_, params) => {
+      showRefusal({
+        code: "source.geometry.mismatch",
+        params,
+        message: "geometry type Point does not match source_type line",
+      });
+      expect(
+        screen.getByText("geometry type Point does not match source_type line"),
+      ).toBeVisible();
+      expect(screen.queryByText(/undefined/)).toBeNull();
+    });
   });
 
   it("offers no details for a refusal that names no findings", () => {

@@ -18,8 +18,8 @@ Status date: 2026-03-06
 
 ## Goldens read from outside the Go tree
 
-Two directories are exceptions to "the package that owns the tests owns its
-snapshots". Both are written by a Go test and read by a frontend test:
+Four are exceptions to "the package that owns the tests owns its
+snapshots". They are written by a Go test and read by a frontend test:
 
 - `backend/internal/standards/modules/testdata/parity/` — `*.geojson` models and
   `*.golden.json` levels, written by `parity_golden_test.go` and read by
@@ -32,14 +32,24 @@ snapshots". Both are written by a Go test and read by a frontend test:
   `frontend/src/model/receiver-csv.parity.test.ts`, which checks that the
   browser CSV builder emits what `encoding/csv` emits. See
   `docs/result-containers-v1.md`, section "Receiver table CSV — byte contract".
+- `backend/internal/geo/modelgeojson/testdata/validation-issue-params.golden.json`
+  — every code validation reports and the params it carries, written by
+  `issue_params_test.go` and read by
+  `frontend/src/model/backend-finding.test.ts`, which checks that each has a
+  sentence in both locales. A new code or param therefore needs its reader in
+  `frontend/src/model/backend-finding.ts` and its sentence in
+  `frontend/messages/`.
+- `backend/internal/api/httpv1/testdata/refused-save/` — a model and the
+  refusal of its save, written by `model_refused_test.go` and read by
+  `frontend/e2e/refused-save.spec.ts`, which answers the browser with it.
 
 Two consequences follow for each, and no Go tool will warn about either:
 
-- Renaming, moving or reshaping anything under those directories breaks a test
+- Renaming, moving or reshaping anything there breaks a test
   in the other tree. Grep `frontend/` before you do.
 - A deliberate change there moves a golden that a frontend test asserts, so
-  `just update-golden` alone does not finish the job — `just fe-test-wasm` has to
-  pass too.
+  `just update-golden` alone does not finish the job — `just fe-test-wasm`, and
+  `just fe-e2e` for the refused save, have to pass too.
 
 `frontend/src/wasm/kernel-parity.test.ts` reads the RLS-19 acceptance goldens in
 the same way, but only reads them; they stay owned by the acceptance runner.

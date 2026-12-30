@@ -30,6 +30,15 @@ const (
 	CodeWindowAboveBuilding    = "window.frame.above_building"
 )
 
+// The members of a window's frame object. A finding about a frame names its
+// params after them.
+const (
+	frameUMember      = "u_m"
+	frameSillMember   = "sill_z_m"
+	frameWidthMember  = "width_m"
+	frameHeightMember = "height_m"
+)
+
 // Window is a window feature as facade receiver mode reads it. ReviewStatus
 // is proposed when the feature carries none.
 type Window struct {
@@ -86,18 +95,18 @@ func WindowOf(feature Feature) (Window, error) {
 // malformed one, and returns its key and frame when both are well formed.
 func validateWindowProperties(feature Feature, featureID string, report *ValidationReport) (geo.FacadeKey, geo.FacadeWindow, bool) {
 	props := feature.Properties
-	invalid := func(problem string) {
-		addError(report, CodeWindowInvalid, featureID, fmt.Sprintf("window %q: %s", featureID, problem))
+	invalid := func(p propertyProblem) {
+		addError(report, CodeWindowInvalid, featureID, fmt.Sprintf("window %q: %s", featureID, p.reason), p.params())
 	}
 
 	// A point at a window is named <set>/<building>/p…r…e…/w/<window>.
 	if strings.Contains(featureID, "/") {
-		invalid("id must not contain '/', which separates the parts of the receiver ids placed at it")
+		invalid(propertyProblem{"id", "id must not contain '/', which separates the parts of the receiver ids placed at it"})
 	}
 
 	if v, ok := presentProperty(props, PropertySensitive); ok {
 		if _, isBool := v.(bool); !isBool {
-			invalid(fmt.Sprintf("%s %#v must be true or false", PropertySensitive, v))
+			invalid(propertyProblem{PropertySensitive, fmt.Sprintf("%s %#v must be true or false", PropertySensitive, v)})
 		}
 	}
 
@@ -107,7 +116,7 @@ func validateWindowProperties(feature Feature, featureID string, report *Validat
 
 	frame, frameProblem := parseWindowFrame(props[PropertyWindow])
 	if frameProblem != "" {
-		invalid(PropertyWindow + " " + frameProblem)
+		invalid(propertyProblem{PropertyWindow, PropertyWindow + " " + frameProblem})
 	}
 
 	key, keyProblem := geo.FacadeKey{}, "is required: a window belongs to one facade"
@@ -116,7 +125,7 @@ func validateWindowProperties(feature Feature, featureID string, report *Validat
 	}
 
 	if keyProblem != "" {
-		invalid(PropertyFacade + " " + keyProblem)
+		invalid(propertyProblem{PropertyFacade, PropertyFacade + " " + keyProblem})
 	}
 
 	return key, frame, frameProblem == "" && keyProblem == ""
@@ -139,7 +148,7 @@ func parseWindowFrame(value any) (geo.FacadeWindow, string) {
 	for _, member := range []struct {
 		name string
 		dst  *float64
-	}{{"u_m", &frame.UM}, {"sill_z_m", &frame.SillZM}, {"width_m", &frame.WidthM}, {"height_m", &frame.HeightM}} {
+	}{{frameUMember, &frame.UM}, {frameSillMember, &frame.SillZM}, {frameWidthMember, &frame.WidthM}, {frameHeightMember, &frame.HeightM}} {
 		v, isNumber := asFiniteFloat(obj[member.name])
 		if !isNumber {
 			return geo.FacadeWindow{}, fmt.Sprintf("%s %#v must be a finite number", member.name, obj[member.name])
@@ -158,20 +167,23 @@ func parseWindowFrame(value any) (geo.FacadeWindow, string) {
 
 // reviewProblems checks the two review fields a feature mapped from evidence
 // carries — a window, or a source traced from an image (P18 E2) — one problem
-// per malformed field, each led by the field's name. Both are optional: an
+// per malformed field. Both are optional: an
 // absent review_status is the kind's default, absent evidence says nothing.
-func reviewProblems(props map[string]any) []string {
-	var problems []string
+func reviewProblems(props map[string]any) []propertyProblem {
+	var problems []propertyProblem
 
 	if v, ok := presentProperty(props, PropertyReviewStatus); ok {
 		if s, isString := v.(string); !isString || !slices.Contains(reviewStatuses, s) {
-			problems = append(problems, fmt.Sprintf("%s %#v must be one of %s", PropertyReviewStatus, v, strings.Join(reviewStatuses, "|")))
+			problems = append(problems, propertyProblem{
+				PropertyReviewStatus,
+				fmt.Sprintf("%s %#v must be one of %s", PropertyReviewStatus, v, strings.Join(reviewStatuses, "|")),
+			})
 		}
 	}
 
 	if v, ok := presentProperty(props, PropertyEvidence); ok {
 		if problem := evidenceProblem(v); problem != "" {
-			problems = append(problems, PropertyEvidence+" "+problem)
+			problems = append(problems, propertyProblem{PropertyEvidence, PropertyEvidence + " " + problem})
 		}
 	}
 
@@ -258,10 +270,10 @@ func isSHA256Hex(s string) bool {
 // windowFrameProperty spells a frame the way a model read from disk holds it.
 func windowFrameProperty(frame geo.FacadeWindow) map[string]any {
 	return map[string]any{
-		"u_m":      frame.UM,
-		"sill_z_m": frame.SillZM,
-		"width_m":  frame.WidthM,
-		"height_m": frame.HeightM,
+		frameUMember:      frame.UM,
+		frameSillMember:   frame.SillZM,
+		frameWidthMember:  frame.WidthM,
+		frameHeightMember: frame.HeightM,
 	}
 }
 

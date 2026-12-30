@@ -113,6 +113,44 @@ describe("modelValidationIssues", () => {
     ]);
   });
 
+  it("keeps the params a finding carries, and only values the contract allows", () => {
+    expect(
+      modelValidationIssues(
+        refusal({
+          errors: [
+            {
+              code: "a",
+              message: "m",
+              params: {
+                field: "evidence",
+                count: 2,
+                closed: false,
+                nested: { x: 1 },
+                list: ["x"],
+                none: null,
+                endless: Infinity,
+              },
+            },
+            { code: "b", message: "m", params: "field" },
+            { code: "c", message: "m", params: ["field"] },
+            { code: "d", message: "m", params: { nested: {} } },
+            { code: "e", message: "m", params: null },
+          ],
+        }),
+      ),
+    ).toEqual([
+      {
+        code: "a",
+        message: "m",
+        params: { field: "evidence", count: 2, closed: false },
+      },
+      { code: "b", message: "m" },
+      { code: "c", message: "m" },
+      { code: "d", message: "m" },
+      { code: "e", message: "m" },
+    ]);
+  });
+
   it("returns null for an error that is not a model refusal", () => {
     expect(modelValidationIssues(new Error("Request failed: 500"))).toBeNull();
     expect(

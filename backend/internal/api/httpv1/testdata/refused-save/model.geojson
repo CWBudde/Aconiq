@@ -1,0 +1,38 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "road-1",
+      "properties": {
+        "kind": "source",
+        "source_type": "line",
+        "review_status": "proposed",
+        "evidence": [{ "kind": "orthophoto", "content_sha256": "ABC" }]
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [10.5, 51.5],
+          [10.504, 51.5]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "house-1",
+      "properties": { "kind": "building", "height_m": 9 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [10.501, 51.5005],
+            [10.502, 51.5005],
+            [10.502, 51.501],
+            [10.501, 51.501]
+          ]
+        ]
+      }
+    }
+  ]
+}

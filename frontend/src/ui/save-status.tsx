@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { AlertCircle, Check, Save } from "lucide-react";
 import { modelValidationIssues } from "@/api/api-error";
+import type { APIValidationIssue } from "@/api/client";
+import { backendFindingText } from "@/model/backend-finding";
 import { useProjectSync } from "@/model/use-project-sync";
 import { Button } from "@/ui/components/button";
 import {
@@ -10,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/ui/components/dialog";
+import { FindingReason } from "@/ui/finding-reason";
 import { useGlobalShortcut } from "@/ui/hooks/use-global-shortcut";
 import { m } from "@/i18n/messages";
 
@@ -122,7 +125,7 @@ export function SaveStatus() {
                       </span>
                     ) : null}
                   </div>
-                  <p>{issue.message}</p>
+                  <FindingBody issue={issue} />
                 </li>
               ))}
             </ul>
@@ -130,5 +133,23 @@ export function SaveStatus() {
         </Dialog>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * What one finding says: its sentence from the catalogue, with the validator's
+ * English reason below it where it has one. A finding the catalogue cannot
+ * word — a code from a newer server, or values that did not arrive — keeps the
+ * server's English message, because a finding that refused the save must not
+ * disappear.
+ */
+function FindingBody({ issue }: { issue: APIValidationIssue }) {
+  const finding = backendFindingText(issue);
+  if (finding === null) return <p lang="en">{issue.message}</p>;
+  return (
+    <>
+      <p>{finding.text}</p>
+      <FindingReason reason={finding.reason} />
+    </>
   );
 }

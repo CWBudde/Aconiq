@@ -1,0 +1,29 @@
+{
+  "error": {
+    "code": "model_invalid",
+    "message": "model failed validation",
+    "details": {
+      "errors": [
+        {
+          "code": "source.review.invalid",
+          "feature_id": "road-1",
+          "params": {
+            "field": "evidence",
+            "reason": "evidence [0].content_sha256 \"ABC\" must be 64 lowercase hexadecimal digits"
+          },
+          "message": "source \"road-1\": evidence [0].content_sha256 \"ABC\" must be 64 lowercase hexadecimal digits"
+        },
+        {
+          "code": "geometry.polygon.invalid",
+          "feature_id": "house-1",
+          "params": {
+            "geometry": "Polygon",
+            "reason": "ring 0 is not closed"
+          },
+          "message": "ring 0 is not closed"
+        }
+      ]
+    },
+    "hint": "Fix the features listed in details.errors (each carries its feature_id) and send the model again. Nothing was written."
+  }
+}

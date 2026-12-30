@@ -517,6 +517,10 @@ var apiFailures = []apiFailure{
         {
           "code": "geometry.linestring.invalid",
           "feature_id": "s1",
+          "params": {
+            "geometry": "LineString",
+            "reason": "LineString must contain at least two points"
+          },
           "message": "LineString must contain at least two points"
         },
         {

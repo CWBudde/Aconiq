@@ -197,6 +197,7 @@ func elevationFindingsSchema(description string) map[string]any {
 				"code":       map[string]any{"type": "string"},
 				"feature_id": map[string]any{"type": "string"},
 				"facade":     issueFacadeSchema(),
+				"params":     issueParamsSchema(),
 				"message":    map[string]any{"type": "string"},
 			},
 		},
@@ -214,6 +215,24 @@ func issueFacadeSchema() map[string]any {
 		"required":             []string{"part", "ring", "edge"},
 		"properties":           map[string]any{"part": index, "ring": index, "edge": index},
 		"description":          "The facade of the building `feature_id` names, for a finding about one facade.",
+	}
+}
+
+// issueParamsSchema is the values a finding's message interpolates
+// (modelgeojson.IssueParams).
+func issueParamsSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"additionalProperties": map[string]any{
+			"oneOf": []any{
+				map[string]any{"type": "string"},
+				map[string]any{"type": "number"},
+				map[string]any{"type": "boolean"},
+			},
+		},
+		"description": "The values `message` interpolates, by name, for a client that words the finding itself; " +
+			"absent when there are none. Numbers are raw, with their unit in the name (`_m`). `field` is the " +
+			"property the finding is about, and `reason` is English text to show as it is.",
 	}
 }
 

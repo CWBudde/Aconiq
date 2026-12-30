@@ -11,6 +11,9 @@
  * The fixtures below are one issue per code, built from the parameter shape the
  * type demands, so the list cannot fall behind the vocabulary: a new code with
  * no entry here is a missing key in `ISSUES` and a type error.
+ *
+ * The codes only the Go validator produces are not here: their fixture is the
+ * Go package's own, and `backend-finding.test.ts` renders those.
  */
 
 import { describe, expect, it } from "vitest";
@@ -122,42 +125,6 @@ const ISSUES: {
     level: "error",
     code: "window.geometry.invalid",
     featureId: "w1",
-    params: {},
-  },
-  "window.facade.unresolved": {
-    level: "warning",
-    code: "window.facade.unresolved",
-    featureId: "w1",
-    params: {},
-  },
-  "window.facade.moved": {
-    level: "warning",
-    code: "window.facade.moved",
-    featureId: "w1",
-    params: {},
-  },
-  "window.frame.outside": {
-    level: "warning",
-    code: "window.frame.outside",
-    featureId: "w1",
-    params: {},
-  },
-  "window.frame.above_building": {
-    level: "warning",
-    code: "window.frame.above_building",
-    featureId: "w1",
-    params: {},
-  },
-  "building.levels.disagrees": {
-    level: "warning",
-    code: "building.levels.disagrees",
-    featureId: "b1",
-    params: {},
-  },
-  "facade.windows.no_candidate": {
-    level: "warning",
-    code: "facade.windows.no_candidate",
-    featureId: "b1",
     params: {},
   },
   "receiver.coordinates.invalid": {

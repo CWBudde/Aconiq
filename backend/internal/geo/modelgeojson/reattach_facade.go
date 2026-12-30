@@ -351,8 +351,8 @@ func (x reattachIndex) propose(receiver Feature, r FacadeReattachment, match edg
 
 	// The key written back must be one validation accepts, after the round
 	// trip into the project CRS, or applying it would only move the finding.
-	if reason, moved := x.frame.facadeMoved(x.buildings[match.building].feature, key); moved {
-		return unchecked(r, "the re-attached key would not validate: "+reason)
+	if move, moved := x.frame.facadeMoved(x.buildings[match.building].feature, key); moved {
+		return unchecked(r, "the re-attached key would not validate: "+move.reason)
 	}
 
 	shift := match.shiftM

@@ -136,8 +136,11 @@ type ValidationIssue struct {
 	FeatureID string `json:"feature_id,omitempty"`
 	// Facade names the facade of the building FeatureID names, for a finding
 	// about one facade rather than the whole building (P18 D3).
-	Facade  *IssueFacade `json:"facade,omitempty"`
-	Message string       `json:"message"`
+	Facade *IssueFacade `json:"facade,omitempty"`
+	// Params are the values Message interpolates, for a client that words the
+	// finding itself.
+	Params  IssueParams `json:"params,omitempty"`
+	Message string      `json:"message"`
 }
 
 // ValidationReport captures all validation findings.
