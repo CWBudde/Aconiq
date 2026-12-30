@@ -10,7 +10,11 @@ import type {
   Position,
   SourceType,
 } from "./types";
-import { createFeatureId, DEFAULT_RECEIVER_HEIGHT_M } from "./types";
+import {
+  createFeatureId,
+  DEFAULT_RECEIVER_HEIGHT_M,
+  sourceTypeOfGeometry,
+} from "./types";
 
 const VALID_KINDS = new Set<string>([
   "source",
@@ -205,6 +209,8 @@ function normalizeEntry(raw: GeoJSONFeature, index: number): ModelEntry {
     const st = (typeof rawSt === "string" ? rawSt : "").toLowerCase().trim();
     if (VALID_SOURCE_TYPES.has(st)) {
       feature.sourceType = st as SourceType;
+    } else if (rawSt == null || (typeof rawSt === "string" && st === "")) {
+      feature.sourceType = sourceTypeOfGeometry(geomType as GeometryType);
     }
   }
 
@@ -239,7 +245,7 @@ function normalizeReceiver(raw: GeoJSONFeature, index: number): ModelEntry {
     };
   }
 
-  const height = Number(raw.properties["height_m"]);
+  const height = goNumber(raw.properties["height_m"]);
   const normalizedProps = normalizeProperties(raw.properties);
 
   return {
@@ -341,7 +347,7 @@ function inferHeightMeters(
   kind: FeatureKind,
   props: Record<string, unknown>,
 ): number {
-  const explicit = Number(props["height_m"]);
+  const explicit = goNumber(props["height_m"]);
   if (Number.isFinite(explicit) && explicit > 0) {
     return explicit;
   }
@@ -385,12 +391,62 @@ function parseHeightLike(value: unknown): number {
   return Number(normalized);
 }
 
+// What Go's strconv.ParseFloat reads as a number once strings.TrimSpace has
+// trimmed it: a decimal, or a hexadecimal with a binary exponent, either with
+// underscores between its digits. Go's white space is JavaScript's `\s` with
+// U+0085 and without U+FEFF.
+const GO_SPACE = String.raw`(?:\x85|(?!\ufeff)\s)*`;
+const digits = (d: string) => `${d}(?:_?${d})*`;
+const mantissa = (d: string) =>
+  `(?:${digits(d)}(?:\\.(?:${digits(d)})?)?|\\.${digits(d)})`;
+const GO_NUMBER = new RegExp(
+  `^${GO_SPACE}([+-]?)(?:0x_?(${mantissa("[\\da-f]")})p([+-]?${digits("\\d")})|(${mantissa("\\d")}(?:e[+-]?${digits("\\d")})?))${GO_SPACE}$`,
+  "i",
+);
+
+/**
+ * The finite number the Go code reads in a property, or NaN.
+ *
+ * `Number` alone is no substitute: it reads "0x10", true and [8], which Go
+ * refuses, and not "1_000" or "0x1p3", which Go accepts.
+ */
+function goNumber(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value !== "string") return Number.NaN;
+
+  const match = GO_NUMBER.exec(value);
+  if (match === null) return Number.NaN;
+  const plain = (text = "") => text.replaceAll("_", "");
+  const [whole = "", fraction = ""] = plain(match[2]).split(".");
+  const size =
+    match[2] === undefined
+      ? Number(plain(match[4]))
+      : Number.parseInt(whole + fraction, 16) *
+        2 ** (Number(plain(match[3])) - 4 * fraction.length);
+  return Number.isFinite(size)
+    ? size * (match[1] === "-" ? -1 : 1)
+    : Number.NaN;
+}
+
+/**
+ * The properties as the model carries them.
+ *
+ * A `height_m` written as text becomes the number the Go code reads in it. One
+ * that is no number is dropped, on any kind: Go's parser refuses the whole
+ * document over it, where without it the validator asks that one feature for a
+ * height.
+ */
 function normalizeProperties(
   props: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
-  const normalizedEntries = Object.entries(props).filter(
-    ([key]) => key.trim() !== "",
-  );
+  const normalizedEntries = Object.entries(props).flatMap(([key, value]) => {
+    if (key.trim() === "") return [];
+    if (key !== "height_m" || value == null || value === "") {
+      return [[key, value] as const];
+    }
+    const height = goNumber(value);
+    return Number.isNaN(height) ? [] : [[key, height] as const];
+  });
   if (normalizedEntries.length === 0) {
     return undefined;
   }

@@ -170,7 +170,7 @@ export interface MergePlan {
  * Re-minting would turn a re-import of the same file into a second copy of
  * every feature, and ids are what the project keys on; skipping is what makes
  * a merge idempotent. Ids are one namespace across features and receivers,
- * because `validateProjectModel` checks them as one — which also covers a
+ * because the validator checks them as one — which also covers a
  * duplicate inside `incoming` itself.
  *
  * An existing calculation area wins over an imported one. The model holds at

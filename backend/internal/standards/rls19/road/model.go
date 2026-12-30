@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/aconiq/backend/internal/geo"
@@ -16,6 +17,12 @@ const (
 
 	IndicatorLrDay   = "LrDay"
 	IndicatorLrNight = "LrNight"
+)
+
+// The gradients a road source may state. GradientCorrection clamps to them.
+const (
+	MinGradientPercent = -12.0
+	MaxGradientPercent = 12.0
 )
 
 // VehicleGroup identifies one of the four RLS-19 vehicle categories.
@@ -56,6 +63,17 @@ var junctionTypeNames = map[string]JunctionType{
 	"signalized": JunctionSignalized,
 	"roundabout": JunctionRoundabout,
 	"other":      JunctionOther,
+}
+
+// JunctionTypeNames lists the junction type names in the order of their
+// constants.
+func JunctionTypeNames() []string {
+	names := make([]string, 0, len(junctionTypeNames))
+	for jt := JunctionNone; jt <= JunctionOther; jt++ {
+		names = append(names, jt.String())
+	}
+
+	return names
 }
 
 func ParseJunctionType(s string) (JunctionType, error) {
@@ -104,29 +122,26 @@ const (
 	SurfaceUnpavedOrDamaged    SurfaceType = "beschaedigt"                 // unbefestigt/stark beschädigt (legacy fallback)
 )
 
-var allowedSurfaceTypes = map[SurfaceType]struct{}{
-	SurfaceSMA:                 {},
-	SurfaceSMA5_8:              {},
-	SurfaceSMA8_11:             {},
-	SurfaceAB:                  {},
-	SurfaceOPA:                 {},
-	SurfaceOPA11:               {},
-	SurfaceOPA8:                {},
-	SurfacePaving:              {},
-	SurfacePavingEven:          {},
-	SurfacePavingOther:         {},
-	SurfaceConcrete:            {},
-	SurfaceLOA:                 {},
-	SurfaceSMALA8:              {},
-	SurfaceDSHV:                {},
-	SurfaceGussasphalt:         {},
-	SurfaceGussasphaltStandard: {},
-	SurfaceUnpavedOrDamaged:    {},
+// surfaceTypes are the surfaces with a correction row, in the order of their
+// constants.
+var surfaceTypes = []SurfaceType{
+	SurfaceSMA, SurfaceSMA5_8, SurfaceSMA8_11, SurfaceAB, SurfaceOPA, SurfaceOPA11, SurfaceOPA8,
+	SurfacePaving, SurfacePavingEven, SurfacePavingOther, SurfaceConcrete, SurfaceLOA, SurfaceSMALA8,
+	SurfaceDSHV, SurfaceGussasphalt, SurfaceGussasphaltStandard, SurfaceUnpavedOrDamaged,
+}
+
+// SurfaceTypeNames lists the surface type names a road source may state.
+func SurfaceTypeNames() []string {
+	names := make([]string, 0, len(surfaceTypes))
+	for _, st := range surfaceTypes {
+		names = append(names, string(st))
+	}
+
+	return names
 }
 
 func isAllowedSurface(st SurfaceType) bool {
-	_, ok := allowedSurfaceTypes[st]
-	return ok
+	return slices.Contains(surfaceTypes, st)
 }
 
 // TrafficInput holds hourly traffic counts per vehicle group for one time period.
@@ -479,8 +494,8 @@ func (s RoadSource) validateElevation() error {
 func Descriptor() framework.StandardDescriptor {
 	minZero := 0.0
 	minPositive := 0.001
-	minGradient := -12.0
-	maxGradient := 12.0
+	minGradient := MinGradientPercent
+	maxGradient := MaxGradientPercent
 
 	return framework.StandardDescriptor{
 		Context:        framework.StandardContextPlanning,
@@ -506,15 +521,8 @@ func Descriptor() framework.StandardDescriptor {
 									Name:         "surface_type",
 									Kind:         framework.ParameterKindString,
 									DefaultValue: string(SurfaceSMA),
-									Enum: []string{
-										string(SurfaceSMA), string(SurfaceSMA5_8), string(SurfaceSMA8_11),
-										string(SurfaceAB), string(SurfaceOPA), string(SurfaceOPA11), string(SurfaceOPA8),
-										string(SurfacePaving), string(SurfacePavingEven), string(SurfacePavingOther),
-										string(SurfaceConcrete), string(SurfaceLOA), string(SurfaceSMALA8),
-										string(SurfaceDSHV), string(SurfaceGussasphalt), string(SurfaceGussasphaltStandard),
-										string(SurfaceUnpavedOrDamaged),
-									},
-									Description: "Default surface type (DStrO) for road sources",
+									Enum:         SurfaceTypeNames(),
+									Description:  "Default surface type (DStrO) for road sources",
 								},
 								{Name: "speed_pkw_kph", Kind: framework.ParameterKindFloat, Unit: framework.UnitKilometersPerHour, DefaultValue: "100", Min: &minPositive, Description: "Default Pkw speed"},
 								{Name: "speed_lkw1_kph", Kind: framework.ParameterKindFloat, Unit: framework.UnitKilometersPerHour, DefaultValue: "100", Min: &minPositive, Description: "Default Lkw1 speed"},

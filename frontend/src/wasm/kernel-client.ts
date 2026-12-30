@@ -14,8 +14,9 @@
 // is a run that never finishes and never fails.
 
 import type { RunEstimate } from "@/model/run-estimate";
+import type { GeoJSONFeatureCollection } from "@/model/types";
 import type { StandardDescriptor } from "@/standards/descriptor";
-import type { AconiqKernel, EstimateOptions } from "./kernel";
+import type { AconiqKernel, EstimateOptions, ValidationKernel } from "./kernel";
 import { reviveKernelError } from "./kernel-error";
 import { mergeChunks, type ChunkOutput, type Shard } from "./kernel-pool";
 import type {
@@ -51,6 +52,7 @@ import {
   type TerrainInfo,
   type TransformRequest,
   type TransformResponse,
+  type ValidateModelResponse,
 } from "./types";
 
 /**
@@ -131,7 +133,7 @@ function bufferOf(view: Uint8Array): ArrayBuffer {
  * module is instantiated and `standards()` and `defaultConfig()` are already
  * answerable from the handshake.
  */
-export class KernelClient implements AconiqKernel {
+export class KernelClient implements AconiqKernel, ValidationKernel {
   private readonly pending = new Map<number, PendingCall>();
   private nextID = 1;
   /**
@@ -549,6 +551,24 @@ export class KernelClient implements AconiqKernel {
     return JSON.parse(
       KernelClient.json(value, "rectifyFacade"),
     ) as Rectification;
+  }
+
+  async validateModel(
+    model: GeoJSONFeatureCollection,
+    crs: string,
+  ): Promise<ValidateModelResponse> {
+    const value = await this.call(
+      (id) => ({
+        id,
+        method: "validateModel",
+        json: JSON.stringify(model),
+        crs,
+      }),
+      [],
+    );
+    return JSON.parse(
+      KernelClient.json(value, "validateModel"),
+    ) as ValidateModelResponse;
   }
 
   async contours(

@@ -22,6 +22,12 @@ import {
   ERROR_CODE_EXPORT_INSIDE_RUN,
 } from "@/api/api-error";
 import RunPage from "./run";
+import { clearModelCheck, useSettledCheck } from "@/model/model-check";
+import {
+  settleModelCheck,
+  settleModelCheckAsValid,
+  settleModelCheckWith,
+} from "@/model/model-check-testing";
 import { useModelStore } from "@/model/model-store";
 import { resetProjectSyncStore } from "@/model/use-project-sync";
 import {
@@ -126,6 +132,11 @@ const state = vi.hoisted(() => {
 // Typed as `BackendCapabilities`, so a flag added to the interface is a compile
 // error here rather than `undefined` — which is falsy, raises nothing, and
 // would silently give every test in this file the wrong branch.
+vi.mock(
+  "@/wasm/validation-kernel",
+  () => import("@/wasm/validation-kernel-node"),
+);
+
 vi.mock("@/api/backend", () => ({
   backend: {
     reviewSources: (req: ReviewSourcesRequest) => {
@@ -283,17 +294,15 @@ function standard(
 }
 
 /**
- * Opens the dialog against a model that validates.
+ * Opens the dialog against a model that has been checked and found valid.
  *
  * `beforeEach` resets the store, and the dialog refuses to start a run against
- * an empty or invalid model — so without a feature here, every test about
- * something *else* would be testing the emptiness gate. One point source is
- * enough and raises nothing: `validateRLS19SourceAcoustics` returns early for
- * anything that is neither a line nor an area.
+ * an empty, unchecked or invalid model, so without a feature and an answer
+ * here, every test about something *else* would be testing that gate.
  *
  * A test that placed its own features keeps them: seeding the same
  * `sampleFeature` on top would duplicate its id, which is itself an error. The
- * gate's own tests pass `seedModel: false` and assert it directly.
+ * gate's own tests pass `seedModel: false`, or settle the check themselves.
  */
 function openRunDialog(
   standards: StandardDescriptor[],
@@ -307,6 +316,9 @@ function openRunDialog(
     const wasClean = !store.dirty;
     store.addFeature(sampleFeature);
     if (wasClean) useModelStore.getState().markClean();
+  }
+  if (seedModel && useSettledCheck.getState().settled === null) {
+    settleModelCheckAsValid();
   }
   // A router, because the model gate offers a link to `/model`. The page
   // itself still reads nothing from the URL.
@@ -406,6 +418,7 @@ beforeEach(() => {
   useModelStore.getState().reset();
   resetProjectSyncStore();
   resetProjectHydration();
+  clearModelCheck();
 });
 
 describe("RunPage evidence tiers", () => {
@@ -847,7 +860,7 @@ describe("RunPage model gate", () => {
   it("refuses a run against a model with nothing in it", () => {
     openRunDialog([standard("rls19-road", "normative")], { seedModel: false });
 
-    // Not "1 error": `validateProjectModel` pushes a synthetic `model.empty`,
+    // Not "1 error": the validator reports an empty model as `model.empty`,
     // and `useModelValidation` answers "empty" above the validator precisely so
     // an untouched model is not reported as a defective one.
     expect(invalidCallout()).toHaveTextContent(m.msg_model_empty_before_run());
@@ -864,13 +877,14 @@ describe("RunPage model gate", () => {
     expect(state.runSpecs).toEqual([]);
   });
 
-  it("refuses a run against a model that does not validate, and counts why", () => {
+  it("refuses a run against a model that does not validate, and counts why", async () => {
     // Two features sharing an id. A receiver-blind report would not see the
     // same defect on a receiver at all, which is why the gate goes through
     // `useModelValidation`.
     useModelStore.getState().addFeature(sampleFeature);
     useModelStore.getState().addFeature({ ...sampleFeature });
     useModelStore.getState().markClean();
+    await settleModelCheck();
     openRunDialog([standard("rls19-road", "normative")]);
 
     expect(invalidCallout()).toHaveTextContent(
@@ -879,8 +893,69 @@ describe("RunPage model gate", () => {
     expect(startRunButton()).toBeDisabled();
   });
 
-  it("does not refuse a run over a warning", () => {
-    // A line source with no traffic attributes warns and is perfectly
+  it("waits for the answer about the current model", async () => {
+    // A valid answer about the model before the edit does not count.
+    useModelStore.getState().addFeature(sampleFeature);
+    useModelStore.getState().markClean();
+    await settleModelCheck();
+    useModelStore.getState().addReceiver({
+      id: "r1",
+      heightM: 4,
+      geometry: { type: "Point", coordinates: [10, 51] },
+    });
+    useModelStore.getState().markClean();
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    expect(screen.getByText(m.status_model_checking())).toBeInTheDocument();
+    expect(startRunButton()).toBeDisabled();
+    fireEvent.click(startRunButton());
+    expect(state.runSpecs).toEqual([]);
+
+    await settleModelCheck();
+    expect(startRunButton()).toBeEnabled();
+  });
+
+  it("leaves an unchecked model to the server that checks it itself", () => {
+    useModelStore.getState().addFeature(sampleFeature);
+    useModelStore.getState().markClean();
+    settleModelCheckWith({ status: "failed" });
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    const callout = screen.getByTestId("model-unchecked-callout");
+    expect(callout).toHaveTextContent(m.msg_model_unchecked_server());
+    expect(startRunButton()).toBeEnabled();
+  });
+
+  it("starts nothing over an unchecked model in browser mode", async () => {
+    state.runsAgainstSavedModel = false;
+    useModelStore.getState().addFeature(sampleFeature);
+    settleModelCheckWith({ status: "failed" });
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    const callout = screen.getByTestId("model-unchecked-callout");
+    expect(callout).toHaveTextContent(m.msg_model_unchecked_browser());
+    expect(startRunButton()).toBeDisabled();
+
+    fireEvent.click(
+      within(callout).getByRole("button", { name: m.action_retry() }),
+    );
+    await waitFor(() => {
+      expect(startRunButton()).toBeEnabled();
+    });
+  });
+
+  it("starts nothing over a model the validator cannot read", () => {
+    useModelStore.getState().addFeature(sampleFeature);
+    useModelStore.getState().markClean();
+    settleModelCheckWith({ status: "unreadable", reason: "feature[0]: bad" });
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    expect(screen.getByText("feature[0]: bad")).toBeInTheDocument();
+    expect(startRunButton()).toBeDisabled();
+  });
+
+  it("does not refuse a run over a warning", async () => {
+    // Imported acoustics nobody has reviewed warn, and the road is perfectly
     // runnable; refusing on warnings would make the common case unrunnable.
     useModelStore.getState().addFeature({
       id: "road-1",
@@ -893,8 +968,13 @@ describe("RunPage model gate", () => {
           [10.01, 51],
         ],
       },
+      properties: { source_acoustics_review_required: true },
     });
     useModelStore.getState().markClean();
+    await settleModelCheck();
+    expect(useSettledCheck.getState().settled?.outcome).toMatchObject({
+      report: { warnings: [{ code: "source.rls19.review_required" }] },
+    });
     openRunDialog([standard("rls19-road", "normative")]);
 
     expect(invalidCallout()).toBeNull();

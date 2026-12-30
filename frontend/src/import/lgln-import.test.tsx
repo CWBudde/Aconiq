@@ -19,6 +19,11 @@ const backendState = vi.hoisted(() => ({
   importFromLGLN: vi.fn<(req: LglnImportRequest) => Promise<unknown>>(),
 }));
 
+vi.mock(
+  "@/wasm/validation-kernel",
+  () => import("@/wasm/validation-kernel-node"),
+);
+
 vi.mock("@/api/backend", () => ({
   backend: {
     get capabilities() {
@@ -355,9 +360,14 @@ describe("ImportPage with an LGLN load", () => {
       screen.queryByRole("button", { name: m.action_import_replace() }),
     ).toBeNull();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: m.action_import_lgln_apply() }),
-    );
+    // The replacement waits for the findings of what it would bring.
+    const apply = screen.getByRole("button", {
+      name: m.action_import_lgln_apply(),
+    });
+    await waitFor(() => {
+      expect(apply).toBeEnabled();
+    });
+    fireEvent.click(apply);
 
     await waitFor(() => screen.getByText(m.status_import_complete()));
     expect(useModelStore.getState().features.map((f) => f.id)).toEqual([

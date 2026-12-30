@@ -126,6 +126,31 @@ describe("normalizeModelGeoJSON", () => {
     expect(result.skipped).toHaveLength(1);
   });
 
+  it("gives a source that names no type the one its geometry has", () => {
+    // As the Go code does. Without it the validator, which infers the type,
+    // finds nothing wrong with a road the browser's run would leave out.
+    const road = (source_type?: string) => ({
+      type: "Feature" as const,
+      properties: { kind: "source", ...(source_type && { source_type }) },
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [10, 51],
+          [10.1, 51],
+        ],
+      },
+    });
+    const { features } = normalizeModelGeoJSON({
+      type: "FeatureCollection",
+      features: [road(), road("volume")],
+    });
+
+    expect(features[0]?.sourceType).toBe("line");
+    // An unknown type is the validator's to report, not this file's to guess.
+    expect(features[1]?.sourceType).toBeUndefined();
+    expect(features[1]?.properties?.["source_type"]).toBe("volume");
+  });
+
   it("preserves standard-specific source properties", () => {
     const result = normalizeModelGeoJSON({
       type: "FeatureCollection",

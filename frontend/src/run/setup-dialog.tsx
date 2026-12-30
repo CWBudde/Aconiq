@@ -29,6 +29,8 @@ import {
 } from "@/ui/components/select";
 import { Label } from "@/ui/components/label";
 import { Callout } from "@/ui/callout";
+import { LoadingLine } from "@/ui/loading-line";
+import { ModelUncheckedCallout } from "@/ui/model-check-status";
 import { SectionHeading } from "@/ui/page-header";
 import {
   EvidenceTierBadge,
@@ -281,10 +283,7 @@ function RunSetupForm({
   const projectSync = useProjectSync();
   const unsavedChanges = projectSync.enabled && projectSync.dirty;
 
-  // The gate on the model itself. `useModelValidation` is the only sanctioned
-  // entry point: it passes the receivers, so a model whose only defect is a
-  // receiver does not read valid, and it answers "empty" *above* the validator
-  // so the hardcoded-English `model.empty` error never reaches the UI.
+  // The gate on the model itself, by the same findings the workspace shows.
   //
   // Errors only, never warnings. An RLS-19 source that wants a review raises a
   // warning on a perfectly runnable model; refusing on those would make the
@@ -299,7 +298,21 @@ function RunSetupForm({
   // verdict is suppressed, and the hydration callout speaks instead.
   const modelBlocksRun =
     !hydrationFailed &&
-    (validation.state === "empty" || validation.errorCount > 0);
+    (validation.state === "empty" ||
+      (validation.state === "issues" && validation.errorCount > 0));
+
+  // The findings are about this very model or they are not used: a run waits
+  // for the answer rather than going by the one from before the last edit.
+  const modelChecking = !hydrationFailed && validation.state === "checking";
+
+  // No answer is not a valid model. A server checks the model a run reads
+  // itself, so the run may be left to it; in browser mode nothing else would.
+  // A model the validator says it cannot read is refused by both.
+  const modelUnchecked = !hydrationFailed && validation.state === "unchecked";
+  const uncheckedBlocksRun =
+    modelUnchecked &&
+    (validation.unreadable !== null ||
+      !backend.capabilities.runsAgainstSavedModel);
 
   // Not knowing is also a reason to refuse. A failed hydration leaves the store
   // as a copy that never arrived, so neither this dialog nor the user can say
@@ -307,7 +320,8 @@ function RunSetupForm({
   // says so and offers the retry, and the action has to agree with it. Kept
   // separate from `modelBlocksRun` so the two callouts stay mutually
   // exclusive: this one must not also claim the model is empty.
-  const startBlocked = hydrationFailed || modelBlocksRun;
+  const startBlocked =
+    hydrationFailed || modelBlocksRun || modelChecking || uncheckedBlocksRun;
 
   const selection = useRunSetupSelection(standards);
   const {
@@ -907,6 +921,26 @@ function RunSetupForm({
                 </Button>
               </div>
             </Callout>
+          ) : null}
+
+          {/* While the answer is out the run waits for it. */}
+          {modelChecking ? (
+            <LoadingLine
+              role="status"
+              text={m.status_model_checking()}
+              className="text-xs"
+            />
+          ) : null}
+          {modelUnchecked ? (
+            <ModelUncheckedCallout
+              unreadable={validation.unreadable}
+              text={
+                uncheckedBlocksRun
+                  ? m.msg_model_unchecked_browser()
+                  : m.msg_model_unchecked_server()
+              }
+              variant={uncheckedBlocksRun ? "destructive" : "warning"}
+            />
           ) : null}
 
           {/* The run reads the project's copy of the model, so unsaved

@@ -1,9 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, XCircle } from "lucide-react";
 import { Button } from "@/ui/components/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
+import { FindingBody } from "@/ui/finding-reason";
+import { LoadingLine } from "@/ui/loading-line";
+import { ModelUncheckedCallout } from "@/ui/model-check-status";
 import { useModelValidation } from "@/model/use-model-validation";
-import { validationIssueText } from "@/model/validation-message";
+import { findingText } from "@/model/backend-finding";
+import { REVIEW_CODE } from "@/model/finding-queue";
+import { useModelStore } from "@/model/model-store";
+import { idsOf } from "@/model/to-geojson";
 import type { IssueSeverity, ValidationIssue } from "@/model/types";
 import { m } from "@/i18n/messages";
 
@@ -20,9 +26,6 @@ interface ValidationPanelProps {
   onSignOffGroup: (featureIds: string[]) => void;
 }
 
-/** The one finding a reader can retire by accepting it. */
-const REVIEW_CODE = "source.rls19.review_required";
-
 /** How many member features an expanded group lists before it stops. */
 const GROUP_PREVIEW = 20;
 
@@ -38,14 +41,16 @@ interface IssueGroup {
    * would name a finding half the group does not have.
    */
   codes: string[];
-  text: string;
+  /** The member that words the row; the others read the same. */
+  finding: ValidationIssue;
   featureIds: string[];
 }
 
 /**
  * Collapses findings that say the same thing into one row each.
  *
- * The key is the severity and the rendered **sentence**, and deliberately not
+ * The key is the severity and the rendered **sentence**, with the validator's
+ * reason below it where it has one, and deliberately not
  * the code. Several codes take parameters — `source.rls19.traffic.invalid`
  * names a different field each time — so grouping by code alone would put one
  * headline over rows it is only half true for; and several codes share one
@@ -69,8 +74,8 @@ function groupIssues(issues: ValidationIssue[]): IssueGroup[] {
   const groups = new Map<string, IssueGroup>();
 
   for (const issue of issues) {
-    const text = validationIssueText(issue);
-    const key = `${issue.level}|${text}`;
+    const { text, reason = "" } = findingText(issue);
+    const key = `${issue.level}|${text}|${reason}`;
 
     const existing = groups.get(key);
     if (existing) {
@@ -83,7 +88,7 @@ function groupIssues(issues: ValidationIssue[]): IssueGroup[] {
       key,
       level: issue.level,
       codes: [issue.code],
-      text,
+      finding: issue,
       featureIds: issue.featureId === "" ? [] : [issue.featureId],
     });
   }
@@ -95,7 +100,16 @@ export function ValidationPanel({
   onSelectFeature,
   onSignOffGroup,
 }: ValidationPanelProps) {
-  const { state, errorCount, warningCount, report } = useModelValidation();
+  const { state, errorCount, warningCount, report, unreadable } =
+    useModelValidation();
+  const features = useModelStore((s) => s.features);
+  const receivers = useModelStore((s) => s.receivers);
+  // What the map can open. A calculation area is not: its findings are listed
+  // like any other, without a way to go there.
+  const reachable = useMemo(
+    () => idsOf({ features, receivers }),
+    [features, receivers],
+  );
 
   // An empty model is not a valid one, and with the map now mounted from the
   // start this panel can be opened before anything has been drawn.
@@ -107,7 +121,7 @@ export function ValidationPanel({
     );
   }
 
-  if (state === "valid" || report === null) {
+  if (state === "valid") {
     return (
       <div className="p-3 text-center text-xs text-muted-foreground">
         {m.msg_model_valid()}
@@ -115,10 +129,37 @@ export function ValidationPanel({
     );
   }
 
+  if (state === "unchecked") {
+    return (
+      <div className="p-3">
+        <ModelUncheckedCallout unreadable={unreadable} />
+      </div>
+    );
+  }
+
+  // Nothing found before the last change is not a finding to keep on screen,
+  // and not a valid model either.
+  if (report === null || errorCount + warningCount === 0) {
+    return (
+      <LoadingLine
+        role="status"
+        text={m.status_model_checking()}
+        className="justify-center p-3 text-xs"
+      />
+    );
+  }
+
   const groups = groupIssues([...report.errors, ...report.warnings]);
 
   return (
     <div className="max-h-64 overflow-y-auto">
+      {state === "checking" ? (
+        <LoadingLine
+          role="status"
+          text={m.msg_model_findings_stale()}
+          className="border-b px-3 py-2 text-xs"
+        />
+      ) : null}
       <div className="border-b px-3 py-2 text-xs font-medium">
         {errorCount > 0
           ? m.msg_validation_error_count({ count: errorCount })
@@ -133,6 +174,7 @@ export function ValidationPanel({
           <IssueGroupRow
             key={group.key}
             group={group}
+            reachable={reachable}
             onSelectFeature={onSelectFeature}
             onSignOffGroup={onSignOffGroup}
           />
@@ -144,17 +186,19 @@ export function ValidationPanel({
 
 function IssueGroupRow({
   group,
+  reachable,
   onSelectFeature,
   onSignOffGroup,
 }: {
   group: IssueGroup;
+  reachable: ReadonlySet<string>;
   onSelectFeature: (featureId: string) => void;
   onSignOffGroup: (featureIds: string[]) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const count = group.featureIds.length;
-  const first = group.featureIds[0];
+  const first = group.featureIds.find((id) => reachable.has(id));
   // Every code in the group, not just the first: grouping is by sentence, so a
   // row can carry two codes, and accepting a group must not quietly accept a
   // finding that has no sign-off of its own.
@@ -182,7 +226,7 @@ function IssueGroupRow({
           />
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-xs">{group.text}</p>
+          <FindingBody className="text-xs" finding={group.finding} />
           <p className="font-mono text-2xs text-muted-foreground">
             {group.codes.join(", ")}
           </p>
@@ -234,16 +278,18 @@ function IssueGroupRow({
                   <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
                     {featureId}
                   </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-5 px-2 text-2xs"
-                    onClick={() => {
-                      onSelectFeature(featureId);
-                    }}
-                  >
-                    {m.action_go_to()}
-                  </Button>
+                  {reachable.has(featureId) ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-5 px-2 text-2xs"
+                      onClick={() => {
+                        onSelectFeature(featureId);
+                      }}
+                    >
+                      {m.action_go_to()}
+                    </Button>
+                  ) : null}
                 </li>
               ))}
               {hidden > 0 ? (

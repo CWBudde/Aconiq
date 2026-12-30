@@ -148,11 +148,10 @@ func normalizeParams(standard framework.ResolvedProfile, raw map[string]string) 
 
 // refuseMalformedReview refuses the sources whose review fields
 // modelgeojson.Validate refuses — an evidence entry's content hash or photo
-// transform included — in the words `aconiq run` reports them with. The
-// browser's own validator checks only the fields' shapes: a second
-// implementation of the evidence checks there is what this boundary exists to
-// prevent, and without this a browser-mode run would compute over a source
-// the CLI refuses to load.
+// transform included — in the words `aconiq run` reports them with. The run
+// dialog waits for the editor's check, which finds the same, but this answers
+// for a caller that asked nothing else: without it a browser-mode run could
+// compute over a source the CLI refuses to load.
 func refuseMalformedReview(model modelgeojson.Model) error {
 	var messages []string
 

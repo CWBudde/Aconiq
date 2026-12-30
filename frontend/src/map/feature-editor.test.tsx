@@ -26,7 +26,9 @@ import {
   PROP_BIMSCHV16_AREA_CATEGORY,
 } from "@/model/bimschv16";
 import type { ModelFeature, ModelReceiver } from "@/model/types";
-import { validationIssueText } from "@/model/validation-message";
+import { findingText } from "@/model/backend-finding";
+import { clearModelCheck } from "@/model/model-check";
+import { settleModelCheck } from "@/model/model-check-testing";
 import { MAIN_CONTENT_ID } from "@/ui/main-content";
 import { getLocale, overwriteGetLocale, type Locale } from "@/i18n/runtime";
 import { m } from "@/i18n/messages";
@@ -46,6 +48,11 @@ const api = vi.hoisted(() => {
   } = { table: undefined, askedFor: [] };
   return value;
 });
+
+vi.mock(
+  "@/wasm/validation-kernel",
+  () => import("@/wasm/validation-kernel-node"),
+);
 
 vi.mock("@/api/hooks", () => ({
   useReceiverTable: (artifactId: string | null) => {
@@ -147,6 +154,7 @@ function confirmDelete() {
 
 beforeEach(() => {
   useModelStore.getState().reset();
+  clearModelCheck();
 });
 
 describe("FeatureEditor deletion", () => {
@@ -936,7 +944,7 @@ describe("FeatureEditor RLS-19 select fields", () => {
   }
 
   it("offers every surface type RLS-19 tabulates, plus the run default", () => {
-    // The list is the standard's, and `validate.ts` rejects anything outside
+    // The list is the standard's, and the validator rejects anything outside
     // it — so a value missing here cannot be chosen, and one added here that
     // the validator does not know fails the model on the next run.
     edit(lineSource);
@@ -1330,7 +1338,7 @@ describe("FeatureEditor dialog behaviour", () => {
 });
 
 /**
- * RLS-19 Nr. 3.4. `validate.ts` has refused a half-filled Parkplatz since it
+ * RLS-19 Nr. 3.4. The validator has refused a half-filled Parkplatz since it
  * learned the §3.4 rules, and until now no control on this panel could answer
  * the finding: the fields simply did not exist.
  */
@@ -1391,17 +1399,16 @@ describe("FeatureEditor Parkplatz fields", () => {
   // Built from the renderer rather than typed out, so the assertion follows the
   // catalogue instead of pinning one locale's wording to this file.
   const parkingTypeMissing = (): string =>
-    validationIssueText({
-      level: "error",
+    findingText({
       code: "source.rls19.parking.parking_type.missing",
-      featureId: "lot-1",
       params: {
         field: PROP_PARKING_TYPE,
         expected: RLS19_PARKING_LOT_TYPES.join(", "),
       },
-    });
+      message: "",
+    }).text;
 
-  it("writes a Parkplatztyp and clears the finding that asked for it", () => {
+  it("writes a Parkplatztyp and clears the finding that asked for it", async () => {
     // One parking property present is what marks the feature as a Parkplatz at
     // all, so the rest become findings rather than silence.
     useModelStore.getState().addFeature({
@@ -1409,6 +1416,7 @@ describe("FeatureEditor Parkplatz fields", () => {
       properties: { rls19_parking_num_spaces: 40 },
     });
     render(<FeatureEditor featureId="lot-1" onClose={vi.fn()} />);
+    await settleModelCheck();
 
     expect(screen.getByText(parkingTypeMissing())).toBeInTheDocument();
 
@@ -1416,7 +1424,12 @@ describe("FeatureEditor Parkplatz fields", () => {
     fireEvent.click(screen.getByRole("option", { name: "lkw-omnibus" }));
 
     expect(storedProperties("lot-1")["rls19_parking_type"]).toBe("lkw-omnibus");
+    // The finding stays until the new answer is in, and says that it may not.
+    expect(screen.getByText(parkingTypeMissing())).toBeInTheDocument();
+    expect(screen.getByText(m.status_model_checking())).toBeInTheDocument();
+    await settleModelCheck();
     expect(screen.queryByText(parkingTypeMissing())).toBeNull();
+    expect(screen.queryByText(m.status_model_checking())).toBeNull();
   });
 
   it("does not promise a run default for the movement rates", () => {
@@ -1526,7 +1539,7 @@ describe("FeatureEditor Schall 03 fields", () => {
  * validation gates a form submission and this panel submits nothing, so every
  * one of these values used to reach the model as typed and be refused by the Go
  * extractor at run time — with no frontend validator in between, because
- * `validate.ts` carries no Schall 03 rules.
+ * the validator carries no Schall 03 rules.
  */
 describe("FeatureEditor number field constraints", () => {
   it("refuses a Brückentyp outside the tabulated rows", () => {
@@ -1623,8 +1636,9 @@ describe("FeatureEditor inline issues", () => {
     geometry: building.geometry,
   };
 
-  it("shows the feature's own findings, code and all", () => {
+  it("shows the feature's own findings, code and all", async () => {
     edit(heightless);
+    await settleModelCheck();
 
     expect(
       screen.getByText(m.msg_validation_building_height_required()),
@@ -1632,13 +1646,14 @@ describe("FeatureEditor inline issues", () => {
     expect(screen.getByText("building.height.required")).toBeInTheDocument();
   });
 
-  it("shows nothing for a feature the validator is happy with", () => {
+  it("shows nothing for a feature the validator is happy with", async () => {
     edit(building);
+    await settleModelCheck();
 
     expect(screen.queryByText("building.height.required")).toBeNull();
   });
 
-  it("shows both findings where one code fires twice", () => {
+  it("shows both findings where one code fires twice", async () => {
     // A Parkplatz missing both movement rates pushes
     // `source.rls19.parking.movements.missing` once per period. Keyed on the
     // code alone React kept one of the two, so the panel asked for half of what
@@ -1662,15 +1677,17 @@ describe("FeatureEditor inline issues", () => {
         ],
       },
     });
+    await settleModelCheck();
 
     expect(
       screen.getAllByText("source.rls19.parking.movements.missing"),
     ).toHaveLength(2);
   });
 
-  it("shows no other feature's findings", () => {
+  it("shows no other feature's findings", async () => {
     useModelStore.getState().addFeature(heightless);
     edit(building);
+    await settleModelCheck();
 
     expect(screen.queryByText("building.height.required")).toBeNull();
   });

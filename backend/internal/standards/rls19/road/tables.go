@@ -198,12 +198,12 @@ func surfaceCorrectionBandPhrase(st SurfaceType, vg VehicleGroup) string {
 // Krad — see baseEmissionSpeed.
 func GradientCorrection(gradientPercent float64, vg VehicleGroup, speedKPH float64) float64 {
 	g := gradientPercent
-	if g > 12 {
-		g = 12
+	if g > MaxGradientPercent {
+		g = MaxGradientPercent
 	}
 
-	if g < -12 {
-		g = -12
+	if g < MinGradientPercent {
+		g = MinGradientPercent
 	}
 
 	switch vg {

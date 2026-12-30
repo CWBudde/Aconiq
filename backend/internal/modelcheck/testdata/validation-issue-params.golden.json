@@ -1,0 +1,82 @@
+{
+  "source.rls19.gradient.invalid": [
+    {
+      "max": "number",
+      "min": "number"
+    }
+  ],
+  "source.rls19.junction_distance.invalid": [
+    {}
+  ],
+  "source.rls19.junction_type.invalid": [
+    {
+      "value": "string"
+    }
+  ],
+  "source.rls19.parking.facility_type.invalid": [
+    {
+      "expected": "string",
+      "field": "string",
+      "value": "string"
+    }
+  ],
+  "source.rls19.parking.geometry.multipart": [
+    {
+      "field": "string",
+      "parts": "number"
+    }
+  ],
+  "source.rls19.parking.movements.invalid": [
+    {
+      "field": "string"
+    }
+  ],
+  "source.rls19.parking.movements.missing": [
+    {
+      "facility_field": "string",
+      "field": "string"
+    }
+  ],
+  "source.rls19.parking.num_spaces.invalid": [
+    {
+      "field": "string"
+    }
+  ],
+  "source.rls19.parking.num_spaces.missing": [
+    {
+      "field": "string"
+    }
+  ],
+  "source.rls19.parking.parking_type.invalid": [
+    {
+      "value": "string"
+    }
+  ],
+  "source.rls19.parking.parking_type.missing": [
+    {
+      "expected": "string",
+      "field": "string"
+    }
+  ],
+  "source.rls19.review_required": [
+    {}
+  ],
+  "source.rls19.road_speed.invalid": [
+    {}
+  ],
+  "source.rls19.speed.invalid": [
+    {
+      "field": "string"
+    }
+  ],
+  "source.rls19.surface_type.invalid": [
+    {
+      "value": "string"
+    }
+  ],
+  "source.rls19.traffic.invalid": [
+    {
+      "field": "string"
+    }
+  ]
+}

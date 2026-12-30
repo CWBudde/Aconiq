@@ -134,8 +134,8 @@ levels breaking, so these belong together, ideally before or with the first tag:
 
 - An uncovered DTM query reads 0 m in RLS-19 on both targets; keep it or refuse like Schall 03
   (P2). Either way both targets move in one commit.
-- Validation from the Go kernel plus `POST /api/v1/validate`, and whether to run it per keystroke
-  over the network (P8, Phase F).
+- Whether an MCP agent gets validation without saving (`validate_model`), and whether it reports the
+  editor's RLS-19 findings too (SL-1.3). The app no longer needs a route for it.
 - The shape of a run-log event on `/api/v1/events` — a cursor over the lines, or none (P8,
   Phase F).
 - Whether a browser-mode run records input hashes (P5).
@@ -2195,18 +2195,20 @@ before the pages they protect are cut apart.
       addresses positions. `@maplibre/maplibre-gl-style-spec` is now an explicit devDependency and
       `map/layers.test.ts` runs the review filter through MapLibre's own evaluator; every other
       data-driven filter and paint expression in `layers.ts` can be tested the same way.
-- [ ] **The frontend validator is a second code list, and it has drifted once already.**
-      (2026-09-20) `model/validate.ts` and `geo/modelgeojson/validate.go` are two hand-maintained
-      vocabularies with no generator between them — `schema.ts` types `ValidationIssue.code` as an
-      open `string`, so nothing reconciles them — and the gap cost an OSM import the preview called
-      clean and the save refused. The self-intersection half is closed by a **port**
-      (`model/self-intersection.ts`), which is the same shape of answer that went stale the first
-      time. The standing fix is the rule `AGENTS.md` already states for `transform` and `contours`:
-      export validation from the WASM kernel so both targets read one severity table, in Go. It
-      needs `POST /api/v1/validate` as well, because http mode has no other route to it, and a
-      decision about running it per keystroke over the network rather than in-process. Still absent
-      from `validate.ts` meanwhile: finite coordinates on features, ring closure, and minimum vertex
-      counts.
+- [x] **One validator, in Go, for both modes** (#189). The editor's findings come from the kernel's
+      `validateModel`: `modelgeojson.Validate`, which decides what a save and `aconiq validate`
+      accept, followed by the RLS-19 input checks of `internal/modelcheck`, which only the editor
+      reports — a half-filled car park can still be saved. Three constraints stay live. The kernel
+      runs in a Worker of its own, because a run occupies the compute Worker and cancelling
+      terminates it. An answer belongs to one model: older findings are shown as being checked, and
+      a missing answer never reads as valid. Every edit checks the whole model (0.25 s on 7 600
+      objects), so a new check has to stay cheap.
+- [ ] **A browser draft can hold a height the validator cannot read.** (2026-12-30) A file's
+      `height_m` that is no number is dropped on import, so it is a finding on its own feature; a
+      draft stored before #189 skips `normalize.ts` and shows the whole model as unreadable until
+      the file is imported again.
+- [ ] **The JavaScript budget is nearly spent.** (2026-12-30) 649.5 of 650 KB gzipped after #189, so
+      the next frontend feature needs a split or a deliberate new limit.
 - [x] **The WASM kernel runs off the main thread** (#82). A module
       Worker behind an RPC client, time-sized progress chunks, cancellation by terminating
       the worker. Three constraints stay live for anything built on it. A progress channel has to
@@ -3079,9 +3081,9 @@ change to any of them amends the ADR first.
 - [ ] Expose dry-run validation as `validate_model`. Execution, progress and result retrieval
       exist: `aconiq mcp` serves `list_runs`, `get_run`, `get_run_log`, `get_run_results`,
       `get_contours`, `estimate_run` and `aconiq://artifacts/{id}`, and under `--allow-writes`
-      the audited `start_run` and `cancel_run` (#124). `validate_model` depends on the open
-      `POST /api/v1/validate` decision (Open decisions → Behaviour and API); until it is taken,
-      validation runs on `save_model`.
+      the audited `start_run` and `cancel_run` (#124). `validate_model` waits for its open
+      decision (Open decisions → Behaviour and API); until it is taken, validation runs on
+      `save_model`.
 - [ ] Make the frontend's model save and terrain replace send `expected_hash` (the receipt it
       already holds, or `none`). The API compares atomically since SL-1.2, but the UI still saves
       unconditionally, so a browser save overwrites an edit an MCP agent made meanwhile instead of

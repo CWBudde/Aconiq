@@ -27,7 +27,11 @@ import type {
   RunSummary,
   StandardDescriptor,
 } from "./client";
-import type { GeoJSONFeatureCollection, ModelFeature } from "@/model/types";
+import {
+  effectiveSourceType,
+  type GeoJSONFeatureCollection,
+  type ModelFeature,
+} from "@/model/types";
 import { useModelStore } from "@/model/model-store";
 import { resolveComputeModel } from "@/model/compute-crs";
 import { featuresToGeoJSON, receiversToGeoJSON } from "@/model/to-geojson";
@@ -1002,7 +1006,8 @@ export function buildRoadSources(
 ): RoadSource[] {
   const sources: RoadSource[] = [];
   for (const feature of features) {
-    if (feature.kind !== "source" || feature.sourceType !== "line") continue;
+    if (feature.kind !== "source" || effectiveSourceType(feature) !== "line")
+      continue;
     const centerlines = toLineStrings(feature.geometry.coordinates);
     const junctionType = resolveJunctionType(feature);
     const junctionDistanceM = getFeatureNumber(

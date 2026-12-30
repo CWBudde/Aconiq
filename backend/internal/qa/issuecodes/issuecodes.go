@@ -1,12 +1,17 @@
-package modelgeojson
+// Package issuecodes reads the codes and params of validation findings, for the
+// tests that hold a package's findings to a fixture. The frontend reads the
+// same fixtures and fails for a finding it has no sentence for.
+package issuecodes
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,32 +41,26 @@ type callSite struct {
 	call *ast.CallExpr
 }
 
-// issueCodesInSource is every code the package can report, sorted.
-func issueCodesInSource(t *testing.T) []string {
+// InSource is every code the package in dir can report, sorted.
+func InSource(t *testing.T, dir string) []string {
 	t.Helper()
 
-	scan := newCodeScan(t)
+	scan := newCodeScan(t, dir)
 	codes := make(map[string]struct{})
 
 	for _, fn := range scan.functions {
 		ast.Inspect(fn, func(node ast.Node) bool {
 			switch n := node.(type) {
 			case *ast.AssignStmt:
-				for _, target := range n.Lhs {
-					if selector, ok := target.(*ast.SelectorExpr); ok && selector.Sel.Name == "Code" {
-						t.Errorf("%s assigns a Code; set it in the ValidationIssue literal, where this scan reads it", fn.Name.Name)
-					}
+				if assignsCode(n) {
+					t.Errorf("%s assigns a Code; set it in the ValidationIssue literal, where this scan reads it", fn.Name.Name)
 				}
 			case *ast.CompositeLit:
-				list, isList := n.Type.(*ast.ArrayType)
-				if isList && len(n.Elts) > 0 {
-					if element, ok := list.Elt.(*ast.Ident); ok && element.Name == "ValidationIssue" {
-						t.Errorf("%s lists ValidationIssue literals without their type, which this scan does not read", fn.Name.Name)
-					}
+				if list, ok := n.Type.(*ast.ArrayType); ok && len(n.Elts) > 0 && isValidationIssue(list.Elt) {
+					t.Errorf("%s lists ValidationIssue literals without their type, which this scan does not read", fn.Name.Name)
 				}
 
-				name, ok := n.Type.(*ast.Ident)
-				if !ok || name.Name != "ValidationIssue" {
+				if !isValidationIssue(n.Type) {
 					return true
 				}
 
@@ -86,10 +85,91 @@ func issueCodesInSource(t *testing.T) []string {
 	return slices.Sorted(maps.Keys(codes))
 }
 
-func newCodeScan(t *testing.T) codeScan {
+// ParamShape is the params of a finding as a client receives them: each name
+// with its JSON type. A param is a string, a number or a boolean.
+func ParamShape(t *testing.T, issue any) map[string]string {
 	t.Helper()
 
-	entries, err := os.ReadDir(".")
+	encoded, err := json.Marshal(issue)
+	if err != nil {
+		t.Fatalf("%v does not encode: %v", issue, err)
+	}
+
+	var decoded struct {
+		Code   string         `json:"code"`
+		Params map[string]any `json:"params"`
+	}
+
+	err = json.Unmarshal(encoded, &decoded)
+	if err != nil {
+		t.Fatalf("%s does not decode: %v", encoded, err)
+	}
+
+	shape := make(map[string]string, len(decoded.Params))
+
+	for name, value := range decoded.Params {
+		switch value.(type) {
+		case string:
+			shape[name] = "string"
+		case float64:
+			shape[name] = "number"
+		case bool:
+			shape[name] = "boolean"
+		default:
+			t.Fatalf("%s: param %s is a %T; a param is a string, a number or a boolean", decoded.Code, name, value)
+		}
+	}
+
+	return shape
+}
+
+// AssertTriggered fails for a code of the source no case triggered, and for a
+// triggered one the scan did not find.
+func AssertTriggered(t *testing.T, declared, triggered []string) {
+	t.Helper()
+
+	for _, code := range declared {
+		if !slices.Contains(triggered, code) {
+			t.Errorf("%s is in the package's source, but no case triggers it", code)
+		}
+	}
+
+	for _, code := range triggered {
+		if !slices.Contains(declared, code) {
+			t.Errorf("a case reports %s, which the source scan did not find", code)
+		}
+	}
+
+	if t.Failed() {
+		t.FailNow()
+	}
+}
+
+func assignsCode(statement *ast.AssignStmt) bool {
+	return slices.ContainsFunc(statement.Lhs, func(target ast.Expr) bool {
+		selector, ok := target.(*ast.SelectorExpr)
+
+		return ok && selector.Sel.Name == "Code"
+	})
+}
+
+// isValidationIssue reports whether a type is ValidationIssue, in its own
+// package or through an import.
+func isValidationIssue(expr ast.Expr) bool {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return e.Name == "ValidationIssue"
+	case *ast.SelectorExpr:
+		return e.Sel.Name == "ValidationIssue"
+	default:
+		return false
+	}
+}
+
+func newCodeScan(t *testing.T, dir string) codeScan {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("list the package: %v", err)
 	}
@@ -106,7 +186,7 @@ func newCodeScan(t *testing.T) codeScan {
 			continue
 		}
 
-		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatalf("parse %s: %v", name, err)
 		}

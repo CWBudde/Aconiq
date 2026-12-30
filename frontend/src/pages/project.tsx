@@ -7,6 +7,8 @@ import { Card } from "@/ui/components/card";
 import { Callout } from "@/ui/callout";
 import { formatDateTime } from "@/ui/format";
 import { KeyValueList } from "@/ui/key-value-list";
+import { LoadingLine } from "@/ui/loading-line";
+import { ModelUncheckedCallout } from "@/ui/model-check-status";
 import { PageHeader, SectionHeading } from "@/ui/page-header";
 import { ProjectSummary } from "@/ui/project-summary";
 import { useModelValidation } from "@/model/use-model-validation";
@@ -115,12 +117,12 @@ function HealthSummary() {
 }
 
 /**
- * The model's validation state, through `useModelValidation` — which passes
- * the receivers and answers "empty" before validating, so a fresh install
- * reads as "nothing yet" rather than as one error in English.
+ * The model's validation state, through `useModelValidation`, which answers
+ * "empty" before validating, so a fresh install reads as "nothing yet" rather
+ * than as one error.
  */
 function ValidationSummary() {
-  const { state, errorCount, warningCount } = useModelValidation();
+  const { state, errorCount, warningCount, unreadable } = useModelValidation();
 
   if (state === "empty") {
     return (
@@ -133,6 +135,14 @@ function ValidationSummary() {
         {m.msg_model_valid()}
       </Callout>
     );
+  }
+  // Counts from before a change are not shown as this model's: there is no
+  // list here to mark them in.
+  if (state === "checking") {
+    return <LoadingLine role="status" text={m.status_model_checking()} />;
+  }
+  if (state === "unchecked") {
+    return <ModelUncheckedCallout unreadable={unreadable} />;
   }
 
   return (

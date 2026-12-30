@@ -9,28 +9,22 @@ import type {
 /**
  * The one place a validation finding becomes a sentence.
  *
- * `validate.ts` produces a code and its parameters and no prose at all, so
- * everything that shows a finding — the workspace panel, the docked feature
- * editor, both halves of the import wizard — reads its text from here and the
- * German user sees German. So do the Go validator's findings, once
- * `backend-finding.ts` has read them: a code both validators produce has one
- * branch and one sentence. Before this, four call sites rendered
- * `issue.message`, which was English built by template literal inside the
- * validator, under a heading the catalogue had already translated.
+ * The rules are Go's, and a finding arrives as a code and its parameters
+ * (`backend-finding.ts` reads them), so everything that shows one — the
+ * workspace panel, the docked feature editor, the import wizard, the save
+ * dialog, the facade view — says the same thing in the reader's language.
  *
  * A `switch` rather than a lookup table keyed by code. TypeScript narrows
  * `issue.params` to exactly the shape the branch's code declares in
  * `ValidationIssueParams`, which an index into a `Record` cannot do without a
- * cast; and the `never` default makes an added code a compile error here
- * rather than a blank row on screen. The cost is thirty one-line branches,
- * which is the shape of the problem.
+ * cast; and an added code is a compile error here rather than a blank row on
+ * screen.
  *
- * Names are passed through unformatted on purpose. They are
- * property keys (`traffic_day_lkw1`), enum members (`asphalt`) and the joined
- * vocabularies a reader has to type back — Phase C's rule that the raw name
- * stays on screen because it is what `--param` takes. Counts are neither
- * grouped nor given a unit; measurements, which only the Go validator sends,
- * go through `formatNumber`.
+ * Names are passed through unformatted on purpose. They are property keys
+ * (`traffic_day_lkw1`), enum members (`SMA`) and the joined vocabularies a
+ * reader has to type back — Phase C's rule that the raw name stays on screen
+ * because it is what `--param` takes. Counts are neither grouped nor given a
+ * unit; measurements go through `formatNumber`.
  */
 export function validationIssueText(issue: IssueContent): string {
   switch (issue.code) {
@@ -38,8 +32,6 @@ export function validationIssueText(issue: IssueContent): string {
       return m.msg_validation_model_empty();
     case "feature.id.duplicate":
       return m.msg_validation_feature_id_duplicate();
-    case "receiver.id.duplicate":
-      return m.msg_validation_receiver_id_duplicate();
 
     case "source.type.required":
       return m.msg_validation_source_type_required();
@@ -67,8 +59,6 @@ export function validationIssueText(issue: IssueContent): string {
     case "groundzone.geometry.invalid":
       return m.msg_validation_groundzone_geometry_invalid();
 
-    case "receiver.coordinates.invalid":
-      return m.msg_validation_receiver_coordinates_invalid();
     case "receiver.height.invalid":
       return m.msg_validation_receiver_height_invalid();
 
@@ -119,8 +109,6 @@ export function validationIssueText(issue: IssueContent): string {
       return m.msg_validation_source_rls19_gradient_invalid(issue.params);
     case "source.rls19.junction_distance.invalid":
       return m.msg_validation_source_rls19_junction_distance_invalid();
-    case "source.rls19.reflection_surcharge.invalid":
-      return m.msg_validation_source_rls19_reflection_surcharge_invalid();
     case "source.rls19.road_speed.invalid":
       return m.msg_validation_source_rls19_road_speed_invalid();
     case "source.rls19.speed.invalid":
@@ -180,7 +168,6 @@ export function validationIssueText(issue: IssueContent): string {
     case "geometry.multipolygon.self_intersection.skipped":
       return m.msg_validation_geometry_self_intersection_skipped(issue.params);
 
-    // The Go validator's alone, from here on.
     case "feature.id.required":
       // The backend counts from 0, as the file's array does; a reader does not.
       return m.msg_validation_feature_id_required({
@@ -263,12 +250,11 @@ function facadeMovedText(
 }
 
 /**
- * An outline that crosses itself, naming the part and the hole when they are
- * known: the save is refused for each one, and a building of twelve parts
+ * An outline that crosses itself, naming the part and the hole: the save is refused for each one, and a building of twelve parts
  * would otherwise list the same sentence for every broken one. Counted from 1
  * for the reader.
  */
-function crossedRingText({ polygon, ring = 0 }: CrossedRingParams): string {
+function crossedRingText({ polygon, ring }: CrossedRingParams): string {
   if (polygon === undefined) {
     return ring === 0
       ? m.msg_validation_geometry_ring_self_intersection()

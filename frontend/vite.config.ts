@@ -1,12 +1,39 @@
+import { existsSync } from "fs";
 import { fileURLToPath, URL } from "url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+/**
+ * Refuses a build without the WASM kernel.
+ *
+ * Every build needs it, not only the browser demo: it is what checks the model.
+ * The two files are gitignored outputs of `just wasm-build` that Vite copies
+ * from `public/` without a word when they are there and when they are not, so
+ * an app that can check nothing would otherwise build green.
+ */
+function requireKernel(): Plugin {
+  return {
+    name: "aconiq-require-kernel",
+    apply: "build",
+    buildStart() {
+      for (const name of ["aconiq.wasm", "wasm_exec.js"]) {
+        const file = fileURLToPath(
+          new URL(`./public/${name}`, import.meta.url),
+        );
+        if (!existsSync(file)) {
+          this.error(`public/${name} is missing; run \`just wasm-build\``);
+        }
+      }
+    },
+  };
+}
 
 export default defineConfig({
   base: "/Aconiq/",
   plugins: [
+    requireKernel(),
     react(),
     tailwindcss(),
     // Keep these three options in sync with scripts/compile-i18n.mjs, which

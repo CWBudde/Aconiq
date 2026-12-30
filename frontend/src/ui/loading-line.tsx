@@ -11,6 +11,8 @@ export interface LoadingLineProps {
    * on every render, so the line still follows a language switch.
    */
   text?: string;
+  /** `status` where the wait starts while the reader is already on the page. */
+  role?: "status";
   className?: string;
 }
 
@@ -24,11 +26,13 @@ export interface LoadingLineProps {
  */
 export function LoadingLine({
   text = m.status_loading(),
+  role,
   className,
 }: LoadingLineProps) {
   return (
     <div
       data-slot="loading-line"
+      role={role}
       className={cn(
         "flex items-center gap-2 text-sm text-muted-foreground",
         className,

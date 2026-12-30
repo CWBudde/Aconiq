@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createFeatureId, isGeometryCompatible } from "./types";
+import {
+  createFeatureId,
+  effectiveSourceType,
+  type GeometryType,
+  type ModelFeature,
+  type SourceType,
+} from "./types";
 
 describe("createFeatureId", () => {
   it("returns a non-empty string", () => {
@@ -14,40 +20,29 @@ describe("createFeatureId", () => {
   });
 });
 
-describe("isGeometryCompatible", () => {
-  it("point source accepts Point geometry", () => {
-    expect(isGeometryCompatible("Point", "point")).toBe(true);
+describe("effectiveSourceType", () => {
+  const source = (
+    type: GeometryType,
+    sourceType?: SourceType,
+  ): ModelFeature => ({
+    id: "s",
+    kind: "source",
+    ...(sourceType === undefined ? {} : { sourceType }),
+    geometry: { type, coordinates: [] },
   });
 
-  it("point source accepts MultiPoint geometry", () => {
-    expect(isGeometryCompatible("MultiPoint", "point")).toBe(true);
+  it.each([
+    ["Point", "point"],
+    ["MultiPoint", "point"],
+    ["LineString", "line"],
+    ["MultiLineString", "line"],
+    ["Polygon", "area"],
+    ["MultiPolygon", "area"],
+  ] as const)("computes a %s that names no type as %s", (geometry, type) => {
+    expect(effectiveSourceType(source(geometry))).toBe(type);
   });
 
-  it("point source rejects Polygon geometry", () => {
-    expect(isGeometryCompatible("Polygon", "point")).toBe(false);
-  });
-
-  it("line source accepts LineString geometry", () => {
-    expect(isGeometryCompatible("LineString", "line")).toBe(true);
-  });
-
-  it("line source accepts MultiLineString geometry", () => {
-    expect(isGeometryCompatible("MultiLineString", "line")).toBe(true);
-  });
-
-  it("line source rejects Point geometry", () => {
-    expect(isGeometryCompatible("Point", "line")).toBe(false);
-  });
-
-  it("area source accepts Polygon geometry", () => {
-    expect(isGeometryCompatible("Polygon", "area")).toBe(true);
-  });
-
-  it("area source accepts MultiPolygon geometry", () => {
-    expect(isGeometryCompatible("MultiPolygon", "area")).toBe(true);
-  });
-
-  it("area source rejects Point geometry", () => {
-    expect(isGeometryCompatible("Point", "area")).toBe(false);
+  it("keeps the type a source names", () => {
+    expect(effectiveSourceType(source("LineString", "area"))).toBe("area");
   });
 });

@@ -34,6 +34,24 @@ export interface ModelPayload {
  */
 export const CALC_AREA_FEATURE_ID = "calc-area";
 
+/** The ids of a model's features and receivers: one namespace. */
+export function idsOf({
+  features,
+  receivers,
+}: Pick<ModelPayload, "features" | "receivers">): ReadonlySet<string> {
+  return new Set([...features, ...receivers].map(({ id }) => id));
+}
+
+/**
+ * The id a finding about this model's calculation area names, or null without
+ * an area. It is the emitted one, which the stored area need not carry.
+ */
+export function calcAreaID(model: ModelPayload): string | null {
+  return model.calcArea === null
+    ? null
+    : resolveCalcAreaID(model.calcArea, idsOf(model));
+}
+
 /**
  * The id to emit for this area: the one the project already gave it, else the
  * first unoccupied `calc-area`, `calc-area-1`, `calc-area-2`… .
@@ -58,6 +76,25 @@ function resolveCalcAreaID(area: CalcArea, taken: ReadonlySet<string>): string {
   return candidate;
 }
 
+/**
+ * The carried properties, with an `id` among them rewritten to the one the
+ * workspace holds.
+ *
+ * The backend's `featureID` reads `properties.id` *before* the GeoJSON `id`
+ * member, and spells a number in its own way: 1e-7 comes out as "0.0000001",
+ * which names nothing here. Rewriting an existing key, and adding none, leaves
+ * the emitted key order as it was, and with it the saved file's bytes.
+ */
+function carriedProperties(
+  carried: Record<string, unknown> | undefined,
+  id: string,
+): Record<string, unknown> {
+  return {
+    ...carried,
+    ...(carried !== undefined && "id" in carried ? { id } : {}),
+  };
+}
+
 export function featuresToGeoJSON(
   features: ModelFeature[],
 ): GeoJSONFeatureCollection {
@@ -67,7 +104,7 @@ export function featuresToGeoJSON(
       type: "Feature" as const,
       id: f.id,
       properties: {
-        ...(f.properties ?? {}),
+        ...carriedProperties(f.properties, f.id),
         kind: f.kind,
         ...(f.sourceType != null ? { source_type: f.sourceType } : {}),
         ...(f.heightM != null ? { height_m: f.heightM } : {}),
@@ -116,7 +153,7 @@ export function receiversToGeoJSON(
       type: "Feature" as const,
       id: r.id,
       properties: {
-        ...(r.properties ?? {}),
+        ...carriedProperties(r.properties, r.id),
         kind: "receiver",
         height_m: r.heightM,
       },
@@ -149,21 +186,14 @@ export function calcAreaToGeoJSON(
   taken: ReadonlySet<string> = new Set<string>(),
 ): GeoJSONFeatureCollection["features"][number] {
   const id = resolveCalcAreaID(area, taken);
-  const carried = area.properties ?? {};
 
   return {
     type: "Feature" as const,
     id,
     properties: {
-      ...carried,
-      // A carried `properties.id` is rewritten rather than passed on, and only
-      // when the area carried one. The backend's `featureID` reads
-      // `properties.id` *before* the GeoJSON `id` member, so one still naming
-      // an id a feature has since taken would recreate exactly the
-      // `feature.id.duplicate` that `resolveCalcAreaID` just stepped past.
-      // Rewriting an existing key leaves it where it was, so the emitted key
-      // order — and with it the saved file's bytes — stays deterministic.
-      ...("id" in carried ? { id } : {}),
+      // The area's id is not always the stored one: a feature may have taken
+      // that, and `resolveCalcAreaID` then stepped past it.
+      ...carriedProperties(area.properties, id),
       kind: "calc-area",
     },
     geometry: {
@@ -196,14 +226,7 @@ export function modelToGeoJSON({
     ...receiversToGeoJSON(receivers).features,
   ];
   if (calcArea !== null) {
-    // The ids already in the payload, so the area can pick one none of them
-    // holds: the backend rejects the model outright when two features share an
-    // id, and an imported file is free to carry one called `calc-area`.
-    const taken = new Set<string>();
-    for (const feature of emitted) {
-      if (typeof feature.id === "string") taken.add(feature.id);
-    }
-    emitted.push(calcAreaToGeoJSON(calcArea, taken));
+    emitted.push(calcAreaToGeoJSON(calcArea, idsOf({ features, receivers })));
   }
 
   return { type: "FeatureCollection", features: emitted };

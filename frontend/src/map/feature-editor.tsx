@@ -15,6 +15,8 @@ import { useReceiverTable } from "@/api/hooks";
 import { RECEIVER_PARAM } from "@/results/results-params";
 import { Button } from "@/ui/components/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
+import { FindingBody } from "@/ui/finding-reason";
+import { LoadingLine } from "@/ui/loading-line";
 import { focusMainContent } from "@/ui/main-content";
 import { Label } from "@/ui/components/label";
 import { UnitInput } from "@/ui/components/unit-input";
@@ -35,7 +37,6 @@ import {
 import { Switch } from "@/ui/components/switch";
 import { useModelStore } from "@/model/model-store";
 import { useModelValidation } from "@/model/use-model-validation";
-import { validationIssueText } from "@/model/validation-message";
 import type {
   FeatureKind,
   GeometryType,
@@ -43,6 +44,7 @@ import type {
   SourceType,
   ValidationIssue,
 } from "@/model/types";
+import { sourceTypeOfGeometry } from "@/model/types";
 import {
   getFeatureBoolean,
   getFeatureNumber,
@@ -540,12 +542,12 @@ function IdentityFields({
  * missing its `rls19_parking_num_spaces` is the case that made this
  * unavoidable: the field is now here, and so is the sentence asking for it.
  *
- * The sentences come from `validationIssueText`, the one renderer for a
- * finding's code and parameters, so this panel holds no strings of its own to
- * drift from the workspace panel's.
+ * The sentences come from the catalogue the workspace panel reads, so the two
+ * cannot word one finding differently. Findings from before the last edit stay
+ * until the new answer is in, and say that they are.
  */
 function FeatureIssues({ featureId }: { featureId: string }) {
-  const { report } = useModelValidation();
+  const { state, report } = useModelValidation();
   if (report === null) return null;
 
   const issues: ValidationIssue[] = [...report.errors, ...report.warnings]
@@ -558,6 +560,13 @@ function FeatureIssues({ featureId }: { featureId: string }) {
       aria-label={m.label_validation()}
       className="space-y-2 rounded-md border bg-muted/30 p-2"
     >
+      {state === "checking" ? (
+        <LoadingLine
+          role="status"
+          text={m.status_model_checking()}
+          className="text-2xs"
+        />
+      ) : null}
       {/* The code is not a key: a Parkplatz missing both movement rates carries
           `parking.movements.missing` twice, once per period, and keying on the
           code alone made React drop one of the two — so the panel asked for
@@ -579,9 +588,7 @@ function FeatureIssues({ featureId }: { featureId: string }) {
             />
           )}
           <div className="min-w-0">
-            <p className="text-2xs leading-relaxed">
-              {validationIssueText(issue)}
-            </p>
+            <FindingBody className="text-2xs leading-relaxed" finding={issue} />
             <p className="font-mono text-2xs text-muted-foreground">
               {issue.code}
             </p>
@@ -623,33 +630,12 @@ function FeatureFields({ feature, onSelect }: FeatureFieldsProps) {
   }
 }
 
-/**
- * The source type the geometry *is*, or null for a geometry no source type
- * accepts.
- *
- * `isGeometryCompatible` in `model/types.ts` is the same rule read the other
- * way round, and the backend validator enforces it: a `LineString` is a line
- * source and can be nothing else. So the type is derived here rather than
- * chosen. The select this replaces could be set to `area` on a `LineString`,
- * which produced a model the map drew happily and `aconiq run` refused with
- * `source.geometry.mismatch` — and the panel that wrote it said nothing.
- */
-function geometrySourceType(geometry: GeometryType): SourceType | null {
-  switch (geometry) {
-    case "Point":
-    case "MultiPoint":
-      return "point";
-    case "LineString":
-    case "MultiLineString":
-      return "line";
-    case "Polygon":
-    case "MultiPolygon":
-      return "area";
-  }
-}
-
 function SourceFields({ feature, onSelect }: FeatureFieldsProps) {
-  const derived = geometrySourceType(feature.geometry.type);
+  // Derived rather than chosen: a `LineString` is a line source and can be
+  // nothing else. The select this replaces could be set to `area` on one, which
+  // produced a model the map drew happily and `aconiq run` refused with
+  // `source.geometry.mismatch`.
+  const derived = sourceTypeOfGeometry(feature.geometry.type);
 
   return (
     <div className="space-y-3">
@@ -683,14 +669,13 @@ function DerivedSourceType({
   derived,
 }: {
   feature: ModelFeature;
-  derived: SourceType | null;
+  derived: SourceType;
 }) {
   const updateFeature = useModelStore((s) => s.updateFeature);
   const declared = feature.sourceType;
-  const mismatch = derived !== null && declared !== derived;
+  const mismatch = declared !== derived;
 
   const applyDerived = useCallback(() => {
-    if (derived === null) return;
     updateFeature({ ...feature, sourceType: derived });
   }, [derived, feature, updateFeature]);
 
@@ -709,7 +694,7 @@ function DerivedSourceType({
         aria-labelledby={labelId}
         className="text-xs"
       >
-        {derived === null ? feature.geometry.type : sourceTypeLabel(derived)}
+        {sourceTypeLabel(derived)}
       </p>
       <p className="text-2xs text-muted-foreground">
         {m.msg_source_type_derived()}
@@ -1080,9 +1065,8 @@ function RLS19RoadFields({ feature, onSelect }: FeatureFieldsProps) {
 // --- RLS-19 Parkplatz (Nr. 3.4) ---------------------------------------------
 //
 // An area source under rls19-road is a Parkplatz. Every property here is one
-// `validate.ts` already refuses a half-filled lot over — which until now no
-// control on this panel could set, so the finding named a field that did not
-// exist. There is deliberately no `rls19_parking_area_m2`: Eq. 10's
+// the validator reports a half-filled lot over, so a finding never names a
+// field this panel cannot set. There is deliberately no `rls19_parking_area_m2`: Eq. 10's
 // −10·lg[P/1 m²] cancels when the lot is propagated as a total-power point
 // source, so it would be a required value that provably changes no output. The
 // Stellplatzfläche and the centroid both come from the polygon.
@@ -1278,8 +1262,8 @@ const RAIL_BARRIER_BOOLEAN_FIELDS: BooleanFieldSpec[] = [
 // ISO 9613-2 Abschnitt 7.3: G is 0 for acoustically hard ground and 1 for
 // porous ground, and the run resolves it per region from the zones a path
 // crosses. `defaultable: false` because an empty field is not "use the run
-// default" — a zone without a factor is refused, by this validator and by the
-// Go one, so that a typo does not read as hard ground.
+// default" — the validator refuses a zone without a factor, so that a typo does
+// not read as hard ground.
 const GROUND_ZONE_FIELD: NumberFieldSpec = {
   propertyKey: "ground_factor",
   label: () => m.label_ground_factor(),
@@ -1518,9 +1502,8 @@ function fieldHelper(
  * `min`, `max` and `step` on an `<input type="number">` mark it `:invalid` and
  * stop there — constraint validation gates a form submission, and this panel
  * submits nothing, so without this check a Brückentyp of 5 or a water-body
- * fraction of 2 is written to the model as typed. Neither reaches a frontend
- * validator, because `validate.ts` carries no Schall 03 rules at all, so the
- * workspace stays green until the Go extractor refuses the run.
+ * fraction of 2 is written to the model as typed. The validator has no
+ * Schall 03 rules, so the workspace stays green until the Go extractor refuses the run.
  *
  * Only `min`, `max` and `integer` are read. `step` is the stepper increment and
  * never a constraint here — `schall03_strecke_max_kph` steps by 1 from a `min`

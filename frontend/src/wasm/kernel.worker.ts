@@ -69,6 +69,7 @@ interface AconiqExports {
   placeWindow(json: string): Promise<string>;
   splitRoad(json: string): Promise<string>;
   rectifyFacade(json: string): Promise<string>;
+  validateModel(model: string, crs: string): Promise<string>;
   contours(payload: Uint8Array, json: string): Promise<string>;
   standards(): string;
   loadTerrain(data: Uint8Array, crs: string): string;
@@ -252,6 +253,8 @@ async function dispatch(call: KernelCall): Promise<string | null> {
       return exports.splitRoad(call.json);
     case "rectifyFacade":
       return exports.rectifyFacade(call.json);
+    case "validateModel":
+      return exports.validateModel(call.json, call.crs);
     case "contours":
       // The bytes arrived transferred, so this view owns them outright; Go
       // copies them in with js.CopyBytesToGo either way.

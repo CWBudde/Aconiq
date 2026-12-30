@@ -13,7 +13,7 @@ import type {
   ParkingSource,
 } from "./rls19-parking-types";
 import { getFeatureNumber, getFeatureString } from "./source-acoustics";
-import type { ModelFeature } from "./types";
+import { effectiveSourceType, type ModelFeature } from "./types";
 
 // Property keys. Mirrors the const block in extract_rls19_parking.go.
 export const PROP_PARKING_NUM_SPACES = "rls19_parking_num_spaces";
@@ -333,7 +333,8 @@ export function buildParkingSources(features: ModelFeature[]): {
   const extent: Point2D[] = [];
 
   features.forEach((feature, index) => {
-    if (feature.kind !== "source" || feature.sourceType !== "area") return;
+    if (feature.kind !== "source" || effectiveSourceType(feature) !== "area")
+      return;
 
     const rings = parkingPolygonRings(feature);
     if (rings === null) {
