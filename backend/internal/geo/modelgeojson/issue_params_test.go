@@ -10,6 +10,7 @@ import (
 
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/qa/golden"
+	"github.com/aconiq/backend/internal/qa/issuecodes"
 )
 
 // issueParamsFixture lists every code Validate reports with the shapes its
@@ -251,46 +252,9 @@ func issuesOf(report ValidationReport) []ValidationIssue {
 	return slices.Concat(report.Errors, report.Warnings)
 }
 
-// paramShape is a finding's params as a client receives them: each name with
-// its JSON type.
-func paramShape(t *testing.T, issue ValidationIssue) map[string]string {
-	t.Helper()
-
-	encoded, err := json.Marshal(issue)
-	if err != nil {
-		t.Fatalf("%s does not encode: %v", issue.Code, err)
-	}
-
-	var decoded struct {
-		Params map[string]any `json:"params"`
-	}
-
-	err = json.Unmarshal(encoded, &decoded)
-	if err != nil {
-		t.Fatalf("%s does not decode: %v", issue.Code, err)
-	}
-
-	shape := make(map[string]string, len(decoded.Params))
-
-	for name, value := range decoded.Params {
-		switch value.(type) {
-		case string:
-			shape[name] = "string"
-		case float64:
-			shape[name] = "number"
-		case bool:
-			shape[name] = "boolean"
-		default:
-			t.Fatalf("%s: param %s is a %T; a param is a string, a number or a boolean", issue.Code, name, value)
-		}
-	}
-
-	return shape
-}
-
 // Every code in the package's source is triggered through Validate, and the
 // params it carries are the ones the fixture lists. The codes come from the
-// source (issue_codes_test.go), so a new one fails here until a case triggers
+// source (issuecodes.InSource), so a new one fails here until a case triggers
 // it, and its params then move the fixture.
 func TestEveryIssueCodeCarriesTheParamsOfTheFixture(t *testing.T) {
 	t.Parallel()
@@ -302,7 +266,7 @@ func TestEveryIssueCodeCarriesTheParamsOfTheFixture(t *testing.T) {
 
 		for _, issue := range issuesOf(Validate(c.model)) {
 			reported = append(reported, issue.Code)
-			shape := paramShape(t, issue)
+			shape := issuecodes.ParamShape(t, issue)
 
 			if !slices.ContainsFunc(shapes[issue.Code], func(known map[string]string) bool { return maps.Equal(known, shape) }) {
 				shapes[issue.Code] = append(shapes[issue.Code], shape)
@@ -316,25 +280,7 @@ func TestEveryIssueCodeCarriesTheParamsOfTheFixture(t *testing.T) {
 		}
 	}
 
-	declared := issueCodesInSource(t)
-	triggered := slices.Sorted(maps.Keys(shapes))
-
-	for _, code := range declared {
-		if !slices.Contains(triggered, code) {
-			t.Errorf("%s is in the package's source, but no case triggers it", code)
-		}
-	}
-
-	for _, code := range triggered {
-		if !slices.Contains(declared, code) {
-			t.Errorf("Validate reports %s, which the source scan did not find", code)
-		}
-	}
-
-	if t.Failed() {
-		return
-	}
-
+	issuecodes.AssertTriggered(t, issuecodes.InSource(t, "."), slices.Sorted(maps.Keys(shapes)))
 	golden.AssertJSONSnapshot(t, issueParamsFixture, shapes)
 }
 

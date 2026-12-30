@@ -1,0 +1,401 @@
+package modelcheck
+
+import (
+	"encoding/json"
+	"maps"
+	"math"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/qa/golden"
+	"github.com/aconiq/backend/internal/qa/issuecodes"
+	"github.com/aconiq/backend/internal/standards/rls19/road"
+)
+
+// finding is what the tests compare of an issue: everything but its prose.
+type finding struct {
+	level  string
+	code   string
+	params modelgeojson.IssueParams
+}
+
+func roadLine(properties map[string]any) modelgeojson.Feature {
+	return modelgeojson.Feature{
+		ID: "road", Kind: modelgeojson.FeatureKindSource, SourceType: modelgeojson.SourceTypeLine,
+		Properties:   properties,
+		GeometryType: modelgeojson.GeometryTypeLineString,
+		Coordinates:  []any{[]any{550000.0, 5800000.0}, []any{550100.0, 5800000.0}},
+	}
+}
+
+func square(x float64) []any {
+	return []any{[]any{
+		[]any{x, 5800000.0}, []any{x + 10, 5800000.0}, []any{x + 10, 5800010.0}, []any{x, 5800010.0}, []any{x, 5800000.0},
+	}}
+}
+
+func parkingLot(properties map[string]any) modelgeojson.Feature {
+	return modelgeojson.Feature{
+		ID: "lot", Kind: modelgeojson.FeatureKindSource, SourceType: modelgeojson.SourceTypeArea,
+		Properties:   properties,
+		GeometryType: modelgeojson.GeometryTypePolygon,
+		Coordinates:  square(550000),
+	}
+}
+
+func multipartLot(properties map[string]any, parts ...any) modelgeojson.Feature {
+	feature := parkingLot(properties)
+	feature.GeometryType = modelgeojson.GeometryTypeMultiPolygon
+	feature.Coordinates = parts
+
+	return feature
+}
+
+func completeLot(more map[string]any) map[string]any {
+	properties := map[string]any{
+		propParkingNumSpaces:      200.0,
+		propParkingType:           "pkw",
+		propParkingMovementsDay:   0.3,
+		propParkingMovementsNight: 0.0,
+	}
+	maps.Copy(properties, more)
+
+	return properties
+}
+
+func modelOf(features ...modelgeojson.Feature) modelgeojson.Model {
+	return modelgeojson.Model{SchemaVersion: 1, ProjectCRS: "EPSG:25832", Features: features}
+}
+
+func findingsOf(report modelgeojson.ValidationReport) []finding {
+	issues := slices.Concat(report.Errors, report.Warnings)
+	out := make([]finding, 0, len(issues))
+
+	for _, issue := range issues {
+		out = append(out, finding{issue.Level, issue.Code, issue.Params})
+	}
+
+	return out
+}
+
+func equalFindings(a, b []finding) bool {
+	return slices.EqualFunc(a, b, func(x, y finding) bool {
+		return x.level == y.level && x.code == y.code && maps.Equal(x.params, y.params)
+	})
+}
+
+type checkCase struct {
+	name    string
+	feature modelgeojson.Feature
+	want    []finding
+}
+
+func one(code string, params modelgeojson.IssueParams) []finding {
+	return []finding{{"error", code, params}}
+}
+
+func roadCases() []checkCase {
+	field := func(name string) modelgeojson.IssueParams { return modelgeojson.IssueParams{"field": name} }
+	value := func(v string) modelgeojson.IssueParams { return modelgeojson.IssueParams{"value": v} }
+	gradient := modelgeojson.IssueParams{"min": -12.0, "max": 12.0}
+
+	return []checkCase{
+		{"a road with nothing stated", roadLine(nil), nil},
+		{"every value at its bound", roadLine(map[string]any{
+			"surface_type": "SMA-LA-8", "junction_type": "signalized", "gradient_percent": -12.0,
+			"junction_distance_m": 0.0, "road_speed_kph": 30.0, "speed_pkw_kph": 50.0, "traffic_day_pkw": 0.0,
+		}), nil},
+
+		{"surface", roadLine(map[string]any{"surface_type": "asphalt"}), one("source.rls19.surface_type.invalid", value("asphalt"))},
+		{"surface by its alias", roadLine(map[string]any{"road_surface_type": " asphalt "}), one("source.rls19.surface_type.invalid", value("asphalt"))},
+		{"the first key wins over its alias", roadLine(map[string]any{"surface_type": "AB", "road_surface_type": "asphalt"}), nil},
+		{"a blank key gives way to its alias", roadLine(map[string]any{"surface_type": " ", "road_surface_type": "asphalt"}), one("source.rls19.surface_type.invalid", value("asphalt"))},
+		{"a surface in another case is not one", roadLine(map[string]any{"surface_type": "sma"}), one("source.rls19.surface_type.invalid", value("sma"))},
+		{"a surface that is no string is not read", roadLine(map[string]any{"surface_type": 3.0}), nil},
+
+		{"junction", roadLine(map[string]any{"junction_type": "bridge"}), one("source.rls19.junction_type.invalid", value("bridge"))},
+		{"junction by its alias", roadLine(map[string]any{"road_junction_type": "Signalized"}), one("source.rls19.junction_type.invalid", value("Signalized"))},
+
+		{"gradient above", roadLine(map[string]any{"gradient_percent": 12.5}), one("source.rls19.gradient.invalid", gradient)},
+		{"gradient below, by its alias", roadLine(map[string]any{"road_gradient_percent": -13.0}), one("source.rls19.gradient.invalid", gradient)},
+		{"junction distance", roadLine(map[string]any{"junction_distance_m": -1.0}), one("source.rls19.junction_distance.invalid", nil)},
+		{"junction distance by its alias", roadLine(map[string]any{"road_junction_distance_m": -1.0}), one("source.rls19.junction_distance.invalid", nil)},
+		{"road speed", roadLine(map[string]any{"road_speed_kph": 0.0}), one("source.rls19.road_speed.invalid", nil)},
+		{"speed", roadLine(map[string]any{"speed_lkw2_kph": -5.0}), one("source.rls19.speed.invalid", field("speed_lkw2_kph"))},
+		{"traffic", roadLine(map[string]any{"traffic_night_krad": -1.0}), one("source.rls19.traffic.invalid", field("traffic_night_krad"))},
+
+		{"a number written as text is read", roadLine(map[string]any{"road_speed_kph": "-50 km/h"}), one("source.rls19.road_speed.invalid", nil)},
+		{"text that is no number is not read", roadLine(map[string]any{"road_speed_kph": "fast", "gradient_percent": "NaN", "junction_distance_m": "-Infinity"}), nil},
+
+		{"order", roadLine(map[string]any{
+			"traffic_night_pkw": -1.0, "traffic_day_lkw1": -1.0, "speed_krad_kph": 0.0, "speed_pkw_kph": 0.0,
+			"gradient_percent": 99.0, "junction_type": "x", "surface_type": "y",
+		}), []finding{
+			{"error", "source.rls19.surface_type.invalid", value("y")},
+			{"error", "source.rls19.junction_type.invalid", value("x")},
+			{"error", "source.rls19.gradient.invalid", gradient},
+			{"error", "source.rls19.speed.invalid", field("speed_pkw_kph")},
+			{"error", "source.rls19.speed.invalid", field("speed_krad_kph")},
+			{"error", "source.rls19.traffic.invalid", field("traffic_day_lkw1")},
+			{"error", "source.rls19.traffic.invalid", field("traffic_night_pkw")},
+		}},
+
+		{"review", roadLine(map[string]any{"source_acoustics_review_required": true}), []finding{{"warning", "source.rls19.review_required", nil}}},
+		{"a signed-off source is done", roadLine(map[string]any{"source_acoustics_review_required": true, "source_acoustics_reviewed": true}), nil},
+		{"a sign-off that is no boolean is none", roadLine(map[string]any{"source_acoustics_review_required": true, "source_acoustics_reviewed": "true"}), []finding{{"warning", "source.rls19.review_required", nil}}},
+
+		{"a rejected source is not computed", roadLine(map[string]any{
+			"review_status": "rejected", "surface_type": "asphalt", "source_acoustics_review_required": true,
+		}), nil},
+		{"a proposed one is", roadLine(map[string]any{"review_status": "proposed", "surface_type": "asphalt"}), one("source.rls19.surface_type.invalid", value("asphalt"))},
+		{"a point source is no road", modelgeojson.Feature{
+			ID: "p", Kind: modelgeojson.FeatureKindSource, SourceType: modelgeojson.SourceTypePoint, Properties: map[string]any{"surface_type": "asphalt"},
+			GeometryType: modelgeojson.GeometryTypePoint, Coordinates: []any{550000.0, 5800000.0},
+		}, nil},
+	}
+}
+
+func parkingCases() []checkCase {
+	missing := func(name string) finding {
+		return finding{"error", "source.rls19.parking.movements.missing", modelgeojson.IssueParams{"field": name, "facility_field": propParkingFacilityType}}
+	}
+	spaces := modelgeojson.IssueParams{"field": propParkingNumSpaces}
+	lotTypeMissing := finding{"error", "source.rls19.parking.parking_type.missing", modelgeojson.IssueParams{
+		"field": propParkingType, "expected": "pkw, motorrad, lkw-omnibus",
+	}}
+
+	without := func(names ...string) map[string]any {
+		properties := completeLot(nil)
+		for _, name := range names {
+			delete(properties, name)
+		}
+
+		return properties
+	}
+
+	unreadable := []any{[]any{[]any{"x", 1.0}}}
+
+	return []checkCase{
+		{"an area with no parking property is none", parkingLot(map[string]any{"surface_type": "asphalt"}), nil},
+		{"a complete lot", parkingLot(completeLot(nil)), nil},
+		{"one property marks a lot", parkingLot(map[string]any{propParkingNumSpaces: 5.0}), []finding{
+			lotTypeMissing, missing(propParkingMovementsDay), missing(propParkingMovementsNight),
+		}},
+		{"so does one set to null", parkingLot(map[string]any{propParkingType: nil}), []finding{
+			{"error", "source.rls19.parking.num_spaces.missing", spaces},
+			lotTypeMissing, missing(propParkingMovementsDay), missing(propParkingMovementsNight),
+		}},
+		{"part of a space", parkingLot(completeLot(map[string]any{propParkingNumSpaces: 2.5})), one("source.rls19.parking.num_spaces.invalid", spaces)},
+		{"no space", parkingLot(completeLot(map[string]any{propParkingNumSpaces: 0.0})), one("source.rls19.parking.num_spaces.invalid", spaces)},
+		{"lot type", parkingLot(completeLot(map[string]any{propParkingType: "bus"})), one("source.rls19.parking.parking_type.invalid", modelgeojson.IssueParams{"value": "bus"})},
+		{"a lot type in another case is one", parkingLot(completeLot(map[string]any{propParkingType: " PKW "})), nil},
+		{"facility type", parkingLot(completeLot(map[string]any{propParkingFacilityType: "mall"})), one("source.rls19.parking.facility_type.invalid", modelgeojson.IssueParams{
+			"field": propParkingFacilityType, "value": "mall", "expected": "park-and-ride, tank-rastanlage",
+		})},
+		{"a facility type seeds the rates", parkingLot(map[string]any{
+			propParkingNumSpaces: 5.0, propParkingType: "pkw", propParkingFacilityType: "Park-and-Ride",
+		}), nil},
+		{"one rate missing", parkingLot(without(propParkingMovementsNight)), []finding{missing(propParkingMovementsNight)}},
+		{"negative rate", parkingLot(completeLot(map[string]any{propParkingMovementsDay: -1.0})), one("source.rls19.parking.movements.invalid", modelgeojson.IssueParams{"field": propParkingMovementsDay})},
+		{"two parts", multipartLot(completeLot(nil), square(550000), square(550050)), one("source.rls19.parking.geometry.multipart", modelgeojson.IssueParams{
+			"parts": 2, "field": propParkingNumSpaces,
+		})},
+		{"one part", multipartLot(completeLot(nil), square(550000)), nil},
+		{"parts that cannot be read are the geometry check's", multipartLot(completeLot(nil), square(550000), unreadable), one("geometry.multipolygon.invalid", modelgeojson.IssueParams{
+			"geometry": "MultiPolygon", "reason": "ring 0: LineString must contain at least two points",
+		})},
+		{"a rejected lot is not computed", parkingLot(map[string]any{propParkingNumSpaces: 0.0, "review_status": "rejected"}), nil},
+	}
+}
+
+func TestReportChecksTheSourcesAnRLS19RunReads(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range slices.Concat(roadCases(), parkingCases()) {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			report := Report(modelOf(tc.feature))
+
+			got := findingsOf(report)
+			// A feature whose coordinates do not parse leaves the model without
+			// any, which is not what these cases are about.
+			got = slices.DeleteFunc(got, func(f finding) bool { return f.code == "crs.no_coordinates" })
+
+			if !equalFindings(got, tc.want) {
+				t.Errorf("got  %v\nwant %v", got, tc.want)
+			}
+
+			for _, issue := range slices.Concat(report.Errors, report.Warnings) {
+				if strings.TrimSpace(issue.Message) == "" {
+					t.Errorf("%s has no message", issue.Code)
+				}
+
+				if strings.HasPrefix(issue.Code, "source.rls19.") && issue.FeatureID != tc.feature.ID {
+					t.Errorf("%s names feature %q, want %q", issue.Code, issue.FeatureID, tc.feature.ID)
+				}
+			}
+		})
+	}
+}
+
+// The report starts with Validate's own, unchanged: a save refuses what the
+// editor shows above the RLS-19 findings, and nothing else.
+func TestReportStartsWithTheFindingsOfASave(t *testing.T) {
+	t.Parallel()
+
+	bad := roadLine(map[string]any{"surface_type": "asphalt", "source_acoustics_review_required": true, "lanes": 2.0, "review_status": "maybe"})
+	model := modelOf(bad, bad)
+
+	saved := modelgeojson.Validate(model)
+	report := Report(model)
+
+	if len(saved.Errors) == 0 || len(saved.Warnings) == 0 {
+		t.Fatal("the model is meant to have findings of both levels")
+	}
+
+	encode := func(issues []modelgeojson.ValidationIssue) string {
+		encoded, err := json.Marshal(issues)
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+
+		return string(encoded)
+	}
+
+	if got, want := encode(report.Errors[:len(saved.Errors)]), encode(saved.Errors); got != want {
+		t.Errorf("errors start with %s\nwant %s", got, want)
+	}
+
+	if got, want := encode(report.Warnings[:len(saved.Warnings)]), encode(saved.Warnings); got != want {
+		t.Errorf("warnings start with %s\nwant %s", got, want)
+	}
+
+	if len(report.Errors) != len(saved.Errors)+2 || len(report.Warnings) != len(saved.Warnings)+2 {
+		t.Errorf("got %d errors and %d warnings after %d and %d", len(report.Errors), len(report.Warnings), len(saved.Errors), len(saved.Warnings))
+	}
+}
+
+func TestReportIsValidExactlyWithoutErrors(t *testing.T) {
+	t.Parallel()
+
+	// A save accepts all three; only the last has an error here.
+	for name, tc := range map[string]struct {
+		properties map[string]any
+		valid      bool
+	}{
+		"clean":   {nil, true},
+		"warning": {map[string]any{"source_acoustics_review_required": true}, true},
+		"error":   {map[string]any{"surface_type": "asphalt"}, false},
+	} {
+		model := modelOf(roadLine(tc.properties))
+
+		if !modelgeojson.Validate(model).Valid {
+			t.Errorf("%s: Validate refuses it", name)
+		}
+
+		if got := Report(model).Valid; got != tc.valid {
+			t.Errorf("%s: valid = %v, want %v", name, got, tc.valid)
+		}
+	}
+}
+
+// issueParamsFixture lists this package's codes with the shapes of their
+// params, as modelgeojson's file of the same name lists that package's.
+// frontend/src/model/backend-finding.test.ts reads both.
+var issueParamsFixture = filepath.Join("testdata", "validation-issue-params.golden.json")
+
+func TestEveryIssueCodeCarriesTheParamsOfTheFixture(t *testing.T) {
+	t.Parallel()
+
+	declared := issuecodes.InSource(t, ".")
+	shapes := make(map[string][]map[string]string)
+
+	for _, tc := range slices.Concat(roadCases(), parkingCases()) {
+		for _, issue := range slices.Concat(Report(modelOf(tc.feature)).Errors, Report(modelOf(tc.feature)).Warnings) {
+			if !strings.HasPrefix(issue.Code, "source.rls19.") {
+				continue
+			}
+
+			shape := issuecodes.ParamShape(t, issue)
+			if !slices.ContainsFunc(shapes[issue.Code], func(known map[string]string) bool { return maps.Equal(known, shape) }) {
+				shapes[issue.Code] = append(shapes[issue.Code], shape)
+			}
+		}
+	}
+
+	issuecodes.AssertTriggered(t, declared, slices.Collect(maps.Keys(shapes)))
+	golden.AssertJSONSnapshot(t, issueParamsFixture, shapes)
+}
+
+// The keys this package reads are the ones the RLS-19 run is parameterised
+// by, so a renamed parameter cannot leave a check reading nothing.
+func TestTheCheckedKeysAreTheRunsParameters(t *testing.T) {
+	t.Parallel()
+
+	known := make(map[string]bool)
+	for _, parameter := range road.Descriptor().Versions[0].Profiles[0].ParameterSchema.Parameters {
+		known[parameter.Name] = true
+	}
+
+	for _, key := range slices.Concat(speedKeys, trafficKeys, []string{keySurfaceType, keyGradientPercent}) {
+		if !known[key] {
+			t.Errorf("rls19-road has no parameter %s", key)
+		}
+	}
+}
+
+func TestLeadingNumberReadsWhatTheRunReads(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		text string
+		want float64
+	}{
+		{"50", 50},
+		{" 50 km/h", 50},
+		{"+1.5e1x", 15},
+		{"-.5", -0.5},
+		{"3.", 3},
+		{"1e", 1},
+		{"7e+", 7},
+		{"0x10", 0},
+		{"1,5", 1},
+	} {
+		if got, ok := leadingNumber(tc.text); !ok || got != tc.want {
+			t.Errorf("leadingNumber(%q) = %v, %v, want %v", tc.text, got, ok, tc.want)
+		}
+	}
+
+	for _, text := range []string{"", " ", "fast", "NaN", "Infinity", "-Infinity", "1e999", ".", "+", "e5"} {
+		if got, ok := leadingNumber(text); ok {
+			t.Errorf("leadingNumber(%q) = %v, want none", text, got)
+		}
+	}
+}
+
+func TestANumberThatIsNotFiniteIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	report := Report(modelOf(roadLine(map[string]any{"gradient_percent": math.NaN(), "road_gradient_percent": 1.0, "traffic_day_pkw": math.Inf(-1)})))
+	if got := findingsOf(report); len(got) != 0 {
+		t.Errorf("got %v, want none", got)
+	}
+}
+
+func TestReportOfAnEmptyModelIsValidates(t *testing.T) {
+	t.Parallel()
+
+	report := Report(modelgeojson.Model{ProjectCRS: "EPSG:25832"})
+	if got := findingsOf(report); report.Valid || len(got) != 1 || got[0].code != "model.empty" {
+		t.Errorf("got %v, valid %v", got, report.Valid)
+	}
+
+	if time.Since(report.CheckedAt) > time.Minute {
+		t.Errorf("checked at %v", report.CheckedAt)
+	}
+}

@@ -563,6 +563,41 @@ func placeWindowFunc(_ js.Value, args []js.Value) any {
 	}))
 }
 
+// validateModelFunc checks the workspace for the model editor.
+// Signature: (model: string, crs: string) => Promise<string> (JSON {report} or {unreadable})
+//
+// A Promise like the others, though the check runs inside its executor: on a
+// district it takes long enough that the frontend asks it of a Worker of its
+// own (validation-kernel.ts), so findings arrive while a run computes.
+func validateModelFunc(_ js.Value, args []js.Value) any {
+	if len(args) != 2 {
+		return jsReject("validateModel: expected 2 arguments (string GeoJSON model, string crs)")
+	}
+
+	model, crs := args[0].String(), args[1].String()
+
+	executor := js.FuncOf(func(_ js.Value, promArgs []js.Value) any {
+		resolve, reject := promArgs[0], promArgs[1]
+
+		out, err := wasmkernel.ValidateModel([]byte(model), crs)
+		if err != nil {
+			reject.Invoke(js.ValueOf(err.Error()))
+
+			return nil
+		}
+
+		resolve.Invoke(js.ValueOf(string(out)))
+
+		return nil
+	})
+	// Released, because this export is called on every edit for as long as the
+	// tab is open, and the function holds the whole model it was called with.
+	// The constructor has run it by the time it returns.
+	defer executor.Release()
+
+	return js.Global().Get("Promise").New(executor)
+}
+
 // splitRoadFunc splits one road source into a feature per direction group.
 // Signature: (json: string) => Promise<string> (JSON)
 //
@@ -852,6 +887,7 @@ func main() {
 	aconiq.Set("placeWindow", js.FuncOf(placeWindowFunc))
 	aconiq.Set("rectifyFacade", js.FuncOf(rectifyFacadeFunc))
 	aconiq.Set("splitRoad", js.FuncOf(splitRoadFunc))
+	aconiq.Set("validateModel", js.FuncOf(validateModelFunc))
 	// The two synchronous exports that can fail go through the rethrowing
 	// wrapper; the ones below cannot fail, so they are registered bare.
 	aconiq.Set("standards", throwingSyncExport(js.FuncOf(standardsFunc)))

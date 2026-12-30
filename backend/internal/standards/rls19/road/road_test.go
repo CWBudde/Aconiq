@@ -1236,12 +1236,12 @@ func TestComputeShielding_TallBarrier(t *testing.T) {
 // out-of-band refusal trustworthy. lookupSurfaceCorrection reports "not
 // applicable" both for a crossed-out cell and for a surface missing from the
 // table, and validateSurfaceApplicability cannot tell them apart. Adding a
-// surface to allowedSurfaceTypes without a Tabelle 4a row would therefore
+// surface to surfaceTypes without a Tabelle 4a row would therefore
 // produce the out-of-band error for a surface that has no row at all.
 func TestAllowedSurfacesAreTabulated(t *testing.T) {
 	t.Parallel()
 
-	for surface := range allowedSurfaceTypes {
+	for _, surface := range surfaceTypes {
 		if _, ok := surfaceCorrectionTable[surface]; !ok {
 			t.Errorf("surface %q is allowed by Validate but carries no Tabelle 4a/4b row", surface)
 		}
