@@ -326,6 +326,9 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- A browser draft from an earlier build that holds a `height_m` which is no number no longer makes
+  the whole model unreadable to the validator. The height is dropped when the draft is loaded, as on
+  import, so the feature that needs one gets its own finding.
 - Contours: an interval too small for a raster's level range, or a damaged raster cell such as 1e300,
   kept the export, the API request or the browser kernel busy until its memory was gone. A band that
   would be traced at more than 1,000 levels is now refused on all three, with the range and the

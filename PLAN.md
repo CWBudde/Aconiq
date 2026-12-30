@@ -2203,10 +2203,9 @@ before the pages they protect are cut apart.
       terminates it. An answer belongs to one model: older findings are shown as being checked, and
       a missing answer never reads as valid. Every edit checks the whole model (0.25 s on 7 600
       objects), so a new check has to stay cheap.
-- [ ] **A browser draft can hold a height the validator cannot read.** (2026-12-30) A file's
-      `height_m` that is no number is dropped on import, so it is a finding on its own feature; a
-      draft stored before #189 skips `normalize.ts` and shows the whole model as unreadable until
-      the file is imported again.
+- [x] **A stored draft is cleaned like an import** (#191). `loadDraft` drops a `height_m` that is no
+      number, so a draft from before #189 gets a finding on that feature instead of an unreadable
+      model. A new rule in `normalizeProperties` reaches old drafts the same way.
 - [x] **The size check measures what a page downloads** (#190). The old limit summed every chunk, so
       loading code on demand could not lower it. `scripts/bundle-budgets.mjs` now limits startup, each
       page, the largest file and the WASM kernel, with the sum as a backstop. The kernel is the
