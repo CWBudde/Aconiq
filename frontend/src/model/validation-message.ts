@@ -1,6 +1,10 @@
 import { m } from "@/i18n/messages";
 import { formatNumber } from "@/ui/format";
-import type { FacadeMovedParams, IssueContent } from "./types";
+import type {
+  CrossedRingParams,
+  FacadeMovedParams,
+  IssueContent,
+} from "./types";
 
 /**
  * The one place a validation finding becomes a sentence.
@@ -168,7 +172,7 @@ export function validationIssueText(issue: IssueContent): string {
       return m.msg_validation_geometry_line_self_intersection();
     case "geometry.polygon.self_intersection":
     case "geometry.multipolygon.self_intersection":
-      return m.msg_validation_geometry_ring_self_intersection();
+      return crossedRingText(issue.params);
 
     case "geometry.linestring.self_intersection.skipped":
     case "geometry.multilinestring.self_intersection.skipped":
@@ -256,4 +260,25 @@ function facadeMovedText(
   return "unchecked" in params
     ? sentences.unchecked({ buildingRef })
     : sentences.noEdge({ buildingRef });
+}
+
+/**
+ * An outline that crosses itself, naming the part and the hole when they are
+ * known: the save is refused for each one, and a building of twelve parts
+ * would otherwise list the same sentence for every broken one. Counted from 1
+ * for the reader.
+ */
+function crossedRingText({ polygon, ring = 0 }: CrossedRingParams): string {
+  if (polygon === undefined) {
+    return ring === 0
+      ? m.msg_validation_geometry_ring_self_intersection()
+      : m.msg_validation_geometry_hole_self_intersection({ hole: ring });
+  }
+  const part = polygon + 1;
+  return ring === 0
+    ? m.msg_validation_geometry_part_self_intersection({ part })
+    : m.msg_validation_geometry_part_hole_self_intersection({
+        part,
+        hole: ring,
+      });
 }

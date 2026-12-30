@@ -151,6 +151,26 @@ describe("backendFindingText", () => {
     );
   });
 
+  it("names the part and the hole of an outline that crosses itself", () => {
+    const text = (code: string, params: Record<string, number>) =>
+      backendFindingText({ code, params })?.text;
+    const polygon = "geometry.polygon.self_intersection";
+    const multi = "geometry.multipolygon.self_intersection";
+
+    withLocale("de");
+    expect(text(polygon, { ring: 0 })).toBe("Umriss schneidet sich selbst");
+    expect(text(polygon, { ring: 1 })).toBe(
+      "Aussparung 1 im Umriss schneidet sich selbst",
+    );
+    // Two broken parts of one building must not read the same.
+    expect(text(multi, { polygon: 8, ring: 0 })).toBe(
+      "Umriss der Teilfläche 9 schneidet sich selbst",
+    );
+    expect(text(multi, { polygon: 6, ring: 1 })).toBe(
+      "Aussparung 1 in Teilfläche 7 schneidet sich selbst",
+    );
+  });
+
   it("counts features from one", () => {
     withLocale("de");
     expect(

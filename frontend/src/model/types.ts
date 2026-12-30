@@ -62,6 +62,17 @@ export type SkippedCheckParams = { points: number; limit: number };
  * Nothing here is a number the reader would expect formatted for their locale;
  * `parts` is a count of polygon rings in a refusal, not a measurement.
  */
+/**
+ * Which ring of an outline crosses itself, counted from 0 as GeoJSON does:
+ * ring 0 is the outline, the others are its holes, and `polygon` is the part
+ * of a MultiPolygon. The Go validator sends them; `validate.ts` reports the
+ * feature alone.
+ */
+export interface CrossedRingParams {
+  polygon?: number;
+  ring?: number;
+}
+
 export interface ValidationIssueParams {
   "model.empty": NoIssueParams;
 
@@ -125,8 +136,8 @@ export interface ValidationIssueParams {
    */
   "geometry.linestring.self_intersection": NoIssueParams;
   "geometry.multilinestring.self_intersection": NoIssueParams;
-  "geometry.polygon.self_intersection": NoIssueParams;
-  "geometry.multipolygon.self_intersection": NoIssueParams;
+  "geometry.polygon.self_intersection": CrossedRingParams;
+  "geometry.multipolygon.self_intersection": CrossedRingParams;
 
   "geometry.linestring.self_intersection.skipped": SkippedCheckParams;
   "geometry.multilinestring.self_intersection.skipped": SkippedCheckParams;

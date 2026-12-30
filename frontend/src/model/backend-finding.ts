@@ -174,8 +174,11 @@ const READERS: {
   "geometry.multipolygon.invalid": coordinates,
   "geometry.linestring.self_intersection": nothing,
   "geometry.multilinestring.self_intersection": nothing,
-  "geometry.polygon.self_intersection": nothing,
-  "geometry.multipolygon.self_intersection": nothing,
+  "geometry.polygon.self_intersection": (r) => ({ ring: r.number("ring") }),
+  "geometry.multipolygon.self_intersection": (r) => ({
+    polygon: r.number("polygon"),
+    ring: r.number("ring"),
+  }),
   "geometry.linestring.self_intersection.skipped": skippedCheck,
   "geometry.multilinestring.self_intersection.skipped": skippedCheck,
   "geometry.polygon.self_intersection.skipped": skippedCheck,
