@@ -19,6 +19,13 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Added
 
+- The app checks the model with the Go validator that decides what a save accepts, run in the
+  browser as the WASM kernel's `validateModel`, in API and browser mode. The editor and the import
+  preview now also report what only a save or `aconiq validate` reported before, such as unclosed
+  rings, windows that no longer fit their facade and coordinates that do not match the CRS. Findings
+  arrive a moment after an edit; Start and the import wait for them. A model that could not be
+  checked is shown as such: a browser-mode run is then blocked, a run on a server is not. What a
+  save accepts is unchanged.
 - Validation findings carry `params`, the values their message interpolates, beside the unchanged
   `code` and `message`: in the API's `ValidationIssue`, the facade elevation and the saved
   validation report. The save dialog and the facade view use them to show a finding in the

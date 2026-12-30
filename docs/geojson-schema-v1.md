@@ -296,11 +296,8 @@ receiver's position, the window's `Point` moves with the key: to its centre on
 the new edge. It moves no window down, so one above its building stays for a
 person to correct.
 
-The map checks a window's properties and geometry itself, so `window.invalid`
-and `window.geometry.invalid` show before a save. The four warnings measure
-the window against its edge in the metric frame, which only the Go code
-holds: browser mode meets them when its facade run hands the model to the
-WASM kernel, which refuses in the CLI's words.
+The model editor shows all six before a save, in both modes: it checks the
+model through the WASM kernel, with the code `aconiq validate` runs.
 
 No standard computes over a window. `aconiq run --receiver-mode facade` places
 one point per sensitive window that is not `rejected`, in place of the station

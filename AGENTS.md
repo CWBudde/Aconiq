@@ -15,7 +15,7 @@ Do not restate status here, and do not infer it from this file. Read `PLAN.md`.
 Aconiq is an environmental noise modeling system: CLI-first, offline-first, deterministic, with auditable runs. Two build targets exist:
 
 - `backend/` — Go. The CLI (`cmd/aconiq`), a local HTTP API, the compute engine, the standards modules and the reporting/export stack. This is the primary artifact.
-- `frontend/` — React 19 + TypeScript + Vite + Bun + shadcn/ui + MapLibre. It is built, linted, type-checked and tested by `just fe-ci` and by `.github/workflows/frontend-ci.yml`. It talks to the local API, and can alternatively run against a WebAssembly kernel built from `backend/cmd/wasm`.
+- `frontend/` — React 19 + TypeScript + Vite + Bun + shadcn/ui + MapLibre. It is built, linted, type-checked and tested by `just fe-ci` and by `.github/workflows/frontend-ci.yml`. It talks to the local API, and can alternatively run against a WebAssembly kernel built from `backend/cmd/wasm`. In both modes that kernel is what checks the model, so every build and dev server needs it.
 
 ## Commands
 
@@ -62,7 +62,7 @@ All common tasks are orchestrated via [`just`](https://github.com/casey/just) fr
 
 ### Frontend
 
-`just fe-install`, `fe-dev`, `fe-build`, `fe-typecheck`, `fe-lint`, `fe-lint-fix`, `fe-test`, `fe-test-coverage`, `fe-coverage-report`, `fe-e2e`, `fe-bundle-check`, `fe-api` / `fe-api-check`, and `fe-ci` (api contract + typecheck + lint + test + build + bundle-check). `just fe-build-wasm` builds the frontend in WASM-only mode.
+`just fe-install`, `fe-dev`, `fe-build`, `fe-typecheck`, `fe-lint`, `fe-lint-fix`, `fe-test`, `fe-test-coverage`, `fe-coverage-report`, `fe-e2e`, `fe-bundle-check`, `fe-api` / `fe-api-check`, and `fe-ci` (api contract + typecheck + lint + test + build + bundle-check). `just fe-build-wasm` builds the frontend in WASM-only mode. Every recipe that builds, serves or tests the app builds the kernel first, which takes the Go toolchain; `vite build` refuses to run without it.
 
 `just fe-e2e` always starts its own dev server and fails if its port, 5174, is taken; `E2E_PORT=5188 just fe-e2e` moves it.
 
@@ -117,8 +117,8 @@ PLAN.md           Roadmap and the single status source
 
 `window.aconiq` exposes `rls19Road`, `rls19RoadShard`, `rls19RoadGrid`, `estimate`, `transform`,
 `maskFootprints`, `facadeReceivers`, `customReceivers`, `reviewSources`, `facadeElevation`,
-`placeWindow`, `rectifyFacade`, `splitRoad`, `standards`, `contours`, `loadTerrain`,
-`clearTerrain`, `defaultConfig`, `health` and `projectStatus`. Fourteen of those carry contracts
+`placeWindow`, `rectifyFacade`, `splitRoad`, `validateModel`, `standards`, `contours`, `loadTerrain`,
+`clearTerrain`, `defaultConfig`, `health` and `projectStatus`. Fifteen of those carry contracts
 worth knowing before writing browser-mode code:
 
 - **`rls19RoadGrid`** is the export an automatic-grid run uses. The request names its receivers as
@@ -216,6 +216,20 @@ worth knowing before writing browser-mode code:
   refusals. It refuses a geographic CRS, so
   `@/model/split-road` sends the road in the compute CRS and moves the answer back into the
   store's, as `@/facade/place-window` does. The frontend must not offset a road of its own.
+- **`validateModel(model, crs)`** is where every finding of the model editor comes from, in both
+  modes; there is no HTTP route for it. `model` is the payload a save sends (`modelToGeoJSON`, the
+  calculation area included) and `crs` the store's CRS. It answers `{report}`, or `{unreadable}`
+  in the save's words for a model no save could read; a rejection means the kernel gave no answer.
+  The report is `modelcheck.Report`: `modelgeojson.Validate`, which alone decides what a save, the
+  API and `aconiq validate` accept, followed by the `source.rls19.*` input checks, which only the
+  editor shows. Keep them apart: a half-filled Parkplatz is a finding and still a model a project
+  may hold. The frontend asks it of a Worker of its own (`@/wasm/validation-kernel`), because the
+  compute Worker is busy for a whole run and terminated when one is cancelled, and reads it through
+  `useModelValidation`. An answer is about one model: until it is in, the state is `checking` with
+  the findings from before the change, and a check that failed is `unchecked`; neither is ever
+  shown as valid. Starting a run waits for the answer. Without one a server run may still start,
+  because `aconiq run` validates what it loads, and a browser run may not. The frontend must not
+  grow a validation rule of its own.
 - **`rectifyFacade`** solves the homography that draws a facade photo onto that view, from the
   four corners clicked in it and where they are in the facade's frame, through
   `facadeset.Rectify` — the code `POST /api/v1/facades/rectify` answers from, and the solve
@@ -233,7 +247,7 @@ worth knowing before writing browser-mode code:
   same pair `modules.Projection` records — and is refused without it rather than answered from
   a grid queried in the wrong CRS. `terrain.InComputeCRS` is the wrapper both targets use.
 
-The logic behind all four lives in `internal/wasmkernel`, which carries **no build tag** so that a
+The logic behind them lives in `internal/wasmkernel`, which carries **no build tag** so that a
 host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and has no tests.
 
 ### Go Package Structure (`backend/internal/`)
@@ -266,8 +280,10 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 | `io/projectfs/`             | Project folder store (JSON manifest in `.noise/project.json`)                                                        |
 | `io/soundplanimport/`       | SoundPLAN project bundle import (geometry, terrain, rail ops, grids, absolute results)                               |
 | `mcpserver/`                | MCP tools as thin adapters over the `httpv1` handler, in process; the write gate, `confirm` and the audit log        |
+| `modelcheck/`               | What the model editor reports: `modelgeojson.Validate`, then the RLS-19 input checks a save does not make            |
 | `qa/acceptance/`            | Acceptance fixture catalog and hook registry, with per-standard runners (`rls19_test20/`, `schall03/`)               |
 | `qa/golden/`                | Golden snapshot helper                                                                                               |
+| `qa/issuecodes/`            | Scans a package's source for the finding codes it can report, for the fixtures the frontend's sentences are held to  |
 | `report/contour/`           | Marching squares and contour reprojection — below the CLI, the kernel and `httpv1`, which all call it                |
 | `report/export/`            | Export formats: GeoTIFF, COG, GeoPackage, contour GeoJSON/GPKG, and the format matrix                                |
 | `report/reporting/`         | Offline report generation: `report-context.json`, `report.md`, `report.html`, `report.typ`, optional PDF             |

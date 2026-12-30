@@ -197,8 +197,8 @@ Phase F tracks it.
 
 The frontend numbers are measured **with the WASM kernel built** and
 `ACONIQ_REQUIRE_WASM=1`, exactly as the `frontend-coverage` job runs. Without the
-kernel the four parity suites skip, `src/wasm/` and much of `browser-backend.ts`
-leave the covered set, and the percentage drops — a floor measured one way and
+kernel the suites that show validation findings fail, the four parity suites
+skip, `src/wasm/` and much of `browser-backend.ts` leave the covered set, and the percentage drops — a floor measured one way and
 enforced the other is a floor that moves on its own.
 
 "The kernel" is **two** files, and `kernel-node.ts` needs both:
