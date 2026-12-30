@@ -1,87 +1,58 @@
 #!/usr/bin/env node
 /**
- * Bundle size budget check.
+ * Holds the build in dist/ to the limits in bundle-budgets.mjs, which also says
+ * what is measured and why.
  *
- * Budgets are expressed in **gzipped** bytes, which is what a browser actually
- * downloads. The previous raw-byte budgets failed on every real build: the map
- * chunk is 1 182 KB raw against a 750 KB limit, but only 314 KB over the wire —
- * maplibre-gl and terra-draw minify poorly and compress well, so the raw figure
- * measured the wrong thing and `bun run bundle-check` (and `just ci` through
- * `fe-ci`) could not pass.
- *
- * Level-6 gzip via node's zlib matches the figures Vite prints after a build,
- * so the two agree.
+ * Level-6 gzip via node's zlib matches the figures Vite prints after a build.
  *
  * Usage: node scripts/check-bundle-size.mjs
  * Or via justfile: just fe-bundle-check
  */
-import { readdirSync, readFileSync } from "fs";
+import { existsSync, readdirSync, readFileSync } from "fs";
 import { join } from "path";
+import { fileURLToPath } from "url";
 import { gzipSync } from "zlib";
 
-const DIST_DIR = new URL("../dist/assets", import.meta.url).pathname;
+import { measure } from "./bundle-budgets.mjs";
 
-// Headroom over the current build (map chunk 314 KB gz, total 510 KB gz across
-// 22 chunks) is roughly 25 %: enough that an ordinary feature does not trip the
-// gate, tight enough that pulling in another map-sized dependency does.
-const CHUNK_LIMIT_GZIP_KB = 400; // single chunk soft limit
-const TOTAL_LIMIT_GZIP_KB = 650; // total JS hard limit
+const DIST_DIR = fileURLToPath(new URL("../dist", import.meta.url));
+const MANIFEST = join(DIST_DIR, ".vite", "manifest.json");
+const KERNEL = join(DIST_DIR, "aconiq.wasm");
 
-let totalGzipBytes = 0;
-let failed = false;
+function gzipKb(file) {
+  return gzipSync(readFileSync(file)).length / 1024;
+}
 
-let files;
-try {
-  files = readdirSync(DIST_DIR);
-} catch {
+if (!existsSync(MANIFEST)) {
   console.error(
-    "dist/assets not found. Run `just fe-build` before checking bundle size.",
+    "dist/.vite/manifest.json not found. Run `just fe-build` before checking bundle size.",
   );
   process.exit(1);
 }
 
-const jsFiles = files.filter((f) => f.endsWith(".js"));
-if (jsFiles.length === 0) {
-  console.error("No JS files found in dist/assets/");
-  process.exit(1);
-}
-
-const rows = jsFiles.map((file) => {
-  const raw = readFileSync(join(DIST_DIR, file));
-  return {
-    file,
-    rawKb: raw.length / 1024,
-    gzipKb: gzipSync(raw).length / 1024,
-  };
-});
-rows.sort((a, b) => b.gzipKb - a.gzipKb);
-
-for (const { file, rawKb, gzipKb } of rows) {
-  totalGzipBytes += gzipKb;
-  const over = gzipKb > CHUNK_LIMIT_GZIP_KB;
-  if (over) failed = true;
-  console.log(
-    `  ${(over ? "OVER LIMIT" : "ok").padEnd(10)} ${gzipKb.toFixed(1).padStart(8)} KB gz  ` +
-      `(${rawKb.toFixed(1).padStart(8)} KB raw)  ${file}`,
-  );
-}
-
-console.log(
-  `\n  Total JS: ${totalGzipBytes.toFixed(1)} KB gzipped ` +
-    `(limit ${String(TOTAL_LIMIT_GZIP_KB)} KB, per-chunk limit ${String(CHUNK_LIMIT_GZIP_KB)} KB)`,
+const sizes = Object.fromEntries(
+  readdirSync(join(DIST_DIR, "assets"))
+    .filter((name) => name.endsWith(".js"))
+    .map((name) => [`assets/${name}`, gzipKb(join(DIST_DIR, "assets", name))]),
 );
 
-if (totalGzipBytes > TOTAL_LIMIT_GZIP_KB) {
-  console.error(
-    `\nFAIL: Total gzipped JS exceeds ${String(TOTAL_LIMIT_GZIP_KB)} KB budget.`,
+const { rows, problems } = measure({
+  manifest: JSON.parse(readFileSync(MANIFEST, "utf8")),
+  sizes,
+  kernel: existsSync(KERNEL) ? gzipKb(KERNEL) : null,
+});
+
+console.log("Gzipped KB; a page includes the startup chunks.\n");
+for (const { label, size, limit } of rows) {
+  console.log(
+    `  ${(size > limit ? "OVER LIMIT" : "ok").padEnd(10)} ` +
+      `${size.toFixed(1).padStart(8)} of ${String(limit).padStart(4)}  ${label}`,
   );
-  failed = true;
 }
 
-if (failed) {
-  console.error(
-    "\nBundle size check failed. Review chunk splitting or reduce dependencies.",
-  );
+if (problems.length > 0) {
+  console.error("\nBundle size check failed:");
+  for (const problem of problems) console.error(`  - ${problem}`);
   process.exit(1);
 }
 

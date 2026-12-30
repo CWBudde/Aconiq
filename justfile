@@ -352,7 +352,7 @@ fe-test-coverage: wasm-build fe-i18n
 fe-coverage-report:
     cd frontend && bun run scripts/coverage-report.mjs --out ../code-coverage-results-frontend.md
 
-# Check JS bundle size budgets (requires a prior fe-build)
+# Check what each page and the WASM kernel download (requires a prior fe-build)
 fe-bundle-check:
     node frontend/scripts/check-bundle-size.mjs
 

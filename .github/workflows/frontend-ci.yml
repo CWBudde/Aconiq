@@ -83,7 +83,7 @@ jobs:
         working-directory: frontend
         run: bun run build
 
-      # Budgets are gzipped, so they only mean anything against a real build.
+      # Per page and gzipped (scripts/bundle-budgets.mjs), so it needs a real build.
       - name: Bundle size budget
         working-directory: frontend
         run: bun run bundle-check

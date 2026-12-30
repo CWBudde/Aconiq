@@ -64,6 +64,8 @@ All common tasks are orchestrated via [`just`](https://github.com/casey/just) fr
 
 `just fe-install`, `fe-dev`, `fe-build`, `fe-typecheck`, `fe-lint`, `fe-lint-fix`, `fe-test`, `fe-test-coverage`, `fe-coverage-report`, `fe-e2e`, `fe-bundle-check`, `fe-api` / `fe-api-check`, and `fe-ci` (api contract + typecheck + lint + test + build + bundle-check). `just fe-build-wasm` builds the frontend in WASM-only mode. Every recipe that builds, serves or tests the app builds the kernel first, which takes the Go toolchain; `vite build` refuses to run without it.
 
+`just fe-bundle-check` holds a build to gzipped size limits per page (startup chunks plus the page's static imports), for the WASM kernel and, as a backstop, for all JavaScript. The limits and the rule for raising one are in `frontend/scripts/bundle-budgets.mjs`; a new page needs an entry there.
+
 `just fe-e2e` always starts its own dev server and fails if its port, 5174, is taken; `E2E_PORT=5188 just fe-e2e` moves it.
 
 `frontend/src/api/schema.ts` is generated from the API's OpenAPI document by `frontend/scripts/generate-api-client.mjs`, which exports the spec with `go run ./cmd/aconiq openapi` and never stores it. `just fe-api` rewrites the file; `just fe-api-check` regenerates into a temp file and fails on the diff, which is the gate in `fe-ci`. Do not hand-edit that file — put the change in the `backend/internal/api/httpv1/openapi_<area>.go` file for that route area (shared pieces live in `openapi.go`) and regenerate. The hand-written half of the contract lives in `frontend/src/api/client.ts`.
