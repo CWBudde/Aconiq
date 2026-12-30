@@ -2207,8 +2207,10 @@ before the pages they protect are cut apart.
       `height_m` that is no number is dropped on import, so it is a finding on its own feature; a
       draft stored before #189 skips `normalize.ts` and shows the whole model as unreadable until
       the file is imported again.
-- [ ] **The JavaScript budget is nearly spent.** (2026-12-30) 649.5 of 650 KB gzipped after #189, so
-      the next frontend feature needs a split or a deliberate new limit.
+- [x] **The size check measures what a page downloads** (#190). The old limit summed every chunk, so
+      loading code on demand could not lower it. `scripts/bundle-budgets.mjs` now limits startup, each
+      page, the largest file and the WASM kernel, with the sum as a backstop. The kernel is the
+      largest download by far (1,767 KB gzipped, 2,016 when built with Go 1.27).
 - [x] **The WASM kernel runs off the main thread** (#82). A module
       Worker behind an RPC client, time-sized progress chunks, cancellation by terminating
       the worker. Three constraints stay live for anything built on it. A progress channel has to

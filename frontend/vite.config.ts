@@ -79,5 +79,8 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: true,
+    // Which chunk imports which: scripts/check-bundle-size.mjs reads it to work
+    // out what each page downloads.
+    manifest: true,
   },
 });
