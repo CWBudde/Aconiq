@@ -132,7 +132,6 @@ levels breaking, so these belong together, ideally before or with the first tag:
 
 **Behaviour and API**
 
-- Whether a deleted run's export bundle keeps addressable artifact refs (P8, Phase D).
 - An uncovered DTM query reads 0 m in RLS-19 on both targets; keep it or refuse like Schall 03
   (P2). Either way both targets move in one commit.
 - Validation from the Go kernel plus `POST /api/v1/validate`, and whether to run it per keystroke
@@ -1932,20 +1931,13 @@ before the pages they protect are cut apart.
       are one fact spelled twice, and a mark that touched the box would make the virtualizer
       mismeasure. **The arrival must not be decided before the table loads**: `useReceiverTable`
       answers `undefined` first, and recording "not in this table" from that is permanent.
-- [ ] **A deleted run takes its export artifact refs with it.** `dropRunArtifacts`
-      (`io/projectfs/deleterun.go`) removes every ref belonging to the run and reports the
-      `export.`-prefixed paths as `retained_paths` — the bytes survive, the manifest entries do
-      not. That is deliberate and predates the format artifacts, but it now means a GeoTIFF the map
-      could read becomes unreachable the moment its run is deleted, because an `ArtifactRef` id is
-      the only handle `GET /api/v1/artifacts/{id}/content` takes. Decide whether a delivered
-      bundle should keep addressable refs; do not change it as a side effect of the map work.
-      (2026-09-19) — still open, and re-checked rather than inherited: the claim holds exactly.
-      `dropRunArtifacts` never appends a matching ref to `kept`, export or not, and
-      `handleArtifactContent` scans `proj.Artifacts` for the id with no path or kind fallback, so
-      the 404 is certain. One correction to the wording above: **the test is on `ref.Kind`, not on
-      the path** — `exportArtifactKindPrefix` is deliberate, because `aconiq export --out` writes
-      bundles anywhere and a path test would recognise only the ones that landed in the default
-      directory. The affected kinds are the six `export.format_*` ones.
+- [x] **A deleted run takes its export artifact refs with it: decided, and it stays that way**
+      (owner, 2026-12-30). The exported files stay on disk and the delete names their paths in
+      `retained_paths`; `GET /api/v1/artifacts/{id}/content` answers 404 for them. Nothing in the
+      app lists the files of a deleted run, so a kept ref would serve only a caller who had noted
+      its id. Serving them would take a list of leftover exports in the API and on the export page,
+      which is a feature of its own. The test is on `ref.Kind`, not on the path, because
+      `aconiq export --out` writes bundles anywhere.
 - [x] **An OSM import saves, and the geometry check answers the same in every CRS**
       (2026-09-20, #76). Four constraints stay live; the reasoning is in that PR's commit message.
       **`orientation`'s tolerance is relative, and must stay relative.** It compared a cross product
@@ -2112,14 +2104,15 @@ before the pages they protect are cut apart.
       `Punktquelle`) are not shortenings of `Schallquelle`** and stay. The counts this file used to
       quote were stale, and the register was informal in four strings, not three —
       `msg_api_endpoint_help` was missed by a grep for du-forms, as the others were.
-- [ ] **The backend's own findings are still English.** `ui/save-status.tsx` renders
-      `APIValidationIssue.message` from `POST /api/v1/model`, and
-      `backend/internal/geo/modelgeojson/types.go` carries the same message-only shape the frontend
-      just left: `Code`, `Message`, `FeatureID` and no parameters. Giving it `{code, params}` means
-      ~28 more codes, a change to the API schema and the OpenAPI document, and a second catalogue
-      block — about 7 of those codes overlap the frontend's, and the messages differ even there
-      ("Building requires height_m" against "building feature requires height_m"), so the two
-      vocabularies are a partial mirror rather than one list.
+- [x] **The backend's findings read in the reader's language** (#187). A
+      `modelgeojson.ValidationIssue` carries `params` beside its unchanged `message`, and the save
+      dialog and the facade view word it from the catalogue. Three constraints stay live.
+      **A new code or param needs its reader and its sentences**: the Go test follows every code in
+      the package's source into `testdata/validation-issue-params.golden.json`, and
+      `model/backend-finding.test.ts` holds both locales to that file.
+      **`reason` is English on purpose**: a parser's own words, shown below the sentence and marked
+      `lang="en"`, never enumerated or translated. **A finding the catalogue cannot word keeps the
+      server's English message in the save dialog**, so nothing that refused a save disappears.
 - [x] **The run dialog stopped speaking two languages, and a unit stopped being part of a name**
       (#84). `ui/components/unit-input.tsx` puts the unit on the control; `run/parameter-meta.ts`
       gained `parameterLabel` and `parameterDescription`, `run/standards-meta.ts`
@@ -2202,6 +2195,10 @@ before the pages they protect are cut apart.
       addresses positions. `@maplibre/maplibre-gl-style-spec` is now an explicit devDependency and
       `map/layers.test.ts` runs the review filter through MapLibre's own evaluator; every other
       data-driven filter and paint expression in `layers.ts` can be tested the same way.
+- [ ] **The browser tests can test another app.** `playwright.config.ts` reuses whatever server
+      already listens on port 5174 (`reuseExistingServer`), so another project's dev server there
+      fails the suite with timeouts that name no cause. Check that the page served is Aconiq, or
+      start the suite's own server always.
 - [ ] **The frontend validator is a second code list, and it has drifted once already.**
       (2026-09-20) `model/validate.ts` and `geo/modelgeojson/validate.go` are two hand-maintained
       vocabularies with no generator between them — `schema.ts` types `ValidationIssue.code` as an

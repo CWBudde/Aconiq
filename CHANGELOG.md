@@ -19,6 +19,10 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Added
 
+- Validation findings carry `params`, the values their message interpolates, beside the unchanged
+  `code` and `message`: in the API's `ValidationIssue`, the facade elevation and the saved
+  validation report. The save dialog and the facade view use them to show a finding in the
+  interface's language, with the validator's own English reason below it where there is one.
 - `aconiq serve --allowed-hosts` accepts further host names or IP addresses in the `Host` header, so
   `--listen 0.0.0.0:8080` can be reached from other machines. Repeat the flag per host; wildcards,
   URLs and ports are refused. Without it nothing changes. A listed host is not a CORS origin; use
