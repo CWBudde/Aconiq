@@ -1,0 +1,339 @@
+{
+  "barrier.geometry.invalid": [
+    {}
+  ],
+  "barrier.height.invalid": [
+    {}
+  ],
+  "barrier.height.required": [
+    {}
+  ],
+  "building.geometry.invalid": [
+    {}
+  ],
+  "building.height.invalid": [
+    {}
+  ],
+  "building.height.required": [
+    {}
+  ],
+  "building.levels.disagrees": [
+    {
+      "height_m": "number",
+      "levels": "number",
+      "max_storey_height_m": "number",
+      "min_storey_height_m": "number",
+      "storey_height_m": "number"
+    },
+    {
+      "edge": "number",
+      "levels": "number",
+      "part": "number",
+      "ring": "number",
+      "rows": "number"
+    }
+  ],
+  "calcarea.geometry.invalid": [
+    {}
+  ],
+  "crs.missing": [
+    {}
+  ],
+  "crs.no_coordinates": [
+    {}
+  ],
+  "crs.possible_mismatch": [
+    {
+      "crs": "string"
+    }
+  ],
+  "crs.range.mismatch": [
+    {
+      "crs": "string",
+      "max_x": "number",
+      "max_y": "number",
+      "min_x": "number",
+      "min_y": "number"
+    }
+  ],
+  "facade.windows.no_candidate": [
+    {
+      "edge": "number",
+      "part": "number",
+      "ring": "number",
+      "windows": "number"
+    }
+  ],
+  "feature.id.duplicate": [
+    {}
+  ],
+  "feature.id.required": [
+    {
+      "index": "number"
+    }
+  ],
+  "feature.kind.invalid": [
+    {
+      "expected": "string"
+    }
+  ],
+  "geometry.linestring.invalid": [
+    {
+      "geometry": "string",
+      "reason": "string"
+    }
+  ],
+  "geometry.linestring.self_intersection": [
+    {}
+  ],
+  "geometry.linestring.self_intersection.skipped": [
+    {
+      "limit": "number",
+      "points": "number"
+    }
+  ],
+  "geometry.multilinestring.invalid": [
+    {
+      "geometry": "string",
+      "reason": "string"
+    }
+  ],
+  "geometry.multilinestring.self_intersection": [
+    {}
+  ],
+  "geometry.multilinestring.self_intersection.skipped": [
+    {
+      "limit": "number",
+      "points": "number"
+    }
+  ],
+  "geometry.multipoint.invalid": [
+    {
+      "geometry": "string",
+      "reason": "string"
+    }
+  ],
+  "geometry.multipolygon.invalid": [
+    {
+      "geometry": "string",
+      "reason": "string"
+    }
+  ],
+  "geometry.multipolygon.self_intersection": [
+    {
+      "polygon": "number",
+      "ring": "number"
+    }
+  ],
+  "geometry.multipolygon.self_intersection.skipped": [
+    {
+      "limit": "number",
+      "points": "number"
+    }
+  ],
+  "geometry.point.invalid": [
+    {
+      "geometry": "string",
+      "reason": "string"
+    }
+  ],
+  "geometry.polygon.invalid": [
+    {
+      "geometry": "string",
+      "reason": "string"
+    }
+  ],
+  "geometry.polygon.self_intersection": [
+    {
+      "ring": "number"
+    }
+  ],
+  "geometry.polygon.self_intersection.skipped": [
+    {
+      "limit": "number",
+      "points": "number"
+    }
+  ],
+  "geometry.type.unsupported": [
+    {
+      "geometry": "string"
+    }
+  ],
+  "groundzone.factor.invalid": [
+    {}
+  ],
+  "groundzone.factor.required": [
+    {}
+  ],
+  "groundzone.geometry.invalid": [
+    {}
+  ],
+  "model.calc_area.duplicate": [
+    {
+      "first_id": "string"
+    }
+  ],
+  "model.empty": [
+    {}
+  ],
+  "receiver.facade.invalid": [
+    {
+      "field": "string",
+      "reason": "string"
+    }
+  ],
+  "receiver.facade.moved": [
+    {
+      "building_ref": "string",
+      "edge": "number",
+      "from_offset_m": "number",
+      "from_x": "number",
+      "from_y": "number",
+      "part": "number",
+      "ring": "number",
+      "to_offset_m": "number",
+      "to_x": "number",
+      "to_y": "number",
+      "tolerance_m": "number"
+    },
+    {
+      "building_ref": "string",
+      "edge": "number",
+      "part": "number",
+      "ring": "number"
+    },
+    {
+      "building_ref": "string",
+      "edge": "number",
+      "part": "number",
+      "reason": "string",
+      "ring": "number"
+    }
+  ],
+  "receiver.facade.unresolved": [
+    {
+      "building_ref": "string"
+    }
+  ],
+  "receiver.geometry.invalid": [
+    {}
+  ],
+  "receiver.height.invalid": [
+    {}
+  ],
+  "receiver.height.required": [
+    {}
+  ],
+  "source.geometry.mismatch": [
+    {
+      "geometry": "string",
+      "source_type": "string"
+    }
+  ],
+  "source.lanes.ignored": [
+    {}
+  ],
+  "source.review.invalid": [
+    {
+      "field": "string",
+      "reason": "string"
+    }
+  ],
+  "source.type.invalid": [
+    {}
+  ],
+  "source.type.required": [
+    {}
+  ],
+  "window.facade.moved": [
+    {
+      "building_ref": "string",
+      "edge": "number",
+      "from_offset_m": "number",
+      "from_x": "number",
+      "from_y": "number",
+      "part": "number",
+      "ring": "number",
+      "to_offset_m": "number",
+      "to_x": "number",
+      "to_y": "number",
+      "tolerance_m": "number"
+    },
+    {
+      "building_ref": "string",
+      "crs": "string",
+      "edge": "number",
+      "from_offset_m": "number",
+      "from_x": "number",
+      "from_y": "number",
+      "part": "number",
+      "ring": "number",
+      "to_offset_m": "number",
+      "to_x": "number",
+      "to_y": "number",
+      "tolerance_m": "number"
+    },
+    {
+      "building_ref": "string",
+      "edge": "number",
+      "part": "number",
+      "ring": "number"
+    },
+    {
+      "building_ref": "string",
+      "crs": "string",
+      "edge": "number",
+      "part": "number",
+      "ring": "number"
+    },
+    {
+      "building_ref": "string",
+      "edge": "number",
+      "part": "number",
+      "reason": "string",
+      "ring": "number"
+    },
+    {
+      "building_ref": "string",
+      "crs": "string",
+      "edge": "number",
+      "part": "number",
+      "reason": "string",
+      "ring": "number"
+    }
+  ],
+  "window.facade.unresolved": [
+    {
+      "building_ref": "string"
+    }
+  ],
+  "window.frame.above_building": [
+    {
+      "building_height_m": "number",
+      "building_ref": "string",
+      "head_m": "number",
+      "height_m": "number",
+      "sill_z_m": "number"
+    }
+  ],
+  "window.frame.outside": [
+    {
+      "building_ref": "string",
+      "edge": "number",
+      "facade_length_m": "number",
+      "part": "number",
+      "ring": "number",
+      "u_m": "number",
+      "width_m": "number"
+    }
+  ],
+  "window.geometry.invalid": [
+    {}
+  ],
+  "window.invalid": [
+    {
+      "field": "string",
+      "reason": "string"
+    }
+  ]
+}

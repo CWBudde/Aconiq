@@ -198,11 +198,14 @@ func damagedModelError(err error) error {
 //
 // Facade names the facade of the building FeatureID names, for a finding
 // about one facade (facade.windows.no_candidate), so a client need not parse
-// the message to find it.
+// the message to find it. Params are the values the message interpolates
+// (modelgeojson.IssueParams), so a client can word the finding in its reader's
+// language.
 type validationIssueResponse struct {
 	Code      string               `json:"code"`
 	FeatureID string               `json:"feature_id,omitempty"`
 	Facade    *issueFacadeResponse `json:"facade,omitempty"`
+	Params    map[string]any       `json:"params,omitempty"`
 	Message   string               `json:"message"`
 }
 
@@ -413,6 +416,7 @@ func validationIssuesResponse(issues []modelgeojson.ValidationIssue) []validatio
 			Code:      issue.Code,
 			FeatureID: issue.FeatureID,
 			Facade:    issueFacadeOf(issue.Facade),
+			Params:    issue.Params,
 			Message:   issue.Message,
 		})
 	}

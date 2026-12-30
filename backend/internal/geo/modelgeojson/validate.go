@@ -24,7 +24,7 @@ func Validate(model Model) ValidationReport {
 	}
 
 	if len(model.Features) == 0 {
-		addError(&report, "model.empty", "", "feature collection contains no features")
+		addError(&report, "model.empty", "", "feature collection contains no features", nil)
 		report.Valid = false
 
 		return report
@@ -41,10 +41,10 @@ func Validate(model Model) ValidationReport {
 	for i, feature := range model.Features {
 		fid := strings.TrimSpace(feature.ID)
 		if fid == "" {
-			addError(&report, "feature.id.required", "", fmt.Sprintf("feature[%d] is missing required id", i))
+			addError(&report, "feature.id.required", "", fmt.Sprintf("feature[%d] is missing required id", i), IssueParams{"index": i})
 		} else {
 			if _, exists := ids[fid]; exists {
-				addError(&report, "feature.id.duplicate", fid, "feature id must be unique")
+				addError(&report, "feature.id.duplicate", fid, "feature id must be unique", nil)
 			}
 
 			ids[fid] = struct{}{}
@@ -91,7 +91,7 @@ func (t *calcAreaTracker) observe(feature Feature, featureID string, report *Val
 		addError(report, "model.calc_area.duplicate", featureID, fmt.Sprintf(
 			"model carries more than one %s feature (the first is %q); a run has exactly one receiver grid extent",
 			FeatureKindCalcArea, t.firstID,
-		))
+		), IssueParams{"first_id": t.firstID})
 
 		return
 	}
@@ -118,9 +118,9 @@ func featureKind(feature Feature) string {
 //
 // A window's size is its frame property; its Point marks the window centre on
 // the facade, for the map only.
-var geometryOnlyKinds = map[string]string{
-	FeatureKindCalcArea: GeometryTypePolygon,
-	FeatureKindWindow:   GeometryTypePoint,
+var geometryOnlyKinds = map[string]struct{ geometry, geometryCode string }{
+	FeatureKindCalcArea: {geometry: GeometryTypePolygon, geometryCode: "calcarea.geometry.invalid"},
+	FeatureKindWindow:   {geometry: GeometryTypePoint, geometryCode: "window.geometry.invalid"},
 }
 
 func validateFeature(feature Feature, report *ValidationReport) []point2 {
@@ -135,19 +135,19 @@ func validateFeature(feature Feature, report *ValidationReport) []point2 {
 		validateHeightM(feature.HeightM, id, FeatureKindBuilding, report)
 
 		if !isOneOf(geomType, GeometryTypePolygon, GeometryTypeMultiPolygon) {
-			addError(report, "building.geometry.invalid", id, "building geometry must be Polygon or MultiPolygon")
+			addError(report, "building.geometry.invalid", id, "building geometry must be Polygon or MultiPolygon", nil)
 		}
 	case FeatureKindBarrier:
 		validateHeightM(feature.HeightM, id, FeatureKindBarrier, report)
 
 		if !isOneOf(geomType, GeometryTypeLineString, GeometryTypeMultiLineString) {
-			addError(report, "barrier.geometry.invalid", id, "barrier geometry must be LineString or MultiLineString")
+			addError(report, "barrier.geometry.invalid", id, "barrier geometry must be LineString or MultiLineString", nil)
 		}
 	case FeatureKindReceiver:
 		validateHeightM(feature.HeightM, id, FeatureKindReceiver, report)
 
 		if geomType != GeometryTypePoint {
-			addError(report, "receiver.geometry.invalid", id, "receiver geometry must be Point")
+			addError(report, "receiver.geometry.invalid", id, "receiver geometry must be Point", nil)
 		}
 	case FeatureKindGroundZone:
 		validateGroundFactor(feature, report)
@@ -156,18 +156,19 @@ func validateFeature(feature Feature, report *ValidationReport) []point2 {
 		// the UI cannot draw, and accepting one now fixes how its parts
 		// combine before anything needs them to.
 		if geomType != GeometryTypePolygon {
-			addError(report, "groundzone.geometry.invalid", id, "ground-zone geometry must be Polygon")
+			addError(report, "groundzone.geometry.invalid", id, "ground-zone geometry must be Polygon", nil)
 		}
 	default:
 		want, ok := geometryOnlyKinds[kind]
 		if !ok {
-			addError(report, "feature.kind.invalid", id, "kind must be one of "+strings.Join(FeatureKinds, "|"))
+			addError(report, "feature.kind.invalid", id, "kind must be one of "+strings.Join(FeatureKinds, "|"),
+				IssueParams{"expected": strings.Join(FeatureKinds, ", ")})
 
 			break
 		}
 
-		if geomType != want {
-			addError(report, strings.ReplaceAll(kind, "-", "")+".geometry.invalid", id, kind+" geometry must be "+want)
+		if geomType != want.geometry {
+			addError(report, want.geometryCode, id, kind+" geometry must be "+want.geometry, nil)
 		}
 	}
 
@@ -186,15 +187,16 @@ func validateSourceKind(feature Feature, geomType string, report *ValidationRepo
 	sourceType := strings.ToLower(strings.TrimSpace(feature.SourceType))
 	switch {
 	case sourceType == "":
-		addError(report, "source.type.required", id, "source feature requires source_type (point|line|area)")
+		addError(report, "source.type.required", id, "source feature requires source_type (point|line|area)", nil)
 	case !isOneOf(sourceType, SourceTypePoint, SourceTypeLine, SourceTypeArea):
-		addError(report, "source.type.invalid", id, "source_type must be one of point|line|area")
+		addError(report, "source.type.invalid", id, "source_type must be one of point|line|area", nil)
 	case !geometryCompatibleWithSourceType(geomType, sourceType):
-		addError(report, "source.geometry.mismatch", id, fmt.Sprintf("geometry type %s does not match source_type %s", geomType, sourceType))
+		addError(report, "source.geometry.mismatch", id, fmt.Sprintf("geometry type %s does not match source_type %s", geomType, sourceType),
+			IssueParams{paramGeometry: geomType, "source_type": sourceType})
 	}
 
 	for _, problem := range reviewProblems(feature.Properties) {
-		addError(report, CodeSourceReviewInvalid, id, fmt.Sprintf("source %q: %s", id, problem))
+		addError(report, CodeSourceReviewInvalid, id, fmt.Sprintf("source %q: %s", id, problem.reason), problem.params())
 	}
 
 	_, hasLanes := feature.Properties[PropertyLanes]
@@ -204,7 +206,7 @@ func validateSourceKind(feature Feature, geomType string, report *ValidationRepo
 		addWarning(report, CodeSourceLanesIgnored, id, fmt.Sprintf(
 			"source %q: lanes is no longer read as a per-direction lane count and is ignored; set lane_count (the lanes of one direction group) if the source line should be offset",
 			id,
-		))
+		), nil)
 	}
 }
 
@@ -239,7 +241,7 @@ func validateGroundFactor(feature Feature, report *ValidationReport) {
 	raw, present := feature.Properties[PropertyGroundFactor]
 	if !present {
 		addError(report, "groundzone.factor.required", id,
-			"ground-zone feature requires "+PropertyGroundFactor)
+			"ground-zone feature requires "+PropertyGroundFactor, nil)
 
 		return
 	}
@@ -247,19 +249,19 @@ func validateGroundFactor(feature Feature, report *ValidationReport) {
 	factor, ok := asFiniteFloat(raw)
 	if !ok || factor < 0 || factor > 1 {
 		addError(report, "groundzone.factor.invalid", id,
-			"ground-zone "+PropertyGroundFactor+" must be a finite number within [0,1]")
+			"ground-zone "+PropertyGroundFactor+" must be a finite number within [0,1]", nil)
 	}
 }
 
 // validateHeightM checks the shared height_m rule for building, barrier and receiver features.
 func validateHeightM(heightM *float64, id string, kind string, report *ValidationReport) {
 	if heightM == nil {
-		addError(report, kind+".height.required", id, kind+" feature requires height_m")
+		addError(report, kind+".height.required", id, kind+" feature requires height_m", nil)
 		return
 	}
 
 	if *heightM <= 0 {
-		addError(report, kind+".height.invalid", id, kind+" height_m must be > 0")
+		addError(report, kind+".height.invalid", id, kind+" height_m must be > 0", nil)
 	}
 }
 
@@ -282,15 +284,21 @@ func validateGeometry(feature Feature, report *ValidationReport) ([]point2, bool
 	case GeometryTypeMultiPolygon:
 		return validateMultiPolygonGeometry(coords, id, report)
 	default:
-		addError(report, "geometry.type.unsupported", id, fmt.Sprintf("unsupported geometry type %q", geomType))
+		addError(report, "geometry.type.unsupported", id, fmt.Sprintf("unsupported geometry type %q", geomType), IssueParams{paramGeometry: geomType})
 		return nil, false
 	}
+}
+
+// addCoordinatesError reports coordinates that do not have their geometry's
+// shape, in the words the parser refused them with.
+func addCoordinatesError(report *ValidationReport, code, id, geometry, reason string) {
+	addError(report, code, id, reason, IssueParams{paramGeometry: geometry, paramReason: reason})
 }
 
 func validatePointGeometry(coords any, id string, report *ValidationReport) ([]point2, bool) {
 	p, err := parsePoint(coords)
 	if err != nil {
-		addError(report, "geometry.point.invalid", id, err.Error())
+		addCoordinatesError(report, "geometry.point.invalid", id, GeometryTypePoint, err.Error())
 		return nil, false
 	}
 
@@ -300,7 +308,7 @@ func validatePointGeometry(coords any, id string, report *ValidationReport) ([]p
 func validateMultiPointGeometry(coords any, id string, report *ValidationReport) ([]point2, bool) {
 	rawPoints, ok := coords.([]any)
 	if !ok || len(rawPoints) == 0 {
-		addError(report, "geometry.multipoint.invalid", id, "MultiPoint coordinates must be a non-empty array")
+		addCoordinatesError(report, "geometry.multipoint.invalid", id, GeometryTypeMultiPoint, "MultiPoint coordinates must be a non-empty array")
 		return nil, false
 	}
 
@@ -308,7 +316,7 @@ func validateMultiPointGeometry(coords any, id string, report *ValidationReport)
 	for _, raw := range rawPoints {
 		p, err := parsePoint(raw)
 		if err != nil {
-			addError(report, "geometry.multipoint.invalid", id, err.Error())
+			addCoordinatesError(report, "geometry.multipoint.invalid", id, GeometryTypeMultiPoint, err.Error())
 			return nil, false
 		}
 
@@ -321,11 +329,11 @@ func validateMultiPointGeometry(coords any, id string, report *ValidationReport)
 func validateLineStringGeometry(coords any, id string, report *ValidationReport) ([]point2, bool) {
 	line, err := parseLineString(coords)
 	if err != nil {
-		addError(report, "geometry.linestring.invalid", id, err.Error())
+		addCoordinatesError(report, "geometry.linestring.invalid", id, GeometryTypeLineString, err.Error())
 		return nil, false
 	}
 
-	checkSelfIntersection(line, false, "geometry.linestring.self_intersection", id, "LineString has self-intersections", report)
+	checkSelfIntersection(line, false, "geometry.linestring.self_intersection", id, "LineString has self-intersections", nil, report)
 
 	return line, true
 }
@@ -333,7 +341,7 @@ func validateLineStringGeometry(coords any, id string, report *ValidationReport)
 func validateMultiLineStringGeometry(coords any, id string, report *ValidationReport) ([]point2, bool) {
 	rawLines, ok := coords.([]any)
 	if !ok || len(rawLines) == 0 {
-		addError(report, "geometry.multilinestring.invalid", id, "MultiLineString coordinates must be a non-empty array")
+		addCoordinatesError(report, "geometry.multilinestring.invalid", id, GeometryTypeMultiLineString, "MultiLineString coordinates must be a non-empty array")
 		return nil, false
 	}
 
@@ -341,11 +349,11 @@ func validateMultiLineStringGeometry(coords any, id string, report *ValidationRe
 	for _, rawLine := range rawLines {
 		line, err := parseLineString(rawLine)
 		if err != nil {
-			addError(report, "geometry.multilinestring.invalid", id, err.Error())
+			addCoordinatesError(report, "geometry.multilinestring.invalid", id, GeometryTypeMultiLineString, err.Error())
 			return nil, false
 		}
 
-		checkSelfIntersection(line, false, "geometry.multilinestring.self_intersection", id, "MultiLineString member has self-intersections", report)
+		checkSelfIntersection(line, false, "geometry.multilinestring.self_intersection", id, "MultiLineString member has self-intersections", nil, report)
 
 		points = append(points, line...)
 	}
@@ -356,14 +364,15 @@ func validateMultiLineStringGeometry(coords any, id string, report *ValidationRe
 func validatePolygonGeometry(coords any, id string, report *ValidationReport) ([]point2, bool) {
 	rings, err := parsePolygon(coords)
 	if err != nil {
-		addError(report, "geometry.polygon.invalid", id, err.Error())
+		addCoordinatesError(report, "geometry.polygon.invalid", id, GeometryTypePolygon, err.Error())
 		return nil, false
 	}
 
 	points := make([]point2, 0)
 
 	for idx, ring := range rings {
-		checkSelfIntersection(ring, true, "geometry.polygon.self_intersection", id, fmt.Sprintf("polygon ring %d has self-intersections", idx), report)
+		checkSelfIntersection(ring, true, "geometry.polygon.self_intersection", id,
+			fmt.Sprintf("polygon ring %d has self-intersections", idx), IssueParams{paramRing: idx}, report)
 
 		points = append(points, ring...)
 	}
@@ -374,7 +383,7 @@ func validatePolygonGeometry(coords any, id string, report *ValidationReport) ([
 func validateMultiPolygonGeometry(coords any, id string, report *ValidationReport) ([]point2, bool) {
 	rawPolygons, ok := coords.([]any)
 	if !ok || len(rawPolygons) == 0 {
-		addError(report, "geometry.multipolygon.invalid", id, "MultiPolygon coordinates must be a non-empty array")
+		addCoordinatesError(report, "geometry.multipolygon.invalid", id, GeometryTypeMultiPolygon, "MultiPolygon coordinates must be a non-empty array")
 		return nil, false
 	}
 
@@ -383,13 +392,14 @@ func validateMultiPolygonGeometry(coords any, id string, report *ValidationRepor
 	for polyIdx, rawPoly := range rawPolygons {
 		rings, err := parsePolygon(rawPoly)
 		if err != nil {
-			addError(report, "geometry.multipolygon.invalid", id, err.Error())
+			addCoordinatesError(report, "geometry.multipolygon.invalid", id, GeometryTypeMultiPolygon, err.Error())
 			return nil, false
 		}
 
 		for ringIdx, ring := range rings {
 			checkSelfIntersection(ring, true, "geometry.multipolygon.self_intersection", id,
-				fmt.Sprintf("multipolygon polygon %d ring %d has self-intersections", polyIdx, ringIdx), report)
+				fmt.Sprintf("multipolygon polygon %d ring %d has self-intersections", polyIdx, ringIdx),
+				IssueParams{"polygon": polyIdx, paramRing: ringIdx}, report)
 
 			points = append(points, ring...)
 		}
@@ -465,13 +475,13 @@ func parsePolygon(value any) ([][]point2, error) {
 
 func validateCRSPlausibility(projectCRS string, points []point2, report *ValidationReport) {
 	if len(points) == 0 {
-		addError(report, "crs.no_coordinates", "", "no coordinates available for CRS plausibility check")
+		addError(report, "crs.no_coordinates", "", "no coordinates available for CRS plausibility check", nil)
 		return
 	}
 
 	crs := strings.ToUpper(strings.TrimSpace(projectCRS))
 	if crs == "" {
-		addWarning(report, "crs.missing", "", "project CRS is empty; plausibility checks are limited")
+		addWarning(report, "crs.missing", "", "project CRS is empty; plausibility checks are limited", nil)
 		return
 	}
 
@@ -482,14 +492,16 @@ func validateCRSPlausibility(projectCRS string, points []point2, report *Validat
 
 	if isGeographic {
 		if !insideLonLatRange {
-			addError(report, "crs.range.mismatch", "", fmt.Sprintf("CRS %s expects lon/lat range, but bounds are [%.3f, %.3f] x [%.3f, %.3f]", crs, minX, maxX, minY, maxY))
+			addError(report, "crs.range.mismatch", "", fmt.Sprintf("CRS %s expects lon/lat range, but bounds are [%.3f, %.3f] x [%.3f, %.3f]", crs, minX, maxX, minY, maxY),
+				IssueParams{paramCRS: crs, "min_x": minX, "max_x": maxX, "min_y": minY, "max_y": maxY})
 		}
 
 		return
 	}
 
 	if insideLonLatRange {
-		addWarning(report, "crs.possible_mismatch", "", fmt.Sprintf("CRS %s appears projected, but all coordinates are in lon/lat-like range", crs))
+		addWarning(report, "crs.possible_mismatch", "", fmt.Sprintf("CRS %s appears projected, but all coordinates are in lon/lat-like range", crs),
+			IssueParams{paramCRS: crs})
 	}
 }
 
@@ -540,10 +552,11 @@ const maxSelfIntersectionPoints = 10000
 // roundabout, not a defect, and refusing it made the OSM import unsaveable over
 // geometry it holds correctly. 45 of 2397 ways in a Berlin extract are like
 // that, which is an ordinary proportion and not one a reader can fix.
-func checkSelfIntersection(points []point2, closed bool, code, id, message string, report *ValidationReport) {
+func checkSelfIntersection(points []point2, closed bool, code, id, message string, params IssueParams, report *ValidationReport) {
 	if len(points) > maxSelfIntersectionPoints {
 		addWarning(report, code+".skipped", id,
-			fmt.Sprintf("self-intersection check skipped: %d points exceed the limit of %d", len(points), maxSelfIntersectionPoints))
+			fmt.Sprintf("self-intersection check skipped: %d points exceed the limit of %d", len(points), maxSelfIntersectionPoints),
+			IssueParams{"points": len(points), "limit": maxSelfIntersectionPoints})
 
 		return
 	}
@@ -553,12 +566,12 @@ func checkSelfIntersection(points []point2, closed bool, code, id, message strin
 	}
 
 	if closed {
-		addError(report, code, id, message)
+		addError(report, code, id, message, params)
 
 		return
 	}
 
-	addWarning(report, code, id, message)
+	addWarning(report, code, id, message, params)
 }
 
 // RingSelfIntersects reports whether a closed ring of [x, y] pairs crosses
@@ -731,20 +744,22 @@ func isOneOf(value string, options ...string) bool {
 	return slices.Contains(options, value)
 }
 
-func addError(report *ValidationReport, code string, featureID string, message string) {
+func addError(report *ValidationReport, code string, featureID string, message string, params IssueParams) {
 	report.Errors = append(report.Errors, ValidationIssue{
 		Level:     "error",
 		Code:      code,
 		FeatureID: featureID,
+		Params:    params.finite(),
 		Message:   message,
 	})
 }
 
-func addWarning(report *ValidationReport, code string, featureID string, message string) {
+func addWarning(report *ValidationReport, code string, featureID string, message string, params IssueParams) {
 	report.Warnings = append(report.Warnings, ValidationIssue{
 		Level:     "warning",
 		Code:      code,
 		FeatureID: featureID,
+		Params:    params.finite(),
 		Message:   message,
 	})
 }

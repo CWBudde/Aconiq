@@ -149,7 +149,7 @@ How the two that are not `save_model` reach their route (SL-1.4, amended):
   Consequences for both.
 - Feature-level edits (add or move one source, change one receiver height) are composed by the
   agent as `get_model` → change → `save_model`. Validation runs on every save, and the issues
-  (`modelgeojson.ValidationIssue`: `code`, `feature_id`, `message`, split into errors and warnings)
+  (`modelgeojson.ValidationIssue`: `code`, `feature_id`, `params`, `message`, split into errors and warnings)
   are returned verbatim. Nothing is coerced into validity.
 
 **Resources** (read-only, addressable by URI):

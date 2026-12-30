@@ -86,7 +86,10 @@ func TestFacadeElevationEndpointRefuses(t *testing.T) {
 func TestFacadeElevationDTOsMatchTheFacadesetContract(t *testing.T) {
 	t.Parallel()
 
-	finding := modelgeojson.ValidationIssue{Level: "warning", Code: modelgeojson.CodeWindowAboveBuilding, FeatureID: "w1", Message: "m"}
+	finding := modelgeojson.ValidationIssue{
+		Level: "warning", Code: modelgeojson.CodeWindowAboveBuilding, FeatureID: "w1", Message: "m",
+		Params: modelgeojson.IssueParams{"building_ref": "b", "head_m": 9.5},
+	}
 	window := facadeset.ElevationWindow{
 		ID: "w1", Frame: geo.FacadeWindow{UM: 1, SillZM: 2, WidthM: 3, HeightM: 4},
 		Sensitive: true, ReviewStatus: "confirmed", OnPartyWall: true, Findings: []modelgeojson.ValidationIssue{finding},
@@ -179,6 +182,10 @@ func TestOpenAPIDocumentsFacadeElevation(t *testing.T) {
 	issue, _ := schemas["ValidationIssue"].(map[string]any)
 	if properties, _ := issue["properties"].(map[string]any); properties["facade"] == nil {
 		t.Error("ValidationIssue does not document the facade a finding names")
+	}
+
+	if properties, _ := issue["properties"].(map[string]any); properties["params"] == nil {
+		t.Error("ValidationIssue does not document the params a finding carries")
 	}
 }
 

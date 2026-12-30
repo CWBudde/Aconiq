@@ -136,14 +136,17 @@ func (t *facadeTracker) checkLevels(model Model, report *ValidationReport) {
 				"building %q: height_m %g over building:levels %d gives %.2f m a storey, outside %g–%g m; "+
 					"the count, or a height measured to the ridge, may be wrong",
 				id, *feature.HeightM, levels, storey, MinStoreyHeightM, MaxStoreyHeightM,
-			))
+			), IssueParams{
+				"height_m": *feature.HeightM, "levels": levels, "storey_height_m": storey,
+				"min_storey_height_m": MinStoreyHeightM, "max_storey_height_m": MaxStoreyHeightM,
+			})
 		}
 
 		if facade, count, ok := mostRows(rows, id); ok && count > levels {
 			addWarning(report, CodeBuildingLevelsDisagree, id, fmt.Sprintf(
 				"building %q: the windows on facade (part %d, ring %d, edge %d) stand in %d rows, more than building:levels %d",
 				id, facade.part, facade.ring, facade.edge, count, levels,
-			))
+			), IssueParams{paramPart: facade.part, paramRing: facade.ring, paramEdge: facade.edge, "rows": count, "levels": levels})
 		}
 	}
 }
@@ -239,7 +242,7 @@ func (t *facadeTracker) checkPartyWallFacades(model Model, report *ValidationRep
 					"building %q: facade (part %d, ring %d, edge %d) carries %d window(s), but another building stands against all of it, "+
 						"so facade mode places no point there; the windows or the neighbouring footprint may be wrong",
 					ref.building, ref.part, ref.ring, ref.edge, len(t.onFacade[ref]),
-				))
+				), IssueParams{paramPart: ref.part, paramRing: ref.ring, paramEdge: ref.edge, "windows": len(t.onFacade[ref])})
 			}
 
 			break
@@ -258,12 +261,13 @@ func wholeFacadeAgainst(a, b geo.Point2D, footprints [][][]geo.Point2D) bool {
 		spans[0].ToUM >= geo.Distance(a, b)-geo.FacadeWindowFitToleranceM
 }
 
-func addFacadeWarning(report *ValidationReport, code string, ref facadeRef, message string) {
+func addFacadeWarning(report *ValidationReport, code string, ref facadeRef, message string, params IssueParams) {
 	report.Warnings = append(report.Warnings, ValidationIssue{
 		Level:     "warning",
 		Code:      code,
 		FeatureID: ref.building,
 		Facade:    &IssueFacade{Part: ref.part, Ring: ref.ring, Edge: ref.edge},
+		Params:    params.finite(),
 		Message:   message,
 	})
 }

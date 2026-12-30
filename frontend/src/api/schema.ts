@@ -573,6 +573,10 @@ export interface components {
                 /** @enum {string} */
                 level: "error" | "warning";
                 message: string;
+                /** @description The values `message` interpolates, by name, for a client that words the finding itself; absent when there are none. Numbers are raw, with their unit in the name (`_m`). `field` is the property the finding is about, and `reason` is English text to show as it is. */
+                params?: {
+                    [key: string]: string | number | boolean;
+                };
             }[];
             id: string;
             /** @description The window's centre stands on a party wall of its facade, where facade mode places no point: a facade run over that facade refuses it while it is sensitive and not rejected. */
@@ -613,6 +617,10 @@ export interface components {
                 /** @enum {string} */
                 level: "error" | "warning";
                 message: string;
+                /** @description The values `message` interpolates, by name, for a client that words the finding itself; absent when there are none. Numbers are raw, with their unit in the name (`_m`). `field` is the property the finding is about, and `reason` is English text to show as it is. */
+                params?: {
+                    [key: string]: string | number | boolean;
+                };
             }[];
             from: number[];
             length_m: number;
@@ -652,6 +660,10 @@ export interface components {
                 /** @enum {string} */
                 level: "error" | "warning";
                 message: string;
+                /** @description The values `message` interpolates, by name, for a client that words the finding itself; absent when there are none. Numbers are raw, with their unit in the name (`_m`). `field` is the property the finding is about, and `reason` is English text to show as it is. */
+                params?: {
+                    [key: string]: string | number | boolean;
+                };
             }[];
             height_m: number;
             /** @description `building:levels`, absent when the building states no positive integer count. */
@@ -1133,6 +1145,10 @@ export interface components {
             /** @description The feature the finding is about; absent for model-wide findings */
             feature_id?: string;
             message: string;
+            /** @description The values `message` interpolates, by name, for a client that words the finding itself; absent when there are none. Numbers are raw, with their unit in the name (`_m`). `field` is the property the finding is about, and `reason` is English text to show as it is. */
+            params?: {
+                [key: string]: string | number | boolean;
+            };
         };
         VersionInfo: {
             default_profile: string;

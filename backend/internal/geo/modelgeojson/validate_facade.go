@@ -86,8 +86,8 @@ type pendingFacade struct {
 // facadeCodes are the warning codes of a receiver's and of a window's
 // facade link.
 var facadeCodes = map[string]struct{ unresolved, moved string }{
-	FeatureKindReceiver: {CodeReceiverFacadeUnresolved, CodeReceiverFacadeMoved},
-	FeatureKindWindow:   {CodeWindowFacadeUnresolved, CodeWindowFacadeMoved},
+	FeatureKindReceiver: {unresolved: CodeReceiverFacadeUnresolved, moved: CodeReceiverFacadeMoved},
+	FeatureKindWindow:   {unresolved: CodeWindowFacadeUnresolved, moved: CodeWindowFacadeMoved},
 }
 
 // observe records a building, or checks a receiver's facade properties and
@@ -140,17 +140,17 @@ func (t *facadeTracker) resolve(model Model, report *ValidationReport) {
 			addWarning(report, codes.unresolved, p.featureID, fmt.Sprintf(
 				"%s %q: facade.building_ref %q names no %s feature in the model",
 				p.kind, p.featureID, p.key.BuildingRef, FeatureKindBuilding,
-			))
+			), IssueParams{paramBuildingRef: p.key.BuildingRef})
 
 			continue
 		}
 
-		reason, moved := frame.facadeMoved(building, p.key)
+		move, moved := frame.facadeMoved(building, p.key)
 		if moved {
 			addWarning(report, codes.moved, p.featureID, fmt.Sprintf(
 				"%s %q: facade (part %d, ring %d, edge %d) of building %q %s",
-				p.kind, p.featureID, p.key.Part, p.key.Ring, p.key.Edge, p.key.BuildingRef, reason,
-			))
+				p.kind, p.featureID, p.key.Part, p.key.Ring, p.key.Edge, p.key.BuildingRef, move.reason,
+			), facadeParams(p.key, move.params))
 
 			continue
 		}
@@ -190,7 +190,10 @@ func checkWindowBelowRoof(p pendingFacade, building Feature, report *ValidationR
 		addWarning(report, CodeWindowAboveBuilding, p.featureID, fmt.Sprintf(
 			"window %q: its head at %g m (sill_z_m %g + height_m %g) is above building %q's height_m %g",
 			p.featureID, head, p.frame.SillZM, p.frame.HeightM, p.key.BuildingRef, *building.HeightM,
-		))
+		), IssueParams{
+			paramBuildingRef: p.key.BuildingRef, "head_m": head,
+			frameSillMember: p.frame.SillZM, frameHeightMember: p.frame.HeightM, "building_height_m": *building.HeightM,
+		})
 	}
 }
 
@@ -214,7 +217,7 @@ func (f metricFrame) checkWindowFits(p pendingFacade, report *ValidationReport) 
 		addWarning(report, CodeWindowOutsideFacade, p.featureID, fmt.Sprintf(
 			"window %q: u_m %g + width_m %g runs past the end of its %.3f m facade (part %d, ring %d, edge %d) of building %q",
 			p.featureID, p.frame.UM, p.frame.WidthM, length, p.key.Part, p.key.Ring, p.key.Edge, p.key.BuildingRef,
-		))
+		), facadeParams(p.key, IssueParams{frameUMember: p.frame.UM, frameWidthMember: p.frame.WidthM, "facade_length_m": length}))
 	}
 }
 
@@ -289,12 +292,25 @@ func newMetricFrame(model Model) metricFrame {
 	return frame
 }
 
+// facadeMove is how a key no longer agrees with its building: the words of
+// the finding, and the values in them. An edge that is somewhere else has its
+// ends and their distances from the stored ones, a key that could not be
+// checked has the reason, and one that names no edge has neither.
+type facadeMove struct {
+	reason string
+	params IssueParams
+}
+
+func uncheckedMove(reason string) facadeMove {
+	return facadeMove{reason: "cannot be checked: " + reason, params: IssueParams{paramReason: reason}}
+}
+
 // facadeMoved is facadeMoved measured in the frame. A key that cannot be
 // projected cannot be checked, which is reported the way an unreadable
 // footprint is.
-func (f metricFrame) facadeMoved(building Feature, key geo.FacadeKey) (string, bool) {
+func (f metricFrame) facadeMoved(building Feature, key geo.FacadeKey) (facadeMove, bool) {
 	if f.failure != "" {
-		return "cannot be checked: " + f.failure, true
+		return uncheckedMove(f.failure), true
 	}
 
 	if f.pipeline == nil {
@@ -303,24 +319,25 @@ func (f metricFrame) facadeMoved(building Feature, key geo.FacadeKey) (string, b
 
 	projected, err := f.building(key.BuildingRef, building)
 	if err != nil {
-		return fmt.Sprintf("cannot be checked: the building's footprint cannot be projected into %s (%v)", f.crsID, err), true
+		return uncheckedMove(fmt.Sprintf("the building's footprint cannot be projected into %s (%v)", f.crsID, err)), true
 	}
 
 	from, fromErr := f.pipeline.ApplyPoint(key.From)
 	to, toErr := f.pipeline.ApplyPoint(key.To)
 
 	if err := errors.Join(fromErr, toErr); err != nil {
-		return fmt.Sprintf("cannot be checked: the stored from / to cannot be projected into %s (%v)", f.crsID, err), true
+		return uncheckedMove(fmt.Sprintf("the stored from / to cannot be projected into %s (%v)", f.crsID, err)), true
 	}
 
 	key.From, key.To = from, to
 
-	reason, moved := facadeMoved(projected, key)
+	move, moved := facadeMoved(projected, key)
 	if moved {
-		reason += " (measured in " + f.crsID + ")"
+		move.reason += " (measured in " + f.crsID + ")"
+		move.params[paramCRS] = f.crsID
 	}
 
-	return reason, moved
+	return move, moved
 }
 
 func (f metricFrame) building(ref string, building Feature) (Feature, error) {
@@ -342,24 +359,30 @@ func (f metricFrame) building(ref string, building Feature) (Feature, error) {
 
 // facadeMoved compares a key against its building's canonical footprint, and
 // says why when they no longer agree.
-func facadeMoved(building Feature, key geo.FacadeKey) (string, bool) {
+func facadeMoved(building Feature, key geo.FacadeKey) (facadeMove, bool) {
 	polygons, err := FeaturePolygons(building)
 	if err != nil {
-		return "cannot be checked: the building's footprint does not parse (" + err.Error() + ")", true
+		return uncheckedMove("the building's footprint does not parse (" + err.Error() + ")"), true
 	}
 
 	from, to, ok := geo.FacadeEdge(polygons, key.Part, key.Ring, key.Edge)
 	if !ok {
-		return "is not an edge of the building's footprint", true
+		return facadeMove{reason: "is not an edge of the building's footprint", params: IssueParams{}}, true
 	}
 
 	fromOff, toOff := geo.Distance(from, key.From), geo.Distance(to, key.To)
 	if !(fromOff <= FacadeMoveToleranceM && toOff <= FacadeMoveToleranceM) {
-		return fmt.Sprintf("now runs (%.3f, %.3f) → (%.3f, %.3f), %.4f m and %.4f m from the stored from / to (tolerance %g m)",
-			from.X, from.Y, to.X, to.Y, fromOff, toOff, FacadeMoveToleranceM), true
+		return facadeMove{
+			reason: fmt.Sprintf("now runs (%.3f, %.3f) → (%.3f, %.3f), %.4f m and %.4f m from the stored from / to (tolerance %g m)",
+				from.X, from.Y, to.X, to.Y, fromOff, toOff, FacadeMoveToleranceM),
+			params: IssueParams{
+				"from_x": from.X, "from_y": from.Y, "to_x": to.X, "to_y": to.Y,
+				"from_offset_m": fromOff, "to_offset_m": toOff, "tolerance_m": FacadeMoveToleranceM,
+			},
+		}, true
 	}
 
-	return "", false
+	return facadeMove{}, false
 }
 
 // FeaturePolygons reads a building's footprint in geo.FacadeBuilding's
@@ -412,7 +435,8 @@ func FeaturePolygons(feature Feature) ([][][]geo.Point2D, error) {
 func validateFacadeProperties(feature Feature, featureID string, report *ValidationReport) (geo.FacadeKey, bool) {
 	props := feature.Properties
 	invalid := func(property, problem string) {
-		addError(report, CodeReceiverFacadeInvalid, featureID, fmt.Sprintf("receiver %q: %s %s", featureID, property, problem))
+		p := propertyProblem{field: property, reason: property + " " + problem}
+		addError(report, CodeReceiverFacadeInvalid, featureID, fmt.Sprintf("receiver %q: %s", featureID, p.reason), p.params())
 	}
 
 	if v, ok := presentProperty(props, PropertyPlacementRule); ok {

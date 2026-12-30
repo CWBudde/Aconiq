@@ -87,6 +87,7 @@ type elevationFindingResponse struct {
 	Code      string               `json:"code"`
 	FeatureID string               `json:"feature_id,omitempty"`
 	Facade    *issueFacadeResponse `json:"facade,omitempty"`
+	Params    map[string]any       `json:"params,omitempty"`
 	Message   string               `json:"message"`
 }
 
@@ -221,7 +222,8 @@ func elevationFindingsResponse(findings []modelgeojson.ValidationIssue) []elevat
 
 	for i, f := range findings {
 		out[i] = elevationFindingResponse{
-			Level: f.Level, Code: f.Code, FeatureID: f.FeatureID, Facade: issueFacadeOf(f.Facade), Message: f.Message,
+			Level: f.Level, Code: f.Code, FeatureID: f.FeatureID, Facade: issueFacadeOf(f.Facade),
+			Params: f.Params, Message: f.Message,
 		}
 	}
 
