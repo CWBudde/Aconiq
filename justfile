@@ -271,7 +271,7 @@ ci: go-ci fe-ci
 # Start dev environment: backend API server + frontend Vite dev server in parallel.
 # Requires a project at the repo root (run `bin/aconiq init .` first if needed).
 # Backend serves on :8080; frontend on :5173 (CORS is pre-configured for localhost).
-dev: build
+dev: build wasm-build
     #!/usr/bin/env bash
     set -euo pipefail
     trap 'kill $(jobs -p) 2>/dev/null; wait' EXIT INT TERM
@@ -279,7 +279,7 @@ dev: build
     cd frontend && bun run dev
 
 # Start only the frontend dev server (no backend)
-fe-dev-only:
+fe-dev-only: wasm-build
     cd frontend && bun run dev
 
 # --- Frontend recipes ---
@@ -289,11 +289,11 @@ fe-install:
     cd frontend && bun install
 
 # Start frontend dev server
-fe-dev:
+fe-dev: wasm-build
     cd frontend && bun run dev
 
-# Build frontend for production
-fe-build:
+# Build frontend for production, with the WASM kernel that checks the model
+fe-build: wasm-build
     cd frontend && bun run build
 
 # Run frontend type checking
@@ -325,10 +325,10 @@ fe-i18n:
 
 # Run frontend tests
 #
-# The browser-CLI parity suites need frontend/public/aconiq.wasm, which is a
-# gitignored build output, and skip with a reason when it is absent. Use
-# `fe-test-wasm` to build it and require them to run.
-fe-test: fe-i18n
+# The suites that show validation findings ask the real kernel, so it is built
+# first. `fe-test-wasm` also turns the skip the browser-CLI parity suites take
+# without a kernel into a failure.
+fe-test: wasm-build fe-i18n
     cd frontend && bun run test
 
 # Run frontend tests with the browser-CLI parity suites required to run.
@@ -345,7 +345,7 @@ fe-test-wasm: wasm-build fe-i18n
 # itself, so this recipe fails when coverage is below them. It is deliberately
 # not part of `fe-ci`: coverage here is advisory, and a floor breach must not be
 # able to fail a required check.
-fe-test-coverage: fe-i18n
+fe-test-coverage: wasm-build fe-i18n
     cd frontend && bun run test:coverage
 
 # Render the frontend coverage report (requires a prior fe-test-coverage)

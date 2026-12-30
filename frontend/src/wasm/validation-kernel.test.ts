@@ -1,0 +1,148 @@
+// The validation Worker's lifetime: one for the tab, apart from the compute
+// kernel's, and replaced after it died.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { KernelCall, WorkerMessage } from "./protocol";
+
+type Listener = (event: { data?: WorkerMessage; message?: string }) => void;
+
+class FakeWorker {
+  readonly sent: KernelCall[] = [];
+  terminated = false;
+  private readonly listeners = new Map<string, Listener[]>();
+
+  postMessage(call: KernelCall): void {
+    this.sent.push(call);
+  }
+  addEventListener(type: string, listener: Listener): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  terminate(): void {
+    this.terminated = true;
+  }
+  emit(data: WorkerMessage): void {
+    for (const l of this.listeners.get("message") ?? []) l({ data });
+  }
+  die(): void {
+    for (const l of this.listeners.get("error") ?? []) l({ message: "died" });
+  }
+  ready(): void {
+    this.emit({ kind: "ready", standards: "[]", defaultConfig: "{}" });
+  }
+  reply(value: unknown): void {
+    const id = this.sent.at(-1)?.id ?? -1;
+    this.emit({ kind: "result", id, ok: true, value: JSON.stringify(value) });
+  }
+}
+
+const spawned = vi.hoisted(() => ({
+  validation: [] as unknown[],
+  compute: [] as unknown[],
+}));
+const validationWorkers = spawned.validation as FakeWorker[];
+const computeWorkers = spawned.compute as FakeWorker[];
+
+vi.mock("./spawn-worker", () => {
+  const into = (list: unknown[]) => () => {
+    const worker = new FakeWorker();
+    list.push(worker);
+    return worker;
+  };
+  return {
+    spawnValidationWorker: into(spawned.validation),
+    spawnKernelWorker: into(spawned.compute),
+  };
+});
+
+const model = { type: "FeatureCollection" as const, features: [] };
+const answer = { unreadable: "x" };
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.stubGlobal("Worker", FakeWorker);
+  validationWorkers.length = 0;
+  computeWorkers.length = 0;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("validateWithKernel", () => {
+  it("asks one Worker of its own, with the CRS beside the model", async () => {
+    const { validateWithKernel } = await import("./validation-kernel");
+
+    for (let call = 0; call < 2; call += 1) {
+      const pending = validateWithKernel(model, "EPSG:25832");
+      if (call === 0) validationWorkers[0]?.ready();
+      await flush();
+      validationWorkers[0]?.reply(answer);
+      expect(await pending).toEqual(answer);
+    }
+
+    expect(validationWorkers).toHaveLength(1);
+    expect(computeWorkers).toHaveLength(0);
+    expect(validationWorkers[0]?.sent[0]).toMatchObject({
+      method: "validateModel",
+      crs: "EPSG:25832",
+      json: JSON.stringify(model),
+    });
+  });
+
+  it("goes on when a run is cancelled", async () => {
+    const { validateWithKernel } = await import("./validation-kernel");
+    const { cancelKernel, getKernel } = await import("./kernel");
+    const run = getKernel();
+    computeWorkers[0]?.ready();
+    await run;
+    const pending = validateWithKernel(model, "EPSG:4326");
+    validationWorkers[0]?.ready();
+    await flush();
+
+    cancelKernel();
+
+    expect(computeWorkers[0]?.terminated).toBe(true);
+    expect(validationWorkers[0]?.terminated).toBe(false);
+    validationWorkers[0]?.reply(answer);
+    expect(await pending).toEqual(answer);
+  });
+
+  it("starts another Worker after one that did not load", async () => {
+    const { validateWithKernel } = await import("./validation-kernel");
+    const failed = validateWithKernel(model, "EPSG:4326");
+    validationWorkers[0]?.emit({ kind: "fatal", error: "404" });
+    await expect(failed).rejects.toThrow("404");
+
+    const retried = validateWithKernel(model, "EPSG:4326");
+    expect(validationWorkers).toHaveLength(2);
+    validationWorkers[1]?.ready();
+    await flush();
+    validationWorkers[1]?.reply(answer);
+    expect(await retried).toEqual(answer);
+  });
+
+  it("starts another Worker after one that died", async () => {
+    const { validateWithKernel } = await import("./validation-kernel");
+    const failed = validateWithKernel(model, "EPSG:4326");
+    validationWorkers[0]?.ready();
+    await flush();
+    validationWorkers[0]?.die();
+    await expect(failed).rejects.toThrow("died");
+    await flush();
+    expect(validationWorkers[0]?.terminated).toBe(true);
+
+    void validateWithKernel(model, "EPSG:4326").catch(() => undefined);
+    expect(validationWorkers).toHaveLength(2);
+  });
+
+  it("rejects where there is no Worker", async () => {
+    vi.stubGlobal("Worker", undefined);
+    const { validateWithKernel } = await import("./validation-kernel");
+
+    await expect(validateWithKernel(model, "EPSG:4326")).rejects.toThrow(
+      "Web Worker",
+    );
+  });
+});

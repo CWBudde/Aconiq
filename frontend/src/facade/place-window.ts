@@ -77,7 +77,7 @@ export async function placeWindowFeature(
 
 /**
  * The first `win-<n>` nothing in the model carries. Receivers count too:
- * `validateProjectModel` checks feature and receiver ids as one namespace, so
+ * the validator checks feature and receiver ids as one namespace, so
  * a window named after a receiver would be a `feature.id.duplicate`.
  */
 export function nextWindowId({

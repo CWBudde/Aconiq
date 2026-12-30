@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ValidationPanel } from "./validation-panel";
+import { clearModelCheck } from "@/model/model-check";
+import {
+  settleModelCheck,
+  settleModelCheckWith,
+} from "@/model/model-check-testing";
 import { useModelStore } from "@/model/model-store";
 import type { ModelFeature, ModelReceiver, Position } from "@/model/types";
 import { m } from "@/i18n/messages";
@@ -8,12 +13,17 @@ import { m } from "@/i18n/messages";
 /**
  * The panel reads `useModelValidation` and renders it; no map, no WebGL. It is
  * driven here through the real store and the real validator rather than a
- * stubbed report, because the three states it switches on — empty, valid,
- * issues — are exactly the distinction that hook exists to make, and a stub
- * would let the panel and the hook disagree about which is which.
+ * stubbed report, because the states it switches on are exactly the distinction
+ * that hook exists to make, and a stub would let the panel and the hook
+ * disagree about which is which.
  *
  * `pages/map.test.tsx` mocks this component out, so none of it had a test.
  */
+
+vi.mock(
+  "@/wasm/validation-kernel",
+  () => import("@/wasm/validation-kernel-node"),
+);
 
 /** Valid on its own: a line source with matching geometry. */
 const road: ModelFeature = {
@@ -85,6 +95,7 @@ function renderPanelWithSignOff() {
 
 beforeEach(() => {
   useModelStore.getState().reset();
+  clearModelCheck();
 });
 
 describe("ValidationPanel on an empty model", () => {
@@ -101,11 +112,12 @@ describe("ValidationPanel on an empty model", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
-  it("counts a receiver-only model as something to check", () => {
+  it("counts a receiver-only model as something to check", async () => {
     // The hook validates receivers too; a model whose only content is a
     // receiver is not empty and must not read as "nothing yet".
     useModelStore.getState().addReceiver(receiver);
     renderPanel();
+    await settleModelCheck();
 
     expect(
       screen.queryByText(m.msg_validation_nothing_yet()),
@@ -114,37 +126,77 @@ describe("ValidationPanel on an empty model", () => {
 });
 
 describe("ValidationPanel on a clean model", () => {
-  it("says so rather than showing an empty list", () => {
+  it("says so rather than showing an empty list", async () => {
     useModelStore.getState().addFeature(road);
     renderPanel();
+    await settleModelCheck();
 
     expect(screen.getByText(m.msg_model_valid())).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 });
 
+describe("ValidationPanel without an answer", () => {
+  it("says it is checking rather than that the model is valid", () => {
+    useModelStore.getState().addFeature(road);
+    renderPanel();
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      m.status_model_checking(),
+    );
+    expect(screen.queryByText(m.msg_model_valid())).not.toBeInTheDocument();
+  });
+
+  it("says the model could not be checked, and tries again when asked", async () => {
+    useModelStore.getState().addFeature(road);
+    renderPanel();
+    settleModelCheckWith({ status: "failed" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      m.msg_model_unchecked(),
+    );
+    expect(screen.queryByText(m.msg_model_valid())).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: m.action_retry() }));
+    expect(await screen.findByText(m.msg_model_valid())).toBeInTheDocument();
+  });
+
+  it("shows why a model cannot be read, with nothing to retry", () => {
+    useModelStore.getState().addFeature(road);
+    renderPanel();
+    settleModelCheckWith({ status: "unreadable", reason: "feature[0]: bad" });
+
+    expect(screen.getByText("feature[0]: bad")).toHaveAttribute("lang", "en");
+    expect(
+      screen.queryByRole("button", { name: m.action_retry() }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("ValidationPanel on a model with findings", () => {
-  it("lists one row per finding, with its code", () => {
+  it("lists one row per finding, with its code", async () => {
     // The code is what a user quotes when asking about a finding, and it is
     // the only part of the row that is stable across message changes.
     useModelStore.getState().addFeature(buildingWithoutHeight);
     renderPanel();
+    await settleModelCheck();
 
     const rows = screen.getAllByRole("listitem");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("building.height.required");
   });
 
-  it("counts one error in the singular", () => {
+  it("counts one error in the singular", async () => {
     useModelStore.getState().addFeature(buildingWithoutHeight);
     renderPanel();
+    await settleModelCheck();
 
     expect(
       screen.getByText(m.msg_validation_error_count({ count: 1 })),
     ).toBeInTheDocument();
   });
 
-  it("counts several errors in the plural", () => {
+  it("counts several errors in the plural", async () => {
     // English pluralizes; German does not. Picking the form by count rather
     // than by appending an "s" is what keeps both catalogues honest.
     useModelStore.getState().addFeature(buildingWithoutHeight);
@@ -153,15 +205,17 @@ describe("ValidationPanel on a model with findings", () => {
       id: "bld-2",
     });
     renderPanel();
+    await settleModelCheck();
 
     expect(
       screen.getByText(m.msg_validation_error_count({ count: 2 })),
     ).toBeInTheDocument();
   });
 
-  it("names warnings separately from errors", () => {
+  it("names warnings separately from errors", async () => {
     useModelStore.getState().addFeature(roadNeedingReview);
     renderPanel();
+    await settleModelCheck();
 
     expect(
       screen.getByText(m.msg_validation_warning_count({ count: 1 })),
@@ -169,22 +223,24 @@ describe("ValidationPanel on a model with findings", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
   });
 
-  it("joins the two counts when a model has both", () => {
+  it("joins the two counts when a model has both", async () => {
     // Without the separator the header reads "1 error1 warning".
     useModelStore.getState().addFeature(buildingWithoutHeight);
     useModelStore.getState().addFeature(roadNeedingReview);
     renderPanel();
+    await settleModelCheck();
 
     const header = `${m.msg_validation_error_count({ count: 1 })}, ${m.msg_validation_warning_count({ count: 1 })}`;
     expect(screen.getByText(header)).toBeInTheDocument();
   });
 
-  it("lists errors above warnings", () => {
+  it("lists errors above warnings", async () => {
     // Errors block a run and warnings do not, so a list that interleaved them
     // would bury the blocking finding.
     useModelStore.getState().addFeature(roadNeedingReview);
     useModelStore.getState().addFeature(buildingWithoutHeight);
     renderPanel();
+    await settleModelCheck();
 
     const rows = screen.getAllByRole("listitem");
     expect(rows).toHaveLength(2);
@@ -192,31 +248,34 @@ describe("ValidationPanel on a model with findings", () => {
     expect(rows[1]).toHaveTextContent("source.rls19.review_required");
   });
 
-  it("hands the offending feature's id back when the row is followed", () => {
+  it("hands the offending feature's id back when the row is followed", async () => {
     // The panel is the only route from a finding to the feature that caused
     // it; passing the wrong id sends the user to some other object.
     useModelStore.getState().addFeature(buildingWithoutHeight);
     const onSelectFeature = renderPanel();
+    await settleModelCheck();
 
     fireEvent.click(screen.getByRole("button", { name: m.action_go_to() }));
 
     expect(onSelectFeature).toHaveBeenCalledWith("bld-1");
   });
 
-  it("follows a warning to its feature as well as an error", () => {
+  it("follows a warning to its feature as well as an error", async () => {
     useModelStore.getState().addFeature(roadNeedingReview);
     const onSelectFeature = renderPanel();
+    await settleModelCheck();
 
     fireEvent.click(screen.getByRole("button", { name: m.action_go_to() }));
 
     expect(onSelectFeature).toHaveBeenCalledWith("road-1");
   });
 
-  it("drops back to the clean message once the model is fixed", () => {
+  it("drops back to the clean message once the model is fixed", async () => {
     // The panel stays mounted while the model is edited, so it has to follow
     // the store out of the issues state, not only into it.
     useModelStore.getState().addFeature(buildingWithoutHeight);
     renderPanel();
+    await settleModelCheck();
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
 
     act(() => {
@@ -224,6 +283,12 @@ describe("ValidationPanel on a model with findings", () => {
         .getState()
         .updateFeature({ ...buildingWithoutHeight, heightM: 8 });
     });
+    // Not clean before the answer: the old row stays, and says it is old.
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      m.msg_model_findings_stale(),
+    );
+    await settleModelCheck();
 
     expect(screen.getByText(m.msg_model_valid())).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
@@ -239,11 +304,12 @@ describe("ValidationPanel groups findings that say the same thing", () => {
     }));
   }
 
-  it("collapses 30 identical warnings into one row with a count", () => {
+  it("collapses 30 identical warnings into one row with a count", async () => {
     act(() => {
       useModelStore.setState({ features: manyRoadsNeedingReview(30) });
     });
     renderPanel();
+    await settleModelCheck();
 
     // One sentence, one code, one "go to" — not thirty rows of the same text.
     expect(
@@ -257,18 +323,19 @@ describe("ValidationPanel groups findings that say the same thing", () => {
     ).toHaveTextContent("30");
   });
 
-  it("goes to the first feature of a collapsed group", () => {
+  it("goes to the first feature of a collapsed group", async () => {
     act(() => {
       useModelStore.setState({ features: manyRoadsNeedingReview(30) });
     });
     const onSelectFeature = renderPanel();
+    await settleModelCheck();
 
     fireEvent.click(screen.getByRole("button", { name: m.action_go_to() }));
 
     expect(onSelectFeature).toHaveBeenCalledWith("road-0");
   });
 
-  it("keeps two findings apart when they read differently", () => {
+  it("keeps two findings apart when they read differently", async () => {
     // Same code, different `params`: grouping by the code alone would put one
     // headline over rows it is only half true for.
     act(() => {
@@ -288,12 +355,13 @@ describe("ValidationPanel groups findings that say the same thing", () => {
       });
     });
     renderPanel();
+    await settleModelCheck();
 
     const codes = screen.getAllByText("source.rls19.speed.invalid");
     expect(codes).toHaveLength(2);
   });
 
-  it("merges two codes that render the same sentence, and names both", () => {
+  it("merges two codes that render the same sentence, and names both", async () => {
     // `geometry.linestring.self_intersection` and its `multilinestring` twin
     // both come out of `validation-message.ts` as one sentence, so splitting
     // them leaves two rows a reader cannot tell apart — the complaint this
@@ -322,6 +390,7 @@ describe("ValidationPanel groups findings that say the same thing", () => {
       });
     });
     renderPanel();
+    await settleModelCheck();
 
     expect(
       screen.getAllByText(m.msg_validation_geometry_line_self_intersection()),
@@ -333,11 +402,75 @@ describe("ValidationPanel groups findings that say the same thing", () => {
     ).toBeInTheDocument();
   });
 
-  it("caps an expanded group and says how many it did not list", () => {
+  it("lists a finding about the calculation area without a way to go there", async () => {
+    const ring = buildingWithoutHeight.geometry.coordinates as Position[][];
+    const open = [(ring[0] ?? []).slice(0, 3)];
+    const broken: ModelFeature = {
+      ...buildingWithoutHeight,
+      heightM: 8,
+      geometry: { type: "Polygon", coordinates: open },
+    };
+    const calcArea = {
+      geometry: { type: "Polygon" as const, coordinates: open },
+    };
+    useModelStore.setState({ features: [road], calcArea });
+    const onSelectFeature = renderPanel();
+    await settleModelCheck();
+
+    expect(screen.getByText("geometry.polygon.invalid")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: m.action_go_to() })).toBeNull();
+
+    // In a group with a building, only the building can be gone to.
+    act(() => {
+      useModelStore.setState({ features: [road, broken] });
+    });
+    await settleModelCheck();
+    fireEvent.click(screen.getByRole("button", { name: m.action_show_all() }));
+    expect(screen.getByText("calc-area")).toBeInTheDocument();
+    const goTo = screen.getAllByRole("button", { name: m.action_go_to() });
+    expect(goTo).toHaveLength(2);
+    for (const button of goTo) fireEvent.click(button);
+    expect(onSelectFeature.mock.calls).toEqual([["bld-1"], ["bld-1"]]);
+  });
+
+  it("keeps two reasons apart under one sentence", async () => {
+    // Both outlines have malformed coordinates, for different reasons, and the
+    // reason is what tells the reader what to correct.
+    const ring = buildingWithoutHeight.geometry.coordinates as Position[][];
+    const outline = (id: string, positions: Position[]): ModelFeature => ({
+      ...buildingWithoutHeight,
+      id,
+      heightM: 8,
+      geometry: { type: "Polygon", coordinates: [positions] },
+    });
+    act(() => {
+      useModelStore.setState({
+        features: [
+          outline("open", [...(ring[0] ?? []).slice(0, 3), [10.02, 51]]),
+          outline("short", (ring[0] ?? []).slice(0, 3)),
+          road,
+        ],
+      });
+    });
+    renderPanel();
+    await settleModelCheck();
+
+    expect(screen.getByText("ring 0 is not closed")).toHaveAttribute(
+      "lang",
+      "en",
+    );
+    expect(
+      screen.getByText("ring 0 must contain at least 4 coordinates"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("geometry.polygon.invalid")).toHaveLength(2);
+  });
+
+  it("caps an expanded group and says how many it did not list", async () => {
     act(() => {
       useModelStore.setState({ features: manyRoadsNeedingReview(30) });
     });
     renderPanel();
+    await settleModelCheck();
 
     fireEvent.click(screen.getByRole("button", { name: m.action_show_all() }));
 
@@ -355,11 +488,12 @@ describe("ValidationPanel groups findings that say the same thing", () => {
     ).toHaveLength(1);
   });
 
-  it("goes to a named member of an expanded group", () => {
+  it("goes to a named member of an expanded group", async () => {
     act(() => {
       useModelStore.setState({ features: manyRoadsNeedingReview(30) });
     });
     const onSelectFeature = renderPanel();
+    await settleModelCheck();
 
     fireEvent.click(screen.getByRole("button", { name: m.action_show_all() }));
     const rows = screen.getAllByRole("button", { name: m.action_go_to() });
@@ -378,11 +512,12 @@ describe("ValidationPanel signs a whole group of review findings off", () => {
     }));
   }
 
-  it("hands every member of the group back, not only the first", () => {
+  it("hands every member of the group back, not only the first", async () => {
     act(() => {
       useModelStore.setState({ features: manyRoadsNeedingReview(3) });
     });
     const onSignOffGroup = renderPanelWithSignOff();
+    await settleModelCheck();
 
     fireEvent.click(
       screen.getByRole("button", {
@@ -401,11 +536,12 @@ describe("ValidationPanel signs a whole group of review findings off", () => {
     expect(onSignOffGroup).toHaveBeenCalledWith(["road-0", "road-1", "road-2"]);
   });
 
-  it("says how many sources the confirmation covers", () => {
+  it("says how many sources the confirmation covers", async () => {
     act(() => {
       useModelStore.setState({ features: manyRoadsNeedingReview(30) });
     });
     renderPanelWithSignOff();
+    await settleModelCheck();
 
     fireEvent.click(
       screen.getByRole("button", {
@@ -418,11 +554,12 @@ describe("ValidationPanel signs a whole group of review findings off", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers no sign-off on a finding that names a defect", () => {
+  it("offers no sign-off on a finding that names a defect", async () => {
     // Every other row is something to fix. A bulk "accept" over those would be
     // a button that hides findings rather than one that retires them.
     useModelStore.getState().addFeature(buildingWithoutHeight);
     renderPanelWithSignOff();
+    await settleModelCheck();
 
     expect(
       screen.queryByRole("button", {

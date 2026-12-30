@@ -385,6 +385,23 @@ export interface ElevationFinding {
   message: string;
 }
 
+/** What `validateModel` found, as `modelgeojson.ValidationReport` encodes it. */
+export interface KernelValidationReport {
+  valid: boolean;
+  errors: ElevationFinding[];
+  warnings: ElevationFinding[];
+  checked_at: string;
+}
+
+/**
+ * The answer of `validateModel`: the report, or why the model is no document
+ * the Go code can read, in its English words. A save refuses such a model with
+ * the same words, so asking again changes nothing.
+ */
+export type ValidateModelResponse =
+  | { report: KernelValidationReport; unreadable?: undefined }
+  | { report?: undefined; unreadable: string };
+
 /**
  * A window feature as the elevation draws it (`facadeset.ElevationWindow`).
  * `on_party_wall` is a window whose centre stands on a party wall of its

@@ -243,6 +243,13 @@ describe("buildParkingSources", () => {
     expect(sources[0]?.center.y).toBeCloseTo(496 / 96, 9);
   });
 
+  it("reads an area that names no source type, which validates", () => {
+    const feature = lot(stated);
+    delete feature.sourceType;
+
+    expect(buildParkingSources([feature]).sources).toHaveLength(1);
+  });
+
   it("falls back to a feature-index id and skips non-area features", () => {
     const feature = lot(stated);
     feature.id = "";

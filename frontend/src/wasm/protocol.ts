@@ -26,6 +26,7 @@ export type KernelMethod =
   | "placeWindow"
   | "splitRoad"
   | "rectifyFacade"
+  | "validateModel"
   | "contours"
   | "loadTerrain"
   | "clearTerrain";
@@ -89,6 +90,8 @@ export type KernelCall =
   | { id: number; method: "placeWindow"; json: string }
   | { id: number; method: "splitRoad"; json: string }
   | { id: number; method: "rectifyFacade"; json: string }
+  /** `json` is the GeoJSON model itself, with the CRS beside it. */
+  | { id: number; method: "validateModel"; json: string; crs: string }
   | {
       id: number;
       method: "contours";

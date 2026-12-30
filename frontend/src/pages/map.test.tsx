@@ -12,6 +12,11 @@ import type { Map } from "maplibre-gl";
 import type { RunSummary } from "@/api/client";
 import MapPage from "./map";
 import { MapContext } from "@/map/use-map";
+import { clearModelCheck } from "@/model/model-check";
+import {
+  settleModelCheck,
+  settleModelCheckWith,
+} from "@/model/model-check-testing";
 import { useModelStore } from "@/model/model-store";
 import type { ModelFeature } from "@/model/types";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
@@ -30,6 +35,11 @@ import { m } from "@/i18n/messages";
  */
 const stubMap = vi.hoisted(
   () => ({ on: vi.fn(), off: vi.fn() }) as unknown as Map,
+);
+
+vi.mock(
+  "@/wasm/validation-kernel",
+  () => import("@/wasm/validation-kernel-node"),
 );
 
 vi.mock("@/map/map-view", () => ({
@@ -437,6 +447,7 @@ describe("MapPage", () => {
     mapClick.resultReceiverId = "";
     drawnRun.current = null;
     useModelStore.getState().reset();
+    clearModelCheck();
     projection.canReprojectForDisplay = true;
     projection.requests = [];
     projection.respond = projection.scaled;
@@ -1653,13 +1664,14 @@ describe("MapPage", () => {
       );
     });
 
-    it("starts the finding stepper from the validation panel, and stops it", () => {
+    it("starts the finding stepper from the validation panel, and stops it", async () => {
       useModelStore.getState().loadModel({
         features: [sourceNeedingReview],
         receivers: [],
         calcArea: null,
       });
       renderPage();
+      await settleModelCheck();
 
       expect(screen.queryByRole("status")).toBeNull();
 
@@ -1683,7 +1695,7 @@ describe("MapPage", () => {
       expect(screen.queryByRole("status")).toBeNull();
     });
 
-    it("never counts past the end of the queue after a fix", () => {
+    it("never counts past the end of the queue after a fix", async () => {
       // Standing on the last finding and correcting it used to render
       // "2 / 1" — the stored index is what "next" steps from, and rendering
       // it raw is a different question from where the reader now is.
@@ -1697,6 +1709,7 @@ describe("MapPage", () => {
         calcArea: null,
       });
       renderPage();
+      await settleModelCheck();
 
       fireEvent.click(
         screen.getByRole("button", { name: new RegExp(m.label_validation()) }),
@@ -1717,13 +1730,14 @@ describe("MapPage", () => {
       act(() => {
         useModelStore.getState().updateFeature({ ...other, properties: {} });
       });
+      await settleModelCheck();
 
       expect(screen.getByRole("status")).toHaveTextContent(
         m.label_finding_position({ position: 1, total: 1 }),
       );
     });
 
-    it("signs the source under the cursor off and moves on", () => {
+    it("signs the source under the cursor off and moves on", async () => {
       // The walk over an OSM import in one press: look at the road the camera
       // flew to, accept its guessed acoustics, land on the next one.
       const other: ModelFeature = { ...sourceNeedingReview, id: "src-2" };
@@ -1733,6 +1747,7 @@ describe("MapPage", () => {
         calcArea: null,
       });
       renderPage();
+      await settleModelCheck();
 
       fireEvent.click(
         screen.getByRole("button", { name: new RegExp(m.label_validation()) }),
@@ -1760,7 +1775,7 @@ describe("MapPage", () => {
       );
     });
 
-    it("steps against the queue the sign-off leaves behind, not the old one", () => {
+    it("steps against the queue the sign-off leaves behind, not the old one", async () => {
       // Standing on the last of three and accepting it used to wrap to the
       // first, because the step read the queue as it was before the sign-off.
       // Correcting a finding by hand and pressing "next" lands on whatever took
@@ -1773,6 +1788,7 @@ describe("MapPage", () => {
         calcArea: null,
       });
       renderPage();
+      await settleModelCheck();
 
       fireEvent.click(
         screen.getByRole("button", { name: new RegExp(m.label_validation()) }),
@@ -1804,7 +1820,7 @@ describe("MapPage", () => {
       );
     });
 
-    it("offers no sign-off once the cursor stands on nothing reviewable", () => {
+    it("offers no sign-off once the cursor stands on nothing reviewable", async () => {
       // A defect is not something to accept. The button is absent rather than
       // disabled, so the stepper never suggests findings can be waved through.
       // A building with no height: `building.height.required`, which is a
@@ -1830,6 +1846,7 @@ describe("MapPage", () => {
         calcArea: null,
       });
       renderPage();
+      await settleModelCheck();
 
       fireEvent.click(
         screen.getByRole("button", { name: new RegExp(m.label_validation()) }),
@@ -1844,7 +1861,7 @@ describe("MapPage", () => {
       ).toBeNull();
     });
 
-    it("signs a whole group off as one undo step", () => {
+    it("signs a whole group off as one undo step", async () => {
       const other: ModelFeature = { ...sourceNeedingReview, id: "src-2" };
       useModelStore.getState().loadModel({
         features: [sourceNeedingReview, other],
@@ -1852,6 +1869,7 @@ describe("MapPage", () => {
         calcArea: null,
       });
       renderPage();
+      await settleModelCheck();
 
       fireEvent.click(
         screen.getByRole("button", { name: new RegExp(m.label_validation()) }),
@@ -1872,6 +1890,67 @@ describe("MapPage", () => {
           .getState()
           .features.some((f) => f.properties?.["source_acoustics_reviewed"]),
       ).toBe(false);
+    });
+
+    it("walks on through sign-offs without waiting for a check", async () => {
+      // Each answer takes a moment on a district, and the report in hand still
+      // names the sources accepted since: none of them may come up again.
+      const ids = ["src-1", "src-2", "src-3"];
+      useModelStore.getState().loadModel({
+        features: ids.map((id) => ({ ...sourceNeedingReview, id })),
+        receivers: [],
+        calcArea: null,
+      });
+      renderPage();
+      await settleModelCheck();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: new RegExp(m.label_validation()) }),
+      );
+      fireEvent.click(screen.getByTestId("validation-go-to"));
+
+      for (const [next, left] of [
+        ["src-2", 2],
+        ["src-3", 1],
+      ] as const) {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: m.action_mark_reviewed_and_next(),
+          }),
+        );
+        expect(screen.getByTestId("feature-focus")).toHaveAttribute(
+          "data-request",
+          next,
+        );
+        expect(screen.getByRole("status")).toHaveTextContent(
+          m.label_finding_position({ position: 1, total: left }),
+        );
+      }
+      fireEvent.click(
+        screen.getByRole("button", { name: m.action_mark_reviewed_and_next() }),
+      );
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("says on the validation button that nothing is known yet", async () => {
+      useModelStore.getState().loadModel({
+        features: [sourceNeedingReview],
+        receivers: [],
+        calcArea: null,
+      });
+      renderPage();
+      const button = () =>
+        screen.getByRole("button", { name: new RegExp(m.label_validation()) });
+
+      expect(button()).toHaveAccessibleName(
+        expect.stringContaining(m.status_model_checking()),
+      );
+      settleModelCheckWith({ status: "failed" });
+      expect(button()).toHaveAccessibleName(
+        expect.stringContaining(m.msg_model_unchecked()),
+      );
+      await settleModelCheck();
+      expect(button()).toHaveAccessibleName(`${m.label_validation()}1`);
     });
   });
 });

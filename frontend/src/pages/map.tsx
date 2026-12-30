@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { List, ShieldAlert, X } from "lucide-react";
+import { List, Loader2, ShieldAlert, ShieldQuestion, X } from "lucide-react";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { TooltipProvider } from "@/ui/components/tooltip";
@@ -45,10 +45,7 @@ import { RECEIVER_PARAM } from "@/results/results-params";
 import type { CalcArea, Geometry, ModelFeature, Position } from "@/model/types";
 import type { DrawMode } from "@/map/use-draw";
 import { useModelStore } from "@/model/model-store";
-import {
-  modelValidation,
-  useModelValidation,
-} from "@/model/use-model-validation";
+import { useModelValidation } from "@/model/use-model-validation";
 import {
   getAcousticsReviewed,
   markAcousticsReviewed,
@@ -235,14 +232,13 @@ function MapWorkspace() {
   const receivers = useModelStore((s) => s.receivers);
   const crs = useModelStore((s) => s.crs);
 
-  // The features a reader has to visit, in report order. `useModelValidation`
-  // memoises process-wide, so `report` is the same object every consumer on
-  // this page holds and this `useMemo` is stable between renders rather than
-  // rebuilding a 608-entry array on each one.
+  // The features a reader has to visit, in report order. The report may be the
+  // one from before the last edit; `findingQueue` leaves out the sources signed
+  // off since, so the stepper does not wait for the next answer.
   const { report: validationReport } = useModelValidation();
   const findings = useMemo(
-    () => findingQueue(validationReport),
-    [validationReport],
+    () => findingQueue(validationReport, { features, receivers }),
+    [validationReport, features, receivers],
   );
 
   // The initial viewport is computed once, on mount. `useMemo` recomputed it on
@@ -484,9 +480,9 @@ function MapWorkspace() {
    * landed on the one that took its place. The two have to mean the same thing,
    * so the queue is re-derived from the store the write just changed.
    *
-   * Re-deriving is not a second validation: `modelValidation` is the memo the
-   * hook reads, keyed on the store's array identities, so the render that
-   * follows this write finds the result already computed.
+   * It does not wait for the next check either, which on a district takes a
+   * second for each of hundreds of sources. A sign-off retires one finding and
+   * changes no other, so the report in hand answers.
    */
   const cursorFeature = useModelStore((s) =>
     queueCursor === null ? undefined : s.getFeatureById(queueCursor.featureId),
@@ -498,16 +494,21 @@ function MapWorkspace() {
     return () => {
       signOffFeatures([cursorFeature.id]);
 
-      const { features: held, receivers: heldReceivers } =
-        useModelStore.getState();
       const nextFindings = findingQueue(
-        modelValidation(held, heldReceivers).report,
+        validationReport,
+        useModelStore.getState(),
       );
       const next = stepFinding(nextFindings, queueCursor, 1);
       setQueueCursor(next);
       if (next) focusFeature(next.featureId);
     };
-  }, [cursorFeature, signOffFeatures, queueCursor, focusFeature]);
+  }, [
+    cursorFeature,
+    signOffFeatures,
+    validationReport,
+    queueCursor,
+    focusFeature,
+  ]);
 
   // Alt+arrows rather than bare keys: the docked editor is full of number
   // fields, and the hook only bows out of text entry, not of the whole panel.
@@ -971,8 +972,16 @@ function ValidationToggle({
   open: boolean;
   onToggle: () => void;
 }) {
-  const { errorCount, warningCount } = useModelValidation();
+  const { state, errorCount, warningCount } = useModelValidation();
   const issueCount = errorCount + warningCount;
+  // No badge would read as "nothing found", so the two states without an
+  // answer say so: beside the counts from before the change, or alone.
+  const pending =
+    state === "checking"
+      ? m.status_model_checking()
+      : state === "unchecked"
+        ? m.msg_model_unchecked()
+        : null;
 
   return (
     <Button
@@ -982,16 +991,26 @@ function ValidationToggle({
       aria-pressed={open}
       onClick={onToggle}
     >
-      <ShieldAlert
-        aria-hidden="true"
-        className={errorCount > 0 ? "size-3.5 text-destructive" : "size-3.5"}
-      />
+      {state === "checking" ? (
+        <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+      ) : state === "unchecked" ? (
+        <ShieldQuestion aria-hidden="true" className="size-3.5 text-warning" />
+      ) : (
+        <ShieldAlert
+          aria-hidden="true"
+          className={errorCount > 0 ? "size-3.5 text-destructive" : "size-3.5"}
+        />
+      )}
       {m.label_validation()}
       {issueCount > 0 ? (
         <span className="rounded-full bg-secondary px-1.5 py-0.5 text-2xs tabular-nums">
           {String(issueCount)}
         </span>
       ) : null}
+      {pending === null ? null : (
+        // The space keeps the name from running into the count before it.
+        <span className="sr-only">{` ${pending}`}</span>
+      )}
     </Button>
   );
 }

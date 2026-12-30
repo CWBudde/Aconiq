@@ -2,10 +2,10 @@
  * Every finding the Go validator can produce has a sentence in both locales,
  * made only of values it sends.
  *
- * The list is not kept here. `modelgeojson`'s own test writes it: every code
- * in that package's source, with the names and JSON types of the params each
- * finding carried when it was triggered. A code or a param added there and not
- * worded here fails this file.
+ * The list is not kept here. The tests of `modelgeojson` and `modelcheck` write
+ * it: every code in each package's source, with the names and JSON types of the
+ * params each finding carried when it was triggered. A code or a param added
+ * there and not worded here fails this file.
  */
 
 import { readFileSync } from "node:fs";
@@ -15,25 +15,29 @@ import { setLocale } from "@/i18n/runtime";
 import {
   BACKEND_FINDING_CODES,
   backendFindingText,
+  findingText,
   type BackendFinding,
 } from "./backend-finding";
-import type { ModelFeature, ValidationIssue } from "./types";
-import { validateProjectModel } from "./validate";
-import { validationIssueText } from "./validation-message";
 
 type ParamType = "string" | "number" | "boolean";
 type Shape = Record<string, ParamType>;
 
 // Resolved against the test runner's root (frontend/), as
 // `standards/units.test.ts` resolves the Go sources it reads.
-const FIXTURE = JSON.parse(
-  readFileSync(
-    join(
-      process.cwd(),
-      "..",
-      "backend/internal/geo/modelgeojson/testdata/validation-issue-params.golden.json",
+const FIXTURE = Object.assign(
+  {},
+  ...["geo/modelgeojson", "modelcheck"].map((pkg): unknown =>
+    JSON.parse(
+      readFileSync(
+        join(
+          process.cwd(),
+          "../backend/internal",
+          pkg,
+          "testdata/validation-issue-params.golden.json",
+        ),
+        "utf8",
+      ),
     ),
-    "utf8",
   ),
 ) as Record<string, Shape[]>;
 
@@ -70,7 +74,7 @@ afterEach(() => {
 });
 
 describe("backendFindingText", () => {
-  it("reads exactly the codes the Go package produces", () => {
+  it("reads exactly the codes the Go packages produce", () => {
     expect([...BACKEND_FINDING_CODES].sort()).toEqual(
       Object.keys(FIXTURE).sort(),
     );
@@ -179,80 +183,38 @@ describe("backendFindingText", () => {
   });
 });
 
-/**
- * A code both validators produce has one sentence, so the Go finding, read
- * from the wire, must say what the browser's own finding says.
- */
-describe("codes both validators produce", () => {
-  const line = [
-    [0, 0],
-    [1, 1],
-  ] as [number, number][];
-
-  const source = (patch: Partial<ModelFeature>): ModelFeature => ({
-    id: "s",
-    kind: "source",
-    sourceType: "line",
-    geometry: { type: "LineString", coordinates: line },
-    ...patch,
+describe("findingText", () => {
+  it("keeps the raw property name in both languages", () => {
+    // The name is what the model file and `--param` take, so it is not
+    // translated on either side; the sentence around it is.
+    for (const locale of ["en", "de"] as const) {
+      withLocale(locale);
+      const { text } = findingText({
+        code: "source.rls19.traffic.invalid",
+        params: { field: "traffic_day_lkw1" },
+        message: "",
+      });
+      expect(text).toContain("traffic_day_lkw1");
+    }
   });
 
-  const cases: { feature: ModelFeature; wire: BackendFinding }[] = [
-    {
-      feature: source({ sourceType: "point" }),
-      wire: {
-        code: "source.geometry.mismatch",
-        params: { geometry: "LineString", source_type: "point" },
-      },
-    },
-    {
-      feature: source({ properties: { review_status: "maybe" } }),
-      wire: {
-        code: "source.review.invalid",
-        params: { field: "review_status", reason: "…" },
-      },
-    },
-    {
-      feature: {
-        id: "w",
-        kind: "window",
-        geometry: { type: "Point", coordinates: [0, 0] },
-        properties: { facade: null, window: null },
-      },
-      wire: {
-        code: "window.invalid",
-        params: { field: "window", reason: "…" },
-      },
-    },
-    {
-      feature: source({
-        geometry: {
-          type: "LineString",
-          coordinates: Array.from(
-            { length: 10_001 },
-            (_, i): [number, number] => [i, 0],
-          ),
-        },
-      }),
-      wire: {
-        code: "geometry.linestring.self_intersection.skipped",
-        params: { points: 10_001, limit: 10_000 },
-      },
-    },
-  ];
+  it("shows the bounds the Go code checked against", () => {
+    const { text } = findingText({
+      code: "source.rls19.gradient.invalid",
+      params: { min: -12, max: 12 },
+      message: "",
+    });
+    expect(text).toContain("-12");
+    expect(text).toContain("12");
+  });
 
-  it.each(cases)("$wire.code reads the same from both", ({ feature, wire }) => {
-    const report = validateProjectModel([feature], []);
-    const own = [...report.errors, ...report.warnings].find(
-      (issue: ValidationIssue) => issue.code === wire.code,
-    );
-    if (own === undefined)
-      throw new Error(`validate.ts raised no ${wire.code}`);
-
-    // The wire case is one the Go code can send.
+  it("keeps the English message of a finding it cannot word", () => {
+    withLocale("de");
     expect(
-      FIXTURE[wire.code]?.map((shape) => Object.keys(shape).sort()),
-    ).toContainEqual(Object.keys(wire.params ?? {}).sort());
-    expect(backendFindingText(wire)?.text).toBe(validationIssueText(own));
+      findingText({ code: "model.haunted", message: "the model is haunted" }),
+    ).toEqual({ text: "the model is haunted", english: true });
+    expect(
+      findingText({ code: "model.empty", message: "ignored" }),
+    ).toMatchObject({ english: false });
   });
 });

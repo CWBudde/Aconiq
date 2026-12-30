@@ -46,41 +46,67 @@ export type NoIssueParams = Record<string, never>;
 /** A check that was not run because the geometry exceeded its cost bound. */
 export type SkippedCheckParams = { points: number; limit: number };
 
-/**
- * Every finding `validate.ts` can produce, and the values its sentence needs.
- *
- * This map is the vocabulary. A finding is a code plus parameters and carries
- * no prose, because prose is a locale's business: `validation-message.ts`
- * turns the pair into a sentence and is the only place that knows any. The map
- * is what makes both halves total — a code missing from here cannot be pushed,
- * and a code missing from the renderer's `switch` is a compile error.
- *
- * The parameter values are deliberately narrow. A name the user must type back
- * — a property key like `traffic_day_lkw1`, an enum member like `asphalt` — is
- * carried raw and rendered raw, which is the rule Phase C settled for parameter
- * labels: the raw name stays on screen because it is what `--param` takes.
- * Nothing here is a number the reader would expect formatted for their locale;
- * `parts` is a count of polygon rings in a refusal, not a measurement.
- */
+/** Coordinates the Go parser could not read. */
+export type CoordinatesIssueParams = { geometry: string };
+
 /**
  * Which ring of an outline crosses itself, counted from 0 as GeoJSON does:
  * ring 0 is the outline, the others are its holes, and `polygon` is the part
- * of a MultiPolygon. The Go validator sends them; `validate.ts` reports the
- * feature alone.
+ * of a MultiPolygon.
  */
-export interface CrossedRingParams {
-  polygon?: number;
-  ring?: number;
-}
+export type CrossedRingParams = { ring: number; polygon?: number };
 
+/** The facade a key names, by its building and canonical indices. */
+export type FacadeKeyParams = {
+  buildingRef: string;
+  part: number;
+  ring: number;
+  edge: number;
+};
+
+/**
+ * How a facade key no longer agrees with its building, in the three ways the
+ * validator tells apart: the edge is elsewhere, by these distances; the key
+ * could not be checked, for a `reason` that travels beside the finding; or it
+ * names no edge.
+ */
+export type FacadeMovedParams = FacadeKeyParams &
+  (
+    | { fromOffsetM: number; toOffsetM: number; toleranceM: number }
+    | { unchecked: true }
+    | { noEdge: true }
+  );
+
+/**
+ * Every finding the Go validator can produce, and the values its sentence
+ * takes. The rules are `modelgeojson.Validate`'s and, for `source.rls19.*`,
+ * `modelcheck`'s; nothing here decides one.
+ *
+ * This map is the vocabulary. A finding is a code plus parameters and carries
+ * no translated prose: `validation-message.ts` turns the pair into a sentence
+ * and is the only place that does, and `backend-finding.ts` reads a finding's
+ * snake_case `params` into these. A code missing from either is a compile
+ * error, and `backend-finding.test.ts` holds this list to the codes and values
+ * the Go packages' own fixtures record.
+ *
+ * A name the user must type back — a property key like `traffic_day_lkw1`, an
+ * enum member like `SMA` — is carried raw and rendered raw, because it is what
+ * the model file and `--param` take.
+ */
 export interface ValidationIssueParams {
   "model.empty": NoIssueParams;
+  "model.calc_area.duplicate": { firstId: string };
 
+  "feature.id.required": { index: number };
   "feature.id.duplicate": NoIssueParams;
-  "receiver.id.duplicate": NoIssueParams;
+  "feature.kind.invalid": { expected: string };
 
   "source.type.required": NoIssueParams;
+  "source.type.invalid": NoIssueParams;
   "source.geometry.mismatch": { geometry: string; sourceType: string };
+  /** `field` is the malformed review field: `review_status` or `evidence`. */
+  "source.review.invalid": { field: string };
+  "source.lanes.ignored": NoIssueParams;
 
   "building.height.required": NoIssueParams;
   "building.height.invalid": NoIssueParams;
@@ -94,131 +120,8 @@ export interface ValidationIssueParams {
   "groundzone.factor.invalid": NoIssueParams;
   "groundzone.geometry.invalid": NoIssueParams;
 
-  "receiver.coordinates.invalid": NoIssueParams;
-  "receiver.height.invalid": NoIssueParams;
-
-  /*
-   * A window's own properties, mirroring `modelgeojson`'s `window.invalid`
-   * and `window.geometry.invalid`. `field` is the property that is missing or
-   * malformed (`id`, `facade`, `window`, `sensitive`, `review_status`,
-   * `evidence`),
-   * one finding per property as the backend reports them.
-   */
-  "window.invalid": { field: string };
-  "window.geometry.invalid": NoIssueParams;
-
-  /*
-   * A source's review fields (`review_status`, `evidence`), which a source
-   * mapped from imagery carries, mirroring `modelgeojson`'s
-   * `source.review.invalid`: `field` names the malformed one.
-   */
-  "source.review.invalid": { field: string };
-
-  /*
-   * Self-intersection, mirroring `modelgeojson.checkSelfIntersection` — the
-   * spellings are the backend's, deliberately, because two lists that mean the
-   * same thing and say it differently are how this drifted in the first place.
-   *
-   * They exist here because the backend's existed without them: the save
-   * refused a model the preview had called clean, and the reader found out one
-   * screen later with nothing earlier to explain it.
-   *
-   * The severities are the backend's too. A ring's winding is read — by
-   * point-in-polygon and by the screening crossing counts — so a footprint
-   * that crosses itself has no reliable inside and the model is refused. A
-   * line's winding is read by nothing, and a road drawn as one way that
-   * touches itself is a roundabout, so it is reported and kept.
-   *
-   * The `.skipped` pair reports the cost bound rather than an answer: above
-   * `SELF_INTERSECTION_POINT_LIMIT` the quadratic walk is not attempted, and
-   * saying so beats both hanging and a silent pass. `points` and `limit` are
-   * vertex counts, not measurements.
-   */
-  "geometry.linestring.self_intersection": NoIssueParams;
-  "geometry.multilinestring.self_intersection": NoIssueParams;
-  "geometry.polygon.self_intersection": CrossedRingParams;
-  "geometry.multipolygon.self_intersection": CrossedRingParams;
-
-  "geometry.linestring.self_intersection.skipped": SkippedCheckParams;
-  "geometry.multilinestring.self_intersection.skipped": SkippedCheckParams;
-  "geometry.polygon.self_intersection.skipped": SkippedCheckParams;
-  "geometry.multipolygon.self_intersection.skipped": SkippedCheckParams;
-
-  "source.rls19.surface_type.invalid": { value: string };
-  "source.rls19.junction_type.invalid": { value: string };
-  "source.rls19.gradient.invalid": { min: number; max: number };
-  "source.rls19.junction_distance.invalid": NoIssueParams;
-  "source.rls19.reflection_surcharge.invalid": NoIssueParams;
-  "source.rls19.road_speed.invalid": NoIssueParams;
-  "source.rls19.speed.invalid": { field: string };
-  "source.rls19.traffic.invalid": { field: string };
-  "source.rls19.review_required": NoIssueParams;
-
-  "source.rls19.parking.geometry.multipart": { parts: number; field: string };
-  "source.rls19.parking.num_spaces.missing": { field: string };
-  "source.rls19.parking.num_spaces.invalid": { field: string };
-  "source.rls19.parking.parking_type.missing": {
-    field: string;
-    expected: string;
-  };
-  "source.rls19.parking.parking_type.invalid": { value: string };
-  "source.rls19.parking.facility_type.invalid": {
-    field: string;
-    value: string;
-    expected: string;
-  };
-  "source.rls19.parking.movements.missing": {
-    field: string;
-    facilityField: string;
-  };
-  "source.rls19.parking.movements.invalid": { field: string };
-}
-
-/** A finding wrapping coordinates the Go parser could not read. */
-export type CoordinatesIssueParams = { geometry: string };
-
-/** The facade a key names, by its building and canonical indices. */
-export type FacadeKeyParams = {
-  buildingRef: string;
-  part: number;
-  ring: number;
-  edge: number;
-};
-
-/**
- * How a facade key no longer agrees with its building, in the three ways the
- * Go validator tells apart: the edge is elsewhere, by these distances; the key
- * could not be checked, for a `reason` that travels beside the finding; or it
- * names no edge.
- */
-export type FacadeMovedParams = FacadeKeyParams &
-  (
-    | { fromOffsetM: number; toOffsetM: number; toleranceM: number }
-    | { unchecked: true }
-    | { noEdge: true }
-  );
-
-/**
- * The findings only the Go validator produces, and the values their sentences
- * take: rules `validate.ts` has no part in, because the answer needs the
- * canonical footprint in the metric frame, the raw GeoJSON, or the project's
- * CRS. They reach the reader with a refused save and in the facade elevation,
- * through `backend-finding.ts`, which is where a finding's snake_case `params`
- * become these.
- *
- * A code both validators produce stands in `ValidationIssueParams` alone and
- * has one sentence. `backend-finding.test.ts` holds both lists to the codes
- * and values the Go package's own fixture records.
- */
-export interface BackendIssueParams {
-  "feature.id.required": { index: number };
-  "feature.kind.invalid": { expected: string };
-  "model.calc_area.duplicate": { firstId: string };
-
-  "source.type.invalid": NoIssueParams;
-  "source.lanes.ignored": NoIssueParams;
-
   "receiver.height.required": NoIssueParams;
+  "receiver.height.invalid": NoIssueParams;
   "receiver.geometry.invalid": NoIssueParams;
   "calcarea.geometry.invalid": NoIssueParams;
 
@@ -229,6 +132,22 @@ export interface BackendIssueParams {
   "geometry.multilinestring.invalid": CoordinatesIssueParams;
   "geometry.polygon.invalid": CoordinatesIssueParams;
   "geometry.multipolygon.invalid": CoordinatesIssueParams;
+
+  /*
+   * A ring that crosses itself is an error and a line that does a warning: a
+   * ring's winding is read by point-in-polygon and by the screening crossing
+   * counts, a line's by nothing, and a road drawn as one way that touches
+   * itself is a roundabout.
+   */
+  "geometry.linestring.self_intersection": NoIssueParams;
+  "geometry.multilinestring.self_intersection": NoIssueParams;
+  "geometry.polygon.self_intersection": CrossedRingParams;
+  "geometry.multipolygon.self_intersection": CrossedRingParams;
+
+  "geometry.linestring.self_intersection.skipped": SkippedCheckParams;
+  "geometry.multilinestring.self_intersection.skipped": SkippedCheckParams;
+  "geometry.polygon.self_intersection.skipped": SkippedCheckParams;
+  "geometry.multipolygon.self_intersection.skipped": SkippedCheckParams;
 
   "crs.no_coordinates": NoIssueParams;
   "crs.missing": NoIssueParams;
@@ -245,10 +164,9 @@ export interface BackendIssueParams {
   "receiver.facade.unresolved": { buildingRef: string };
   "receiver.facade.moved": FacadeMovedParams;
 
-  /*
-   * The warnings that measure a window against its building. Browser mode
-   * meets them through the kernel's facade elevation.
-   */
+  /** `field` is the missing or malformed property, one finding for each. */
+  "window.invalid": { field: string };
+  "window.geometry.invalid": NoIssueParams;
   "window.facade.unresolved": { buildingRef: string };
   "window.facade.moved": FacadeMovedParams;
   "window.frame.outside": { uM: number; widthM: number; facadeLengthM: number };
@@ -270,49 +188,65 @@ export interface BackendIssueParams {
       }
     | { rows: number; levels: number };
   "facade.windows.no_candidate": NoIssueParams;
+
+  /* The RLS-19 inputs of a road, which only the editor checks. */
+  "source.rls19.surface_type.invalid": { value: string };
+  "source.rls19.junction_type.invalid": { value: string };
+  "source.rls19.gradient.invalid": { min: number; max: number };
+  "source.rls19.junction_distance.invalid": NoIssueParams;
+  "source.rls19.road_speed.invalid": NoIssueParams;
+  "source.rls19.speed.invalid": { field: string };
+  "source.rls19.traffic.invalid": { field: string };
+  "source.rls19.review_required": NoIssueParams;
+
+  /* And of a Parkplatz (§3.4). */
+  "source.rls19.parking.geometry.multipart": { parts: number; field: string };
+  "source.rls19.parking.num_spaces.missing": { field: string };
+  "source.rls19.parking.num_spaces.invalid": { field: string };
+  "source.rls19.parking.parking_type.missing": {
+    field: string;
+    expected: string;
+  };
+  "source.rls19.parking.parking_type.invalid": { value: string };
+  "source.rls19.parking.facility_type.invalid": {
+    field: string;
+    value: string;
+    expected: string;
+  };
+  "source.rls19.parking.movements.missing": {
+    field: string;
+    facilityField: string;
+  };
+  "source.rls19.parking.movements.invalid": { field: string };
 }
 
 /** The codes `ValidationIssueParams` declares, as a type. */
 export type ValidationCode = keyof ValidationIssueParams;
 
 /**
- * A single validation finding.
- *
- * A union over the codes rather than one shape with a loose `params` bag, so
- * that a construction site naming the wrong parameter — or forgetting one —
- * does not compile. `params` is always present; a finding that interpolates
- * nothing carries `{}`.
+ * What a finding's sentence is made of: a code and its parameters. A union
+ * over the codes, so that a `switch` over `code` narrows `params`.
  */
-export type ValidationIssue = {
+export type IssueContent = {
   [Code in ValidationCode]: {
-    level: IssueSeverity;
     code: Code;
-    featureId: string;
     params: ValidationIssueParams[Code];
   };
 }[ValidationCode];
 
-/** The codes only the Go validator produces, as a type. */
-export type BackendIssueCode = keyof BackendIssueParams;
-
 /**
- * What a finding's sentence is made of, whichever validator produced it: a
- * code and its parameters. A `ValidationIssue` is one.
+ * One finding as the Go validator sent it, whatever its code: `findingText`
+ * words it, and falls back to `message`, the validator's English, for one the
+ * catalogue does not know.
  */
-export type IssueContent =
-  | ValidationIssue
-  | {
-      [Code in ValidationCode]: {
-        code: Code;
-        params: ValidationIssueParams[Code];
-      };
-    }[ValidationCode]
-  | {
-      [Code in BackendIssueCode]: {
-        code: Code;
-        params: BackendIssueParams[Code];
-      };
-    }[BackendIssueCode];
+export interface ValidationIssue {
+  level: IssueSeverity;
+  code: string;
+  /** Empty for a finding about the model as a whole. */
+  featureId: string;
+  params?: Record<string, string | number | boolean>;
+  message: string;
+}
 
 /** Full validation report */
 export interface ValidationReport {
@@ -344,21 +278,31 @@ export function createFeatureId(): string {
   return crypto.randomUUID();
 }
 
-/** Check if a geometry type is compatible with a source type */
-export function isGeometryCompatible(
-  geometryType: GeometryType,
-  sourceType: SourceType,
-): boolean {
-  switch (sourceType) {
-    case "point":
-      return geometryType === "Point" || geometryType === "MultiPoint";
-    case "line":
-      return (
-        geometryType === "LineString" || geometryType === "MultiLineString"
-      );
-    case "area":
-      return geometryType === "Polygon" || geometryType === "MultiPolygon";
+/**
+ * The source type a geometry has, as `inferSourceTypeFromGeometry` in
+ * `geo/modelgeojson/normalize.go` infers it for a source that names none.
+ */
+export function sourceTypeOfGeometry(geometryType: GeometryType): SourceType {
+  switch (geometryType) {
+    case "Point":
+    case "MultiPoint":
+      return "point";
+    case "LineString":
+    case "MultiLineString":
+      return "line";
+    case "Polygon":
+    case "MultiPolygon":
+      return "area";
   }
+}
+
+/**
+ * The type a source is computed as. The Go code infers a missing one, and so
+ * finds nothing wrong with the source, so the browser's run must not leave it
+ * out for lacking one.
+ */
+export function effectiveSourceType(feature: ModelFeature): SourceType {
+  return feature.sourceType ?? sourceTypeOfGeometry(feature.geometry.type);
 }
 
 /** An explicit receiver point for noise calculation */

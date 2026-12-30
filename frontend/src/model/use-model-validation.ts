@@ -1,124 +1,109 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import {
+  clearModelCheck,
+  isSameModel,
+  requestModelCheck,
+  useSettledCheck,
+  type CheckedModel,
+  type SettledCheck,
+} from "./model-check";
 import { useModelStore } from "./model-store";
-import { validateProjectModel } from "./validate";
-import type { ModelFeature, ModelReceiver, ValidationReport } from "./types";
+import type { ValidationReport } from "./types";
 
-export type ModelValidationState = "empty" | "valid" | "issues";
+/**
+ * - `empty`: nothing to check. Answered above the validator, whose
+ *   `model.empty` error would greet a fresh install with "1 error".
+ * - `checking`: the answer about this model is not in. `report` holds the
+ *   findings from before the last change, or null when there are none yet.
+ * - `valid`, `issues`: the answer about this very model.
+ * - `unchecked`: there is no answer. Never a valid model.
+ */
+export type ModelValidationState =
+  | "empty"
+  | "checking"
+  | "valid"
+  | "issues"
+  | "unchecked";
 
 export interface ModelValidationSummary {
   state: ModelValidationState;
-  /** 0 when the model is empty — an empty model has nothing to report yet. */
+  /** Counted from `report`, so from before the last change while checking. */
   errorCount: number;
   warningCount: number;
-  /** null when the model is empty; nothing was validated. */
   report: ValidationReport | null;
+  /**
+   * Why the model is unchecked, when the Go code said why: it cannot read the
+   * model, in its own English. Null when the kernel gave no answer, which is
+   * worth another try (`retryModelCheck`).
+   */
+  unreadable: string | null;
 }
 
 /**
- * The one place the workspace is validated.
+ * The workspace's findings, for every component that shows or gates on them.
  *
- * Two things it fixes over calling the validator at each site.
- *
- * It passes the **receivers**. The former `validateModel` hardcoded `[]` for
- * them, so a model whose only defect is a receiver read as valid — in the map
- * panel, in its badge, and soon in the run gate, all of which had their own
- * copy of the call. That entry point is gone; this hook is how the store is
- * validated.
- *
- * And it answers "empty" with an early return **above** the validator rather
- * than by filtering the result. `validateProjectModel` pushes a synthetic
- * `model.empty` error, so a fresh install would otherwise be greeted with
- * "1 error" for having nothing in it yet. Filtering it out afterwards is the
- * tempting alternative and is worse: the displayed count would then disagree
- * with `report.valid`, which the run gate reads from the same report.
+ * It checks what a save sends: features, receivers and the calculation area,
+ * in the store's CRS. The components that call it share one answer, and
+ * `report` is the same object for all of them until the next one.
  */
 export function useModelValidation(): ModelValidationSummary {
   const features = useModelStore((s) => s.features);
   const receivers = useModelStore((s) => s.receivers);
+  const calcArea = useModelStore((s) => s.calcArea);
+  const crs = useModelStore((s) => s.crs);
+  const settled = useSettledCheck((s) => s.settled);
 
-  return useMemo(
-    () => validationFor(features, receivers),
-    [features, receivers],
+  const model = useMemo(
+    () => ({ features, receivers, calcArea, crs }),
+    [features, receivers, calcArea, crs],
+  );
+
+  useEffect(() => {
+    if (isEmpty(model)) clearModelCheck();
+    else requestModelCheck(model);
+  }, [model]);
+
+  return useMemo(() => summarise(model, settled), [model, settled]);
+}
+
+/** A model holding only a calculation area has nothing a run could compute. */
+function isEmpty({ features, receivers }: CheckedModel): boolean {
+  return features.length === 0 && receivers.length === 0;
+}
+
+function summarise(
+  model: CheckedModel,
+  settled: SettledCheck | null,
+): ModelValidationSummary {
+  if (isEmpty(model)) return summary("empty", null);
+  if (settled === null) return summary("checking", null);
+
+  const { outcome } = settled;
+  const report = outcome.status === "checked" ? outcome.report : null;
+  if (!isSameModel(settled.model, model)) return summary("checking", report);
+  if (report === null) {
+    return summary(
+      "unchecked",
+      null,
+      outcome.status === "unreadable" ? outcome.reason : null,
+    );
+  }
+  return summary(
+    report.errors.length + report.warnings.length === 0 ? "valid" : "issues",
+    report,
   );
 }
 
-/**
- * The process-wide memo behind the hook.
- *
- * `useMemo` is per component instance, and this hook now has four callers in
- * one commit — the panel, the toggle badge that is always mounted, the docked
- * editor's per-feature list, and the workspace's finding queue. On the project
- * this was built for that is four full validations of 608 features on every
- * property edit, every undo and every geometry commit.
- *
- * Reference equality is the right key and not an approximation: every setter in
- * `model-store.ts` replaces the array rather than mutating it — `[...s.features,
- * f]`, `.filter`, `.map`, and both undo paths splice a `[...copy]` — so two
- * callers see the same array object exactly when they are looking at the same
- * model.
- *
- * A single entry, so at most one superseded model is pinned. The returned
- * report is now shared by reference, which callers depend on (a `useMemo` over
- * `report` is stable across renders) and which they must therefore not mutate.
- */
-let cached: {
-  features: ModelFeature[];
-  receivers: ModelReceiver[];
-  value: ModelValidationSummary;
-} | null = null;
-
-/**
- * The same summary, for a caller that is handling an event rather than
- * rendering.
- *
- * An event handler that has just written to the store holds a `report` from the
- * render *before* the write, and deriving anything from it — the finding queue,
- * above all — answers the question the reader asked one edit ago. Reading the
- * fresh store and asking here is what makes "accept this and move on" land on
- * the finding that took the accepted one's place rather than wherever the old
- * queue pointed.
- *
- * It costs no extra validation: the cache below is keyed on the two array
- * identities, so the render that follows the write finds this result waiting
- * instead of computing its own. The work is moved earlier, not doubled.
- */
-export function modelValidation(
-  features: ModelFeature[],
-  receivers: ModelReceiver[],
+function summary(
+  state: ModelValidationState,
+  report: ValidationReport | null,
+  unreadable: string | null = null,
 ): ModelValidationSummary {
-  return validationFor(features, receivers);
-}
-
-function validationFor(
-  features: ModelFeature[],
-  receivers: ModelReceiver[],
-): ModelValidationSummary {
-  if (
-    cached &&
-    cached.features === features &&
-    cached.receivers === receivers
-  ) {
-    return cached.value;
-  }
-
-  const value = computeValidation(features, receivers);
-  cached = { features, receivers, value };
-  return value;
-}
-
-function computeValidation(
-  features: ModelFeature[],
-  receivers: ModelReceiver[],
-): ModelValidationSummary {
-  if (features.length === 0 && receivers.length === 0) {
-    return { state: "empty", errorCount: 0, warningCount: 0, report: null };
-  }
-  const report = validateProjectModel(features, receivers);
   return {
-    state:
-      report.errors.length + report.warnings.length === 0 ? "valid" : "issues",
-    errorCount: report.errors.length,
-    warningCount: report.warnings.length,
+    state,
+    errorCount: report?.errors.length ?? 0,
+    warningCount: report?.warnings.length ?? 0,
     report,
+    unreadable,
   };
 }

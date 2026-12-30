@@ -429,6 +429,26 @@ describe("buildRoadSources", () => {
     expect(sources[1]?.traffic_day.pkw_per_hour).toBe(300);
   });
 
+  it("computes a line that names no source type, which validates", () => {
+    const [source] = buildRoadSources(
+      [
+        {
+          id: "road-c",
+          kind: "source",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 0],
+              [10, 0],
+            ],
+          },
+        },
+      ],
+      {},
+    );
+    expect(source?.id).toBe("road-c");
+  });
+
   /*
    * `lane_count` is read as `resolveRLS19LaneCount` reads it: the feature's
    * own `lane_count` and nothing else, an integer >= 1, refused in the CLI's

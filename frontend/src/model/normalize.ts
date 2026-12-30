@@ -10,7 +10,11 @@ import type {
   Position,
   SourceType,
 } from "./types";
-import { createFeatureId, DEFAULT_RECEIVER_HEIGHT_M } from "./types";
+import {
+  createFeatureId,
+  DEFAULT_RECEIVER_HEIGHT_M,
+  sourceTypeOfGeometry,
+} from "./types";
 
 const VALID_KINDS = new Set<string>([
   "source",
@@ -205,6 +209,8 @@ function normalizeEntry(raw: GeoJSONFeature, index: number): ModelEntry {
     const st = (typeof rawSt === "string" ? rawSt : "").toLowerCase().trim();
     if (VALID_SOURCE_TYPES.has(st)) {
       feature.sourceType = st as SourceType;
+    } else if (rawSt == null || (typeof rawSt === "string" && st === "")) {
+      feature.sourceType = sourceTypeOfGeometry(geomType as GeometryType);
     }
   }
 
@@ -341,7 +347,8 @@ function inferHeightMeters(
   kind: FeatureKind,
   props: Record<string, unknown>,
 ): number {
-  const explicit = Number(props["height_m"]);
+  const stated = props["height_m"];
+  const explicit = isReadableNumber(stated) ? Number(stated) : Number.NaN;
   if (Number.isFinite(explicit) && explicit > 0) {
     return explicit;
   }
@@ -385,11 +392,37 @@ function parseHeightLike(value: unknown): number {
   return Number(normalized);
 }
 
+// A decimal number as Go's strconv.ParseFloat reads one. `Number` alone also
+// takes "0x10", true and [8].
+const DECIMAL =
+  /^[ \t\n\v\f\r]*[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?[ \t\n\v\f\r]*$/i;
+
+function isReadableNumber(value: unknown): boolean {
+  if (typeof value === "number") return true;
+  if (typeof value !== "string") return false;
+  return DECIMAL.test(value) && Number.isFinite(Number(value));
+}
+
+/**
+ * Whether the Go code would misread the whole model over this property.
+ *
+ * Its parser refuses a document over one `height_m` that is no number, on any
+ * kind, so such a value is dropped and the validator asks the one feature for
+ * a height. And it spells an id that is neither text nor number in a way of
+ * its own, which names no feature of the workspace; `resolveFeatureID` has
+ * already given that feature another.
+ */
+function isUnreadable(key: string, value: unknown): boolean {
+  if (value == null || value === "") return false;
+  if (key === "height_m") return !isReadableNumber(value);
+  return key === "id" && typeof value !== "string" && typeof value !== "number";
+}
+
 function normalizeProperties(
   props: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
   const normalizedEntries = Object.entries(props).filter(
-    ([key]) => key.trim() !== "",
+    ([key, value]) => key.trim() !== "" && !isUnreadable(key, value),
   );
   if (normalizedEntries.length === 0) {
     return undefined;

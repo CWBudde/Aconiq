@@ -8,9 +8,10 @@
  * other, silently, and only a one-against-many comparison sees it.
  */
 
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { PreviewStep } from "./preview-step";
+import type { PreviewCheck } from "./use-preview-check";
 import { m } from "@/i18n/messages";
 import type {
   ModelFeature,
@@ -23,7 +24,7 @@ function issue(featureId: string, level: "error" | "warning"): ValidationIssue {
     level,
     code: "building.height.required",
     featureId,
-    params: {},
+    message: "",
   };
 }
 
@@ -40,14 +41,20 @@ function report(errors: number, warnings: number): ValidationReport {
   };
 }
 
-function renderPreview(findings: ValidationReport) {
+function renderPreview(
+  findings: ValidationReport | PreviewCheck,
+  onRetryCheck = () => undefined,
+) {
+  const check: PreviewCheck =
+    "status" in findings ? findings : { status: "checked", report: findings };
   return render(
     <PreviewStep
       features={[]}
       receivers={[]}
       calcArea={null}
       skippedCount={0}
-      report={findings}
+      check={check}
+      onRetryCheck={onRetryCheck}
       workspaceEmpty
       mergeSkips={{ features: 0, receivers: 0, calcArea: false }}
       onBack={() => undefined}
@@ -110,6 +117,113 @@ describe("PreviewStep finding counts", () => {
   });
 });
 
+describe("PreviewStep while the findings are out", () => {
+  const importButton = () =>
+    screen.getByRole("button", {
+      name: m.action_import_features({ count: 0 }),
+    });
+
+  it("says it is checking, and holds the import until the answer", () => {
+    renderPreview({ status: "checking" });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      m.status_model_checking(),
+    );
+    expect(importButton()).toBeDisabled();
+  });
+
+  it("says the model could not be checked, and offers another try", () => {
+    const retry = vi.fn();
+    renderPreview({ status: "failed" }, retry);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      m.msg_model_unchecked(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: m.action_retry() }));
+    expect(retry).toHaveBeenCalledOnce();
+    // A kernel that does not load keeps nobody from importing.
+    expect(importButton()).toBeEnabled();
+  });
+
+  it("shows why a model cannot be read, in the validator's English", () => {
+    renderPreview({
+      status: "unreadable",
+      reason: "feature[0]: invalid height_m",
+    });
+
+    expect(screen.getByText("feature[0]: invalid height_m")).toHaveAttribute(
+      "lang",
+      "en",
+    );
+    // The same model would be refused the same way.
+    expect(screen.queryByRole("button", { name: m.action_retry() })).toBeNull();
+  });
+});
+
+describe("PreviewStep where Add and Replace store different CRS", () => {
+  const shared = issue("both", "error");
+  const checked = (...errors: ValidationIssue[]): PreviewCheck => ({
+    status: "checked",
+    report: { ...report(0, 0), valid: false, errors },
+  });
+
+  function renderBoth(check: PreviewCheck, replaceCheck: PreviewCheck) {
+    render(
+      <PreviewStep
+        features={[]}
+        receivers={[]}
+        calcArea={null}
+        skippedCount={0}
+        check={check}
+        replaceCheck={replaceCheck}
+        onRetryCheck={() => undefined}
+        workspaceEmpty={false}
+        mergeSkips={{ features: 0, receivers: 0, calcArea: false }}
+        onBack={() => undefined}
+        onAdd={() => undefined}
+        onReplace={() => undefined}
+      />,
+    );
+    return {
+      add: screen.getByRole("button", { name: m.action_import_add() }),
+      replace: screen.getByRole("button", { name: m.action_import_replace() }),
+    };
+  }
+  const only = (action: string) => m.msg_import_only_for_action({ action });
+
+  it("names the action a finding is about, and lists a shared one once", () => {
+    renderBoth(
+      checked(shared, issue("add-only", "error")),
+      checked(shared, issue("replace-only", "error")),
+    );
+
+    const [both, add, replace] = screen.getAllByRole("alert");
+    expect(both).toHaveTextContent("both");
+    expect(both).not.toHaveTextContent(only(""));
+    expect(add).toHaveTextContent(only(m.action_import_add()));
+    expect(add).toHaveTextContent("add-only");
+    expect(replace).toHaveTextContent(only(m.action_import_replace()));
+    expect(replace).toHaveTextContent("replace-only");
+    expect(screen.getAllByText("both")).toHaveLength(1);
+  });
+
+  it("holds each button by its own answer", () => {
+    const { add, replace } = renderBoth(checked(shared), {
+      status: "checking",
+    });
+
+    expect(add).toBeEnabled();
+    expect(replace).toBeDisabled();
+    // What is known already is not shown as if it held for both.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      only(m.action_import_add()),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      only(m.action_import_replace()),
+    );
+  });
+});
+
 describe("PreviewStep kind breakdown", () => {
   /*
    * Every kind the normalizer keeps needs a row here. The count above the list
@@ -145,7 +259,8 @@ describe("PreviewStep kind breakdown", () => {
         receivers={[]}
         calcArea={null}
         skippedCount={0}
-        report={null}
+        check={{ status: "none" }}
+        onRetryCheck={() => undefined}
         workspaceEmpty
         mergeSkips={{ features: 0, receivers: 0, calcArea: false }}
         onBack={() => undefined}

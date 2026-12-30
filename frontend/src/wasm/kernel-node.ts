@@ -19,8 +19,9 @@ import { fileURLToPath } from "node:url";
 import { runInThisContext } from "node:vm";
 
 import type { RunEstimate } from "@/model/run-estimate";
+import type { GeoJSONFeatureCollection } from "@/model/types";
 import type { StandardDescriptor } from "@/standards/descriptor";
-import type { AconiqKernel, EstimateOptions } from "./kernel";
+import type { AconiqKernel, EstimateOptions, ValidationKernel } from "./kernel";
 import { fromSyncExport, withKernelErrors } from "./kernel-error";
 import { mergeChunks, type ChunkOutput } from "./kernel-pool";
 import type {
@@ -50,6 +51,7 @@ import type {
   TerrainInfo,
   TransformRequest,
   TransformResponse,
+  ValidateModelResponse,
 } from "./types";
 
 /**
@@ -94,6 +96,7 @@ interface GoRuntimeGlobal {
     placeWindow: (json: string) => Promise<string>;
     splitRoad: (json: string) => Promise<string>;
     rectifyFacade: (json: string) => Promise<string>;
+    validateModel: (model: string, crs: string) => Promise<string>;
     contours: (payload: Uint8Array, json: string) => Promise<string>;
     standards: () => string;
     loadTerrain: (data: Uint8Array, crs: string) => string;
@@ -136,15 +139,18 @@ export function kernelSkipReason(): string | null {
   return reason;
 }
 
-let kernelPromise: Promise<AconiqKernel> | null = null;
+/** Everything the module exports: one instance answers for both Workers here. */
+type NodeKernel = AconiqKernel & ValidationKernel;
+
+let kernelPromise: Promise<NodeKernel> | null = null;
 
 /** Load the kernel once per vitest worker and hand back the shared instance. */
-export function getNodeKernel(): Promise<AconiqKernel> {
+export function getNodeKernel(): Promise<NodeKernel> {
   kernelPromise ??= loadNodeKernel();
   return kernelPromise;
 }
 
-async function loadNodeKernel(): Promise<AconiqKernel> {
+async function loadNodeKernel(): Promise<NodeKernel> {
   const reason = missingKernelReason();
   if (reason !== null) {
     throw new Error(reason);
@@ -282,6 +288,15 @@ async function loadNodeKernel(): Promise<AconiqKernel> {
         exports.rectifyFacade(JSON.stringify(req)),
       );
       return JSON.parse(json) as Rectification;
+    },
+    async validateModel(
+      model: GeoJSONFeatureCollection,
+      crs: string,
+    ): Promise<ValidateModelResponse> {
+      const json = await withKernelErrors(
+        exports.validateModel(JSON.stringify(model), crs),
+      );
+      return JSON.parse(json) as ValidateModelResponse;
     },
     async contours(
       payload: Uint8Array,

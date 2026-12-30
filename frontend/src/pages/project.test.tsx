@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import ProjectPage from "./project";
+import { clearModelCheck } from "@/model/model-check";
+import {
+  settleModelCheck,
+  settleModelCheckWith,
+} from "@/model/model-check-testing";
 import { useModelStore } from "@/model/model-store";
 import type { ModelFeature, ModelReceiver } from "@/model/types";
 import { m } from "@/i18n/messages";
@@ -34,6 +39,11 @@ const state = vi.hoisted(() => ({
     data: null as unknown,
   },
 }));
+
+vi.mock(
+  "@/wasm/validation-kernel",
+  () => import("@/wasm/validation-kernel-node"),
+);
 
 vi.mock("@/api/hooks", () => ({
   useHealth: () => state.health,
@@ -68,6 +78,7 @@ function headingLevels(): number[] {
 
 beforeEach(() => {
   useModelStore.getState().reset();
+  clearModelCheck();
   state.health = { ...idle };
   state.project = { ...idle };
 });
@@ -123,7 +134,7 @@ describe("ProjectPage", () => {
 
 describe("ProjectPage validation summary", () => {
   it("says there is nothing to validate yet, not that there is one error", () => {
-    // `validateProjectModel` pushes a synthetic `model.empty` error. Reported
+    // The validator reports an empty model as `model.empty`. Shown
     // as a finding, a fresh install would read "1 error" for having nothing in
     // it yet.
     renderPage();
@@ -136,16 +147,34 @@ describe("ProjectPage validation summary", () => {
     ).toBeNull();
   });
 
-  it("reports a well-formed model as valid", () => {
+  it("reports a well-formed model as valid", async () => {
     useModelStore
       .getState()
       .loadModel({ features: [source], receivers: [], calcArea: null });
     renderPage();
 
+    // Not before the answer: until then it says that it is checking.
+    expect(screen.queryByText(m.msg_model_valid())).toBeNull();
+    expect(screen.getByText(m.status_model_checking())).toBeInTheDocument();
+    await settleModelCheck();
     expect(screen.getByText(m.msg_model_valid())).toBeInTheDocument();
   });
 
-  it("counts a defect that only a receiver carries", () => {
+  it("says that the model could not be checked, not that it is valid", () => {
+    useModelStore
+      .getState()
+      .loadModel({ features: [source], receivers: [], calcArea: null });
+    renderPage();
+    settleModelCheckWith({ status: "failed" });
+
+    expect(screen.queryByText(m.msg_model_valid())).toBeNull();
+    expect(screen.getByText(m.msg_model_unchecked())).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: m.action_retry() }),
+    ).toBeInTheDocument();
+  });
+
+  it("counts a defect that only a receiver carries", async () => {
     // The summary reads the receivers. A receiver-blind report would call this
     // model valid and nothing would fail.
     useModelStore
@@ -153,6 +182,7 @@ describe("ProjectPage validation summary", () => {
       .loadModel({ features: [source], receivers: [], calcArea: null });
     useModelStore.getState().addReceiver(badReceiver);
     renderPage();
+    await settleModelCheck();
 
     expect(screen.queryByText(m.msg_model_valid())).toBeNull();
     expect(screen.getByRole("link", { name: m.nav_model() })).toHaveAttribute(

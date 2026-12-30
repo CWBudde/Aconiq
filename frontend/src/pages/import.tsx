@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { Button } from "@/ui/components/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/components/tabs";
 import { Callout } from "@/ui/callout";
@@ -12,27 +12,25 @@ import { LglnImport } from "@/import/lgln-import";
 import { backend } from "@/api/backend";
 import type { LglnImportResponse } from "@/api/client";
 import type { LonLatBBox } from "@/model/footprint";
+import { DoneFindings } from "@/import/done-findings";
 import { PreviewStep } from "@/import/preview-step";
+import { usePreviewCheck } from "@/import/use-preview-check";
 import {
   countModelObjects,
+  DEFAULT_MODEL_CRS,
   planMerge,
   planReplaceBuildings,
   useModelStore,
 } from "@/model/model-store";
-import type { LoadedModel } from "@/model/model-store";
 import { normalizeModelGeoJSON } from "@/model/normalize";
-import { validateProjectModel } from "@/model/validate";
-import { validationIssueText } from "@/model/validation-message";
+import { idsOf } from "@/model/to-geojson";
 import type {
   CalcArea,
   GeoJSONFeatureCollection,
   ModelFeature,
   ModelReceiver,
-  ValidationIssue,
-  ValidationReport,
 } from "@/model/types";
-import { CheckCircle2, XCircle } from "lucide-react";
-import { SELECT_PARAM } from "@/map/map-params";
+import { CheckCircle2 } from "lucide-react";
 import { m } from "@/i18n/messages";
 
 type ImportStep = "upload" | "preview" | "done";
@@ -88,7 +86,6 @@ export default function ImportPage() {
   // differently, and only they know what the workspace already holds.
   const [importCRS, setImportCRS] = useState<string | null>(null);
   const [skippedCount, setSkippedCount] = useState(0);
-  const [report, setReport] = useState<ValidationReport | null>(null);
   // Set only while the import in hand came from the LGLN tab: it switches the
   // preview from Add/Replace to replacing the OSM buildings in its box.
   const [lglnLoad, setLglnLoad] = useState<LglnLoad | null>(null);
@@ -131,7 +128,12 @@ export default function ImportPage() {
               calcArea: workspaceCalcArea,
               crs: workspaceCRS,
             },
-            { features, receivers, calcArea },
+            {
+              features,
+              receivers,
+              calcArea,
+              ...(importCRS !== null && { crs: importCRS }),
+            },
             lglnLoad.bbox,
           ),
     [
@@ -143,28 +145,62 @@ export default function ImportPage() {
       features,
       receivers,
       calcArea,
+      importCRS,
     ],
   );
-  const mergeSkips = useMemo(
+  const addPlan = useMemo(
     () =>
-      replacePlan?.merge.skipped ??
+      replacePlan?.merge ??
       planMerge(
         {
           features: workspaceFeatures,
           receivers: workspaceReceivers,
           calcArea: workspaceCalcArea,
+          crs: workspaceCRS,
         },
-        { features, receivers, calcArea },
-      ).skipped,
+        {
+          features,
+          receivers,
+          calcArea,
+          ...(importCRS !== null && { crs: importCRS }),
+        },
+      ),
     [
       replacePlan,
       workspaceFeatures,
       workspaceReceivers,
       workspaceCalcArea,
+      workspaceCRS,
       features,
       receivers,
       calcArea,
+      importCRS,
     ],
+  );
+
+  // The file is checked in the CRS it would be stored in, which the reader's
+  // choice can decide: Add keeps the CRS of a workspace that holds something,
+  // and Replace takes the file's, or the default for one that names none. A
+  // file carrying only a calculation area holds nothing a run could compute
+  // and is not checked, as a workspace holding only one is not.
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const previewed = useMemo(
+    () =>
+      step === "preview" && features.length + receivers.length > 0
+        ? { features, receivers, calcArea }
+        : null,
+    [step, features, receivers, calcArea],
+  );
+  const replaceCRS = importCRS ?? DEFAULT_MODEL_CRS;
+  const replaceDiffers =
+    lglnLoad === null &&
+    !workspaceEmpty &&
+    replaceCRS.toUpperCase() !== addPlan.crs.toUpperCase();
+  const check = usePreviewCheck(previewed, addPlan.crs, checkAttempt);
+  const replaceCheck = usePreviewCheck(
+    previewed,
+    replaceDiffers ? replaceCRS : null,
+    checkAttempt,
   );
 
   // The whole v1 schema, not the three kinds the map draws as features.
@@ -173,18 +209,8 @@ export default function ImportPage() {
   // its receivers and the first save afterwards wrote that loss back into the
   // project.
   //
-  // The validator follows: `validateProjectModel` checks receiver ids against
-  // feature ids and the receivers themselves, which a features-only report
-  // cannot do — it would call a model with a duplicate receiver valid.
-  //
-  // "Nothing to import" is answered here, *above* the validator, the way
-  // `useModelValidation` answers "empty". `validateProjectModel` pushes a
-  // synthetic `model.empty` error whose message is hardcoded English and whose
-  // own comment says it must never reach the UI — and this page calls the
-  // validator directly, so an empty FeatureCollection printed that English
-  // string verbatim to a German reader. A file carrying only a calculation
-  // area is the same case seen from the other side: there is something to
-  // import and nothing for the validator to check, so it is not run at all.
+  // "Nothing to import" is answered here, above the validator, as
+  // `useModelValidation` answers "empty".
   const handleNormalizeAndPreview = useCallback(
     (collection: GeoJSONFeatureCollection) => {
       const result = normalizeModelGeoJSON(collection);
@@ -201,11 +227,6 @@ export default function ImportPage() {
       setCalcArea(result.calcArea);
       setImportCRS(result.crs);
       setSkippedCount(result.skipped.length);
-      setReport(
-        result.features.length === 0 && result.receivers.length === 0
-          ? null
-          : validateProjectModel(result.features, result.receivers),
-      );
       setStep("preview");
     },
     [],
@@ -244,33 +265,12 @@ export default function ImportPage() {
   const replaced = useRef(false);
   const goToMapRef = useRef<HTMLButtonElement>(null);
 
-  // The findings the done step offers to open on the map. Only those whose
-  // feature actually landed: an Add skips what the workspace already holds,
-  // and a link to a feature the import did not bring selects nothing.
-  const [doneErrors, setDoneErrors] = useState<ValidationIssue[]>([]);
-
-  // Revalidated against the model the import actually produced, not filtered
-  // out of the preview's report. An Add skips an incoming id the workspace
-  // already holds, and skipping can *resolve* a finding: a file whose feature
-  // and receiver share an id is reported `receiver.id.duplicate` before the
-  // merge, and after it only the feature landed, so nothing is duplicated any
-  // more. The pre-merge report still names that id, and that id did land, so
-  // filtering by the landed ids kept a finding the workspace no longer has.
-  // Narrowing to the landed ids afterwards is still needed for the other half:
-  // a finding the reader cannot act on here is one against a feature that was
-  // already in the workspace before the import.
-  const errorsFor = useCallback(
-    (merged: LoadedModel, landed: Iterable<string>) => {
-      const ids = new Set(landed);
-      return validateProjectModel(
-        merged.features,
-        merged.receivers,
-      ).errors.filter(
-        (issue) => issue.featureId !== "" && ids.has(issue.featureId),
-      );
-    },
-    [],
-  );
+  // What the import landed. The done step shows the findings of the workspace
+  // about these and leaves out what was in it before: an Add skips what the
+  // workspace already holds, and skipping can resolve a finding the preview
+  // had, so the preview's own report is not what is shown.
+  const [landedIds, setLandedIds] = useState<ReadonlySet<string>>(new Set());
+  const [areaLanded, setAreaLanded] = useState(false);
 
   const handleConfirm = useCallback(() => {
     loadModel({
@@ -280,24 +280,12 @@ export default function ImportPage() {
       ...(importCRS !== null && { crs: importCRS }),
     });
     setDoneCount(importedCount);
-    setDoneErrors(
-      errorsFor({ features, receivers, calcArea }, [
-        ...features.map((f) => f.id),
-        ...receivers.map((r) => r.id),
-      ]),
-    );
+    setLandedIds(idsOf({ features, receivers }));
+    setAreaLanded(calcArea !== null);
     replaced.current = true;
     setConfirmingReplace(false);
     setStep("done");
-  }, [
-    features,
-    receivers,
-    calcArea,
-    importCRS,
-    importedCount,
-    loadModel,
-    errorsFor,
-  ]);
+  }, [features, receivers, calcArea, importCRS, importedCount, loadModel]);
 
   // The LGLN confirm: one undoable step that removes the OSM buildings in the
   // box and merges the rest, planned by the same function the preview read.
@@ -319,28 +307,13 @@ export default function ImportPage() {
     if (!plan.comparable) return;
     replaceBuildingsInBBox(incoming, lglnLoad.bbox);
     const landed = plan.merge;
-    const gone = new Set(plan.removed);
     setDoneCount(
       landed.features.length +
         landed.receivers.length +
         (landed.calcArea !== null && workspaceCalcArea === null ? 1 : 0),
     );
-    setDoneErrors(
-      errorsFor(
-        {
-          features: [
-            ...workspaceFeatures.filter((f) => !gone.has(f)),
-            ...landed.features,
-          ],
-          receivers: [...workspaceReceivers, ...landed.receivers],
-          calcArea: landed.calcArea,
-        },
-        [
-          ...landed.features.map((f) => f.id),
-          ...landed.receivers.map((r) => r.id),
-        ],
-      ),
-    );
+    setLandedIds(idsOf(landed));
+    setAreaLanded(calcArea !== null && workspaceCalcArea === null);
     setStep("done");
   }, [
     lglnLoad,
@@ -349,7 +322,6 @@ export default function ImportPage() {
     calcArea,
     importCRS,
     replaceBuildingsInBBox,
-    errorsFor,
     workspaceFeatures,
     workspaceReceivers,
     workspaceCalcArea,
@@ -377,19 +349,8 @@ export default function ImportPage() {
         skipped.receivers -
         (skipped.calcArea ? 1 : 0),
     );
-    setDoneErrors(
-      errorsFor(
-        {
-          features: [...workspaceFeatures, ...landed.features],
-          receivers: [...workspaceReceivers, ...landed.receivers],
-          calcArea: landed.calcArea,
-        },
-        [
-          ...landed.features.map((f) => f.id),
-          ...landed.receivers.map((r) => r.id),
-        ],
-      ),
-    );
+    setLandedIds(idsOf(landed));
+    setAreaLanded(calcArea !== null && workspaceCalcArea === null);
     setStep("done");
   }, [
     features,
@@ -398,7 +359,6 @@ export default function ImportPage() {
     importCRS,
     importedCount,
     mergeModel,
-    errorsFor,
     workspaceFeatures,
     workspaceReceivers,
     workspaceCalcArea,
@@ -485,9 +445,13 @@ export default function ImportPage() {
             receivers={receivers}
             calcArea={calcArea}
             skippedCount={skippedCount}
-            report={report}
+            check={check}
+            replaceCheck={replaceDiffers ? replaceCheck : null}
+            onRetryCheck={() => {
+              setCheckAttempt((attempt) => attempt + 1);
+            }}
             workspaceEmpty={workspaceEmpty}
-            mergeSkips={mergeSkips}
+            mergeSkips={addPlan.skipped}
             lgln={
               lglnLoad === null || replacePlan === null
                 ? null
@@ -522,41 +486,7 @@ export default function ImportPage() {
               {m.action_go_to_map()}
             </Button>
 
-            {/* Here the findings can be acted on: the features are in the
-                store, so each link opens the editor on the one it names. */}
-            {doneErrors.length > 0 ? (
-              <Callout
-                variant="destructive"
-                icon={XCircle}
-                className="text-left"
-                title={m.status_validation_errors({
-                  count: doneErrors.length,
-                })}
-              >
-                <p>{m.msg_import_errors_remain()}</p>
-                <ul className="mt-2 space-y-1">
-                  {doneErrors.map((issue, i) => (
-                    <li key={i}>
-                      {validationIssueText(issue)}{" "}
-                      <Button
-                        asChild
-                        variant="link"
-                        size="sm"
-                        className="h-auto p-0"
-                      >
-                        <Link
-                          to={`/model?${SELECT_PARAM}=${encodeURIComponent(issue.featureId)}`}
-                        >
-                          {m.action_show_feature_on_map({
-                            id: issue.featureId,
-                          })}
-                        </Link>
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </Callout>
-            ) : null}
+            <DoneFindings landedIds={landedIds} areaLanded={areaLanded} />
           </div>
         ) : null}
       </div>

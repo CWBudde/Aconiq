@@ -250,7 +250,7 @@ describe("mergeModel", () => {
   });
 
   it("skips a receiver whose id a feature already took", () => {
-    // One namespace, because `validateProjectModel` checks ids as one.
+    // One namespace, because the validator checks ids as one.
     useModelStore.getState().addFeature(pointSource);
     const collision: ModelReceiver = { ...receiver, id: pointSource.id };
 

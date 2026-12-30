@@ -1,4 +1,4 @@
-// The one `new Worker(...)` in the frontend, alone in its own module.
+// The `new Worker(...)` expressions of the frontend, alone in their own module.
 //
 // Alone because of what the expression is: Vite rewrites `new Worker(new
 // URL("./x.ts", import.meta.url))` at build time into a reference to a
@@ -26,5 +26,18 @@ export function spawnKernelWorker(): Worker {
   return new Worker(new URL("./kernel.worker.ts", import.meta.url), {
     type: "module",
     name: "aconiq-kernel",
+  });
+}
+
+/**
+ * Start a second worker over the same script, for validation alone
+ * (`validation-kernel.ts`). The name is what tells the two apart in a
+ * browser's task manager and debugger, and Vite needs it as a literal, which
+ * is why this is not {@link spawnKernelWorker} with a parameter.
+ */
+export function spawnValidationWorker(): Worker {
+  return new Worker(new URL("./kernel.worker.ts", import.meta.url), {
+    type: "module",
+    name: "aconiq-validation",
   });
 }

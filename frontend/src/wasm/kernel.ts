@@ -14,6 +14,7 @@
 // mocks this module or imports `kernel-node.ts` directly.
 
 import type { RunEstimate } from "@/model/run-estimate";
+import type { GeoJSONFeatureCollection } from "@/model/types";
 import type { StandardDescriptor } from "@/standards/descriptor";
 import { connectKernel, type KernelClient } from "./kernel-client";
 import { RunDiagnostics, describeRun } from "./kernel-diagnostics";
@@ -54,6 +55,7 @@ import {
   type TerrainInfo,
   type TransformRequest,
   type TransformResponse,
+  type ValidateModelResponse,
 } from "./types";
 
 export type { KernelProgressListener } from "./protocol";
@@ -252,6 +254,24 @@ export interface AconiqKernel {
   clearTerrain(): Promise<void>;
   /** Return the default PropagationConfig. */
   defaultConfig(): Promise<PropagationConfig>;
+}
+
+/**
+ * The one call that is not the compute kernel's. It is the same WASM module,
+ * but `validation-kernel.ts` runs it in a Worker of its own: this one is busy
+ * for as long as a run computes and is terminated when one is cancelled.
+ */
+export interface ValidationKernel {
+  /**
+   * The findings of a model, by `modelcheck.Report`: what `modelgeojson.Validate`
+   * finds, which decides what a save and `aconiq validate` accept, and the
+   * RLS-19 input checks only the editor shows. `model` is the payload a save
+   * sends (`modelToGeoJSON`), `crs` the CRS its coordinates are in.
+   */
+  validateModel(
+    model: GeoJSONFeatureCollection,
+    crs: string,
+  ): Promise<ValidateModelResponse>;
 }
 
 // Singleton promise — the kernel is only loaded once.

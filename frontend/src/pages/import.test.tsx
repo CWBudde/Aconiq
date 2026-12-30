@@ -12,8 +12,31 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import ImportPage from "./import";
+import { clearModelCheck, useSettledCheck } from "@/model/model-check";
+import { settleModelCheck } from "@/model/model-check-testing";
 import { useModelStore } from "@/model/model-store";
 import type { ModelFeature } from "@/model/types";
+
+// The real validator, held back where a test has to look at the wait.
+const kernel = vi.hoisted(() => ({
+  gate: Promise.resolve(),
+  down: false,
+  asked: 0,
+}));
+
+vi.mock("@/wasm/validation-kernel", async () => {
+  const node = await import("@/wasm/validation-kernel-node");
+  return {
+    validateWithKernel: async (
+      ...args: Parameters<typeof node.validateWithKernel>
+    ) => {
+      kernel.asked += 1;
+      await kernel.gate;
+      if (kernel.down) throw new Error("no kernel");
+      return node.validateWithKernel(...args);
+    },
+  };
+});
 
 const validGeoJSON = JSON.stringify({
   type: "FeatureCollection",
@@ -98,7 +121,7 @@ const areaOnlyGeoJSON = JSON.stringify({
 
 /**
  * One id used twice, once as a feature and once as a receiver — the cross-kind
- * collision `validateProjectModel` reports and `planMerge` resolves by landing
+ * collision the validator reports and `planMerge` resolves by landing
  * the feature and skipping the receiver.
  */
 const collidingKindsGeoJSON = JSON.stringify({
@@ -125,13 +148,13 @@ const existing: ModelFeature = {
   geometry: { type: "Point", coordinates: [9, 50] },
 };
 
-/** One source with no `source_type`: an error the report can name an id for. */
+/** One source of an unknown type: an error the report can name an id for. */
 const invalidGeoJSON = JSON.stringify({
   type: "FeatureCollection",
   features: [
     {
       type: "Feature",
-      properties: { id: "broken-1", kind: "source" },
+      properties: { id: "broken-1", kind: "source", source_type: "volume" },
       geometry: { type: "Point", coordinates: [10, 51] },
     },
   ],
@@ -167,6 +190,14 @@ function getFileInput(): HTMLInputElement {
   return input;
 }
 
+/** Waits for the preview and for the answer about what it shows. */
+async function previewChecked(): Promise<void> {
+  await screen.findByText("Import Preview");
+  await waitFor(() => {
+    expect(screen.queryByText(m.status_model_checking())).toBeNull();
+  });
+}
+
 function renderImportPage() {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -194,6 +225,9 @@ function renderImportPage() {
 
 beforeEach(() => {
   useModelStore.getState().reset();
+  clearModelCheck();
+  kernel.gate = Promise.resolve();
+  kernel.down = false;
 });
 
 afterEach(() => {
@@ -268,10 +302,9 @@ describe("ImportPage", () => {
   }
 
   it("refuses an empty file above the validator", async () => {
-    // `validateProjectModel` answers an empty model with `model.empty`, which
-    // its own comment says must never reach the UI: the page's refusal names
-    // the file, the validator's names the model. This page calls the validator
-    // directly, so the refusal has to happen above it.
+    // The validator answers an empty model with `model.empty`. The page's
+    // refusal names the file and the validator's names the model, so the
+    // refusal has to happen above it.
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, {
@@ -316,13 +349,12 @@ describe("ImportPage", () => {
   });
 
   it("previews a file that holds only a calculation area", async () => {
-    // Something to import, nothing for the validator to check: running it
-    // would produce the same `model.empty` in English.
+    // Something to import, and nothing in it a run could compute.
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(areaOnlyGeoJSON)] } });
 
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     expect(screen.getByText(m.label_calc_area())).toBeInTheDocument();
     expect(screen.queryByText(m.msg_validation_model_empty())).toBeNull();
   });
@@ -332,7 +364,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     fireEvent.click(
       screen.getByRole("button", { name: m.action_import_replace() }),
@@ -349,7 +381,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     replaceWorkspace();
 
@@ -365,7 +397,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     expect(
       screen.queryByRole("button", { name: m.action_import_add() }),
@@ -385,7 +417,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     fireEvent.click(
       screen.getByRole("button", { name: m.action_import_add() }),
@@ -401,7 +433,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     fireEvent.click(
       screen.getByRole("button", { name: m.action_import_add() }),
     );
@@ -420,7 +452,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(projectGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     expect(
       screen.getByText(m.msg_import_skips_existing({ count: 1 })),
@@ -432,7 +464,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(projectGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     fireEvent.click(
       screen.getByRole("button", { name: m.action_import_add() }),
     );
@@ -451,7 +483,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(areaOnlyGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     fireEvent.click(
       screen.getByRole("button", {
@@ -467,7 +499,7 @@ describe("ImportPage", () => {
 
   it("does not report a duplicate the add itself resolved", async () => {
     // The file names one id twice, once as a feature and once as a receiver,
-    // which `validateProjectModel` reports as `receiver.id.duplicate`. The
+    // which the validator reports as `feature.id.duplicate`. The
     // merge lands the feature and skips the receiver, so the model it produced
     // holds no duplicate — filtering the *pre-merge* report by the landed ids
     // kept the finding, because the id it names is exactly the one that landed.
@@ -476,9 +508,9 @@ describe("ImportPage", () => {
     fireEvent.change(input, {
       target: { files: [makeFile(collidingKindsGeoJSON)] },
     });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     expect(
-      screen.getByText(m.msg_validation_receiver_id_duplicate()),
+      screen.getByText(m.msg_validation_feature_id_duplicate()),
     ).toBeInTheDocument();
 
     fireEvent.click(
@@ -486,9 +518,10 @@ describe("ImportPage", () => {
         name: m.action_import_features({ count: 2 }),
       }),
     );
+    await settleModelCheck();
 
     expect(
-      screen.queryByText(m.msg_validation_receiver_id_duplicate()),
+      screen.queryByText(m.msg_validation_feature_id_duplicate()),
     ).toBeNull();
   });
 
@@ -496,7 +529,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     confirmImport();
     expect(useModelStore.getState().features).toHaveLength(2);
   });
@@ -508,7 +541,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     confirmImport();
 
     await waitFor(() => {
@@ -522,7 +555,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     confirmImport();
     expect(screen.getByText("Import Complete")).toBeInTheDocument();
     expect(
@@ -539,7 +572,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(projectGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     confirmImport();
 
     const state = useModelStore.getState();
@@ -552,7 +585,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(projectGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     const receivers = screen.getByText(m.label_receivers());
     expect(receivers.nextElementSibling).toHaveTextContent("1");
@@ -567,7 +600,7 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(invalidGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     expect(screen.getByText("broken-1")).toBeInTheDocument();
     expect(
@@ -581,8 +614,9 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(invalidGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     confirmImport();
+    await settleModelCheck();
 
     expect(
       screen.getByRole("link", {
@@ -598,10 +632,15 @@ describe("ImportPage", () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(invalidGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     fireEvent.click(
       screen.getByRole("button", { name: m.action_import_add() }),
     );
+    await settleModelCheck();
+    // The finding is still in the workspace, but not from this import.
+    expect(useSettledCheck.getState().settled?.outcome).toMatchObject({
+      status: "checked",
+    });
 
     expect(
       screen.queryByRole("link", {
@@ -610,11 +649,188 @@ describe("ImportPage", () => {
     ).toBeNull();
   });
 
+  it("holds the import until the preview's answer is in", async () => {
+    let open: () => void = () => undefined;
+    kernel.gate = new Promise((resolve) => {
+      open = resolve;
+    });
+    renderImportPage();
+    fireEvent.change(getFileInput(), {
+      target: { files: [makeFile(invalidGeoJSON)] },
+    });
+    await screen.findByText("Import Preview");
+
+    const button = () =>
+      screen.getByRole("button", {
+        name: m.action_import_features({ count: 1 }),
+      });
+    expect(button()).toBeDisabled();
+    expect(screen.getByText(m.status_model_checking())).toBeInTheDocument();
+
+    open();
+    await previewChecked();
+    expect(button()).toBeEnabled();
+    expect(
+      screen.getByText(m.msg_validation_source_type_invalid()),
+    ).toBeInTheDocument();
+  });
+
+  it("does not show the findings of a file the reader has replaced", async () => {
+    let open: () => void = () => undefined;
+    kernel.gate = new Promise((resolve) => {
+      open = resolve;
+    });
+    renderImportPage();
+    fireEvent.change(getFileInput(), {
+      target: { files: [makeFile(invalidGeoJSON)] },
+    });
+    await screen.findByText("Import Preview");
+    fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    fireEvent.change(getFileInput(), {
+      target: { files: [makeFile(areaOnlyGeoJSON)] },
+    });
+    await screen.findByText(m.label_calc_area());
+
+    await act(async () => {
+      open();
+      await settleModelCheck();
+    });
+    expect(screen.queryByText("broken-1")).toBeNull();
+  });
+
+  it("imports without a kernel, and says that nothing was checked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    kernel.down = true;
+    renderImportPage();
+    fireEvent.change(getFileInput(), {
+      target: { files: [makeFile(validGeoJSON)] },
+    });
+    await previewChecked();
+    expect(screen.getByText(m.msg_model_unchecked())).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: m.action_import_features({ count: 2 }),
+      }),
+    );
+    expect(
+      await screen.findByText(m.msg_model_unchecked()),
+    ).toBeInTheDocument();
+
+    // And the check can be tried again from here.
+    kernel.down = false;
+    fireEvent.click(screen.getByRole("button", { name: m.action_retry() }));
+    await waitFor(() => {
+      expect(screen.queryByText(m.msg_model_unchecked())).toBeNull();
+    });
+  });
+
+  const onlyFor = (action: string) => m.msg_import_only_for_action({ action });
+
+  it("says before an Add that the workspace's CRS cannot hold the file", async () => {
+    // An Add keeps the workspace's CRS, so metres land in a model in degrees.
+    // Replace takes the file's own and has nothing to report.
+    seedWorkspace();
+    renderImportPage();
+    fireEvent.change(getFileInput(), {
+      target: { files: [makeFile(projectedGeoJSON)] },
+    });
+    await previewChecked();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(onlyFor(m.action_import_add()));
+    expect(alert).toHaveTextContent("EPSG:4326");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: m.action_import_add() }),
+    );
+    await settleModelCheck();
+    // It names no feature, and is still this import's to report.
+    expect(screen.getByText(/EPSG:4326/)).toBeInTheDocument();
+  });
+
+  it("says before a Replace that a file without a CRS is read in degrees", async () => {
+    act(() => {
+      useModelStore.getState().loadModel({
+        features: [
+          {
+            ...existing,
+            geometry: { type: "Point", coordinates: [550000, 5800000] },
+          },
+        ],
+        receivers: [],
+        calcArea: null,
+        crs: "EPSG:25832",
+      });
+    });
+    const metres = JSON.parse(projectedGeoJSON) as Record<string, unknown>;
+    delete metres["crs"];
+    renderImportPage();
+    fireEvent.change(getFileInput(), {
+      target: { files: [makeFile(JSON.stringify(metres))] },
+    });
+    await previewChecked();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(onlyFor(m.action_import_replace()));
+    expect(alert).toHaveTextContent("EPSG:4326");
+
+    replaceWorkspace();
+    await settleModelCheck();
+    expect(useModelStore.getState().crs).toBe("EPSG:4326");
+    expect(screen.getByText(/EPSG:4326/)).toBeInTheDocument();
+  });
+
+  it("asks once where Add and Replace store the same CRS", async () => {
+    seedWorkspace();
+    renderImportPage();
+    kernel.asked = 0;
+    fireEvent.change(getFileInput(), {
+      target: { files: [makeFile(validGeoJSON)] },
+    });
+    await previewChecked();
+    expect(kernel.asked).toBe(1);
+  });
+
+  it("reports what is wrong with the area it landed, without a link", async () => {
+    const file = JSON.parse(projectGeoJSON) as {
+      features: { properties: { kind: string }; geometry: unknown }[];
+    };
+    for (const f of file.features) {
+      if (f.properties.kind !== "calc-area") continue;
+      f.geometry = {
+        type: "Polygon",
+        coordinates: [
+          [
+            [0, 0],
+            [2, 0],
+            [2, 2],
+          ],
+        ],
+      };
+    }
+    const importIt = async () => {
+      fireEvent.change(getFileInput(), {
+        target: { files: [makeFile(JSON.stringify(file))] },
+      });
+      await previewChecked();
+      confirmImport();
+      await settleModelCheck();
+    };
+    renderImportPage();
+    await importIt();
+
+    expect(
+      screen.getByText(
+        m.msg_validation_geometry_coordinates_invalid({ geometry: "Polygon" }),
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("goes back to upload step from preview", async () => {
     renderImportPage();
     const input = getFileInput();
     fireEvent.change(input, { target: { files: [makeFile(validGeoJSON)] } });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
     fireEvent.click(screen.getByRole("button", { name: /back/i }));
     expect(screen.getByText("Import GeoJSON")).toBeInTheDocument();
   });
@@ -703,7 +919,7 @@ describe("ImportPage", () => {
     fireEvent.change(getFileInput(), {
       target: { files: [makeFile(projectedGeoJSON)] },
     });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     replaceWorkspace();
 
@@ -715,7 +931,7 @@ describe("ImportPage", () => {
     fireEvent.change(getFileInput(), {
       target: { files: [makeFile(projectedGeoJSON)] },
     });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     confirmImport();
 
@@ -727,7 +943,7 @@ describe("ImportPage", () => {
     fireEvent.change(getFileInput(), {
       target: { files: [makeFile(validGeoJSON)] },
     });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     confirmImport();
 
@@ -749,7 +965,7 @@ describe("ImportPage", () => {
     fireEvent.change(getFileInput(), {
       target: { files: [makeFile(projectedGeoJSON)] },
     });
-    await waitFor(() => screen.getByText("Import Preview"));
+    await previewChecked();
 
     fireEvent.click(
       screen.getByRole("button", { name: m.action_import_add() }),

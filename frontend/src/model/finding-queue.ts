@@ -1,4 +1,9 @@
+import { getAcousticsReviewed } from "./source-acoustics";
+import { idsOf, type ModelPayload } from "./to-geojson";
 import type { ValidationReport } from "./types";
+
+/** The one finding a reader retires by accepting it rather than by editing. */
+export const REVIEW_CODE = "source.rls19.review_required";
 
 /**
  * Where the reader stands in the queue.
@@ -21,15 +26,32 @@ export interface FindingCursor {
  * appear to do nothing twice in a row, which reads as a broken button.
  *
  * Findings with no `featureId` are dropped, which is the rule the validation
- * panel's "go to" already applies: `model.empty` names nothing to travel to.
+ * panel's "go to" already applies: a mismatched CRS names nothing to travel to.
+ *
+ * The same goes for one that names something the map cannot open: a calculation
+ * area, which has no editor, or a feature deleted since the report.
+ *
+ * The model is the one as it is now, and the report may be about the one before
+ * the last edit. A source signed off since has left the queue already:
+ * the sign-off retires that finding by definition, and a reader accepting
+ * sources one after another must not be sent back to the last one while the
+ * next check runs.
  */
-export function findingQueue(report: ValidationReport | null): string[] {
+export function findingQueue(
+  report: ValidationReport | null,
+  model: Pick<ModelPayload, "features" | "receivers">,
+): string[] {
   if (report === null) return [];
 
+  const reviewed = new Set(
+    model.features.filter(getAcousticsReviewed).map((feature) => feature.id),
+  );
+  const reachable = idsOf(model);
   const seen = new Set<string>();
   const queue: string[] = [];
   for (const issue of [...report.errors, ...report.warnings]) {
-    if (issue.featureId === "") continue;
+    if (!reachable.has(issue.featureId)) continue;
+    if (issue.code === REVIEW_CODE && reviewed.has(issue.featureId)) continue;
     if (seen.has(issue.featureId)) continue;
     seen.add(issue.featureId);
     queue.push(issue.featureId);

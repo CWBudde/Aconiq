@@ -5,14 +5,19 @@ import {
   findingQueue,
   stepFinding,
 } from "./finding-queue";
-import type { ValidationIssue, ValidationReport } from "./types";
+import type {
+  ModelFeature,
+  ModelReceiver,
+  ValidationIssue,
+  ValidationReport,
+} from "./types";
 
 function warning(featureId: string): ValidationIssue {
   return {
     level: "warning",
     code: "source.rls19.review_required",
     featureId,
-    params: {},
+    message: "",
   };
 }
 
@@ -21,7 +26,7 @@ function error(featureId: string): ValidationIssue {
     level: "error",
     code: "building.height.required",
     featureId,
-    params: {},
+    message: "",
   };
 }
 
@@ -37,14 +42,29 @@ function report(
   };
 }
 
+/** A model holding features with these ids. */
+function held(...ids: string[]) {
+  return {
+    features: ids.map(
+      (id): ModelFeature => ({
+        id,
+        kind: "source",
+        geometry: { type: "Point", coordinates: [10, 51] },
+      }),
+    ),
+    receivers: [],
+  };
+}
+
 describe("findingQueue", () => {
   it("is empty when nothing was validated", () => {
-    expect(findingQueue(null)).toEqual([]);
+    expect(findingQueue(null, held())).toEqual([]);
   });
 
   it("lists the errors before the warnings", () => {
     const queue = findingQueue(
       report([error("bld-1")], [warning("road-1"), warning("road-2")]),
+      held("bld-1", "road-1", "road-2"),
     );
     expect(queue).toEqual(["bld-1", "road-1", "road-2"]);
   });
@@ -54,6 +74,7 @@ describe("findingQueue", () => {
     // editor shows both at once, so "next" must not sit still on it.
     const queue = findingQueue(
       report([], [warning("road-1"), warning("road-1"), warning("road-2")]),
+      held("road-1", "road-2"),
     );
     expect(queue).toEqual(["road-1", "road-2"]);
   });
@@ -63,9 +84,53 @@ describe("findingQueue", () => {
       level: "error",
       code: "model.empty",
       featureId: "",
-      params: {},
+      message: "",
     };
-    expect(findingQueue(report([modelEmpty], []))).toEqual([]);
+    expect(findingQueue(report([modelEmpty], []), held())).toEqual([]);
+  });
+
+  it("drops the calculation area, which the map cannot open", () => {
+    const receiver: ModelReceiver = {
+      id: "rcv-1",
+      heightM: 4,
+      geometry: { type: "Point", coordinates: [10, 51] },
+    };
+    expect(
+      findingQueue(
+        report([error("calc-area"), error("bld-1"), error("rcv-1")], []),
+        { ...held("bld-1"), receivers: [receiver] },
+      ),
+    ).toEqual(["bld-1", "rcv-1"]);
+  });
+
+  it("leaves out a source signed off since the report", () => {
+    // The report may be from before the sign-off: the next one takes a moment,
+    // and a reader accepting sources in a row must not be sent back to one.
+    const road = (id: string, reviewed: boolean): ModelFeature => ({
+      id,
+      kind: "source",
+      geometry: { type: "Point", coordinates: [10, 51] },
+      properties: {
+        source_acoustics_review_required: true,
+        ...(reviewed ? { source_acoustics_reviewed: true } : {}),
+      },
+    });
+    const stale = report(
+      [error("road-1")],
+      [warning("road-1"), warning("road-2"), warning("road-3")],
+    );
+
+    // road-1 has a defect a sign-off does not retire.
+    expect(
+      findingQueue(stale, {
+        features: [
+          road("road-1", true),
+          road("road-2", true),
+          road("road-3", false),
+        ],
+        receivers: [],
+      }),
+    ).toEqual(["road-1", "road-3"]);
   });
 });
 

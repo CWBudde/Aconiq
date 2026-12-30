@@ -34,6 +34,24 @@ export interface ModelPayload {
  */
 export const CALC_AREA_FEATURE_ID = "calc-area";
 
+/** The ids of a model's features and receivers: one namespace. */
+export function idsOf({
+  features,
+  receivers,
+}: Pick<ModelPayload, "features" | "receivers">): ReadonlySet<string> {
+  return new Set([...features, ...receivers].map(({ id }) => id));
+}
+
+/**
+ * The id a finding about this model's calculation area names, or null without
+ * an area. It is the emitted one, which the stored area need not carry.
+ */
+export function calcAreaID(model: ModelPayload): string | null {
+  return model.calcArea === null
+    ? null
+    : resolveCalcAreaID(model.calcArea, idsOf(model));
+}
+
 /**
  * The id to emit for this area: the one the project already gave it, else the
  * first unoccupied `calc-area`, `calc-area-1`, `calc-area-2`… .
@@ -196,14 +214,7 @@ export function modelToGeoJSON({
     ...receiversToGeoJSON(receivers).features,
   ];
   if (calcArea !== null) {
-    // The ids already in the payload, so the area can pick one none of them
-    // holds: the backend rejects the model outright when two features share an
-    // id, and an imported file is free to carry one called `calc-area`.
-    const taken = new Set<string>();
-    for (const feature of emitted) {
-      if (typeof feature.id === "string") taken.add(feature.id);
-    }
-    emitted.push(calcAreaToGeoJSON(calcArea, taken));
+    emitted.push(calcAreaToGeoJSON(calcArea, idsOf({ features, receivers })));
   }
 
   return { type: "FeatureCollection", features: emitted };

@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useModelStore } from "./model-store";
 import { normalizeModelGeoJSON } from "./normalize";
-import { validateProjectModel } from "./validate";
+import { modelToGeoJSON } from "./to-geojson";
 import type { GeoJSONFeatureCollection } from "./types";
 
 const LARGE_N = 5_000;
@@ -39,13 +39,16 @@ describe("Model benchmarks (large-scene synthetic)", () => {
     expect(elapsed).toBeLessThan(500);
   });
 
-  it(`validates ${String(LARGE_N)} features within 500 ms`, () => {
+  // The rules run in a Worker; this is what a check costs the main thread.
+  it(`writes ${String(LARGE_N)} features for a check within 500 ms`, () => {
     const collection = makeSourceCollection(LARGE_N);
     const { features } = normalizeModelGeoJSON(collection);
     const start = performance.now();
-    const report = validateProjectModel(features, []);
+    const json = JSON.stringify(
+      modelToGeoJSON({ features, receivers: [], calcArea: null }),
+    );
     const elapsed = performance.now() - start;
-    expect(report.errors).toHaveLength(0);
+    expect(json.length).toBeGreaterThan(LARGE_N);
     expect(elapsed).toBeLessThan(500);
   });
 

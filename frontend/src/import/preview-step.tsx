@@ -1,22 +1,15 @@
-import { AlertTriangle, Info, XCircle } from "lucide-react";
+import { Info } from "lucide-react";
 import { Button } from "@/ui/components/button";
 import { Card } from "@/ui/components/card";
 import { Callout } from "@/ui/callout";
 import { KeyValueList } from "@/ui/key-value-list";
 import { PageHeader } from "@/ui/page-header";
 import { countModelObjects } from "@/model/model-store";
-import { validationIssueText } from "@/model/validation-message";
 import type { MergeSkips } from "@/model/model-store";
-import type {
-  CalcArea,
-  ModelFeature,
-  ModelReceiver,
-  ValidationReport,
-} from "@/model/types";
+import type { CalcArea, ModelFeature, ModelReceiver } from "@/model/types";
 import { m } from "@/i18n/messages";
-
-/** How many validation errors the preview lists before it summarises the rest. */
-const PREVIEW_ERROR_LIMIT = 5;
+import { PreviewFindings } from "./preview-findings";
+import type { PreviewCheck } from "./use-preview-check";
 
 /**
  * What confirming an LGLN load will do, planned by `planReplaceBuildings`
@@ -45,7 +38,9 @@ export function PreviewStep({
   receivers,
   calcArea,
   skippedCount,
-  report,
+  check,
+  replaceCheck = null,
+  onRetryCheck,
   workspaceEmpty,
   mergeSkips,
   lgln = null,
@@ -58,8 +53,16 @@ export function PreviewStep({
   receivers: ModelReceiver[];
   calcArea: CalcArea | null;
   skippedCount: number;
-  /** null when there was nothing for the validator to check. */
-  report: ValidationReport | null;
+  /** About what Add, or the only button there is, would store. */
+  check: PreviewCheck;
+  /**
+   * About what Replace would store, where that is not the same: the two can
+   * label one file's coordinates with different CRS. Null where one answer
+   * holds for both.
+   */
+  replaceCheck?: PreviewCheck | null;
+  /** Asks again after a check the kernel gave no answer to. */
+  onRetryCheck: () => void;
   /** No workspace to lose: one button, and no confirmation. */
   workspaceEmpty: boolean;
   /** What Add would leave behind, so the reader reads it before choosing. */
@@ -80,6 +83,11 @@ export function PreviewStep({
 
   const skippedOnMerge = mergeSkips.features + mergeSkips.receivers;
   const importedCount = countModelObjects({ features, receivers, calcArea });
+
+  // The reader decides on what the check found, so each button waits for its
+  // own answer. A check that failed keeps nobody from importing: it says so.
+  const checking = check.status === "checking";
+  const replaceChecking = (replaceCheck ?? check).status === "checking";
 
   return (
     <div className="space-y-4">
@@ -124,43 +132,11 @@ export function PreviewStep({
         />
       </Card>
 
-      {report && report.errors.length > 0 ? (
-        <Callout
-          variant="destructive"
-          icon={XCircle}
-          title={m.status_validation_errors({ count: report.errors.length })}
-        >
-          <ul className="space-y-1">
-            {/* The id is named but not linked. These features are not in the
-                store yet — the reader has not chosen Add or Replace — so
-                there is nothing for a map selection to open. The done step
-                links the findings that survived the import. */}
-            {report.errors.slice(0, PREVIEW_ERROR_LIMIT).map((e, i) => (
-              <li key={i}>
-                {validationIssueText(e)}
-                {e.featureId === "" ? null : (
-                  <span className="ml-1 font-mono text-xs opacity-80">
-                    {e.featureId}
-                  </span>
-                )}
-              </li>
-            ))}
-            {report.errors.length > PREVIEW_ERROR_LIMIT ? (
-              <li className="text-muted-foreground">
-                {m.msg_and_more({
-                  count: report.errors.length - PREVIEW_ERROR_LIMIT,
-                })}
-              </li>
-            ) : null}
-          </ul>
-        </Callout>
-      ) : null}
-
-      {report && report.warnings.length > 0 ? (
-        <Callout variant="warning" icon={AlertTriangle}>
-          {m.msg_validation_warning_count({ count: report.warnings.length })}
-        </Callout>
-      ) : null}
+      <PreviewFindings
+        check={check}
+        replaceCheck={replaceCheck}
+        onRetry={onRetryCheck}
+      />
 
       {lgln === null ? null : (
         <Callout variant="info" icon={Info}>
@@ -210,19 +186,28 @@ export function PreviewStep({
           // nothing to replace, and the button is a plain import.
           // Disabled for a projected workspace: the buildings are in degrees
           // and would be stored as metres.
-          <Button onClick={onReplaceBuildings} disabled={!lgln.comparable}>
+          <Button
+            onClick={onReplaceBuildings}
+            disabled={checking || !lgln.comparable}
+          >
             {lgln.comparable && lgln.removed > 0
               ? m.action_import_lgln_apply()
               : m.action_import_features({ count: importedCount })}
           </Button>
         ) : workspaceEmpty ? (
-          <Button onClick={onAdd}>
+          <Button onClick={onAdd} disabled={checking}>
             {m.action_import_features({ count: importedCount })}
           </Button>
         ) : (
           <>
-            <Button onClick={onAdd}>{m.action_import_add()}</Button>
-            <Button variant="outline" onClick={onReplace}>
+            <Button onClick={onAdd} disabled={checking}>
+              {m.action_import_add()}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={onReplace}
+              disabled={replaceChecking}
+            >
               {m.action_import_replace()}
             </Button>
           </>

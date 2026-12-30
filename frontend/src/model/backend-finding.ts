@@ -1,6 +1,4 @@
 import type {
-  BackendIssueCode,
-  BackendIssueParams,
   FacadeMovedParams,
   IssueContent,
   NoIssueParams,
@@ -10,8 +8,8 @@ import type {
 import { validationIssueText } from "./validation-message";
 
 /**
- * A finding of the Go validator as it arrives: from a refused save, or from
- * the facade elevation, which the API and the WASM kernel answer alike.
+ * A finding of the Go validator as it arrives: with the workspace's report,
+ * from a refused save, or in the facade elevation.
  */
 export interface BackendFinding {
   code: string;
@@ -28,25 +26,6 @@ export interface FindingText {
    */
   reason?: string;
 }
-
-/**
- * The codes both validators produce: every code of `validate.ts` except the
- * ones the Go validator has no rule for.
- */
-type SharedCode = Exclude<
-  ValidationCode,
-  | `source.rls19.${string}`
-  | "receiver.id.duplicate"
-  | "receiver.coordinates.invalid"
->;
-
-type FindingCode = SharedCode | BackendIssueCode;
-
-type FindingParams<Code extends FindingCode> = Code extends BackendIssueCode
-  ? BackendIssueParams[Code]
-  : Code extends SharedCode
-    ? ValidationIssueParams[Code]
-    : never;
 
 /**
  * Reads a finding's params by their wire names and remembers whether one was
@@ -99,6 +78,8 @@ const malformedField = (r: ParamReader) => {
   return { field: r.text("field") };
 };
 
+const namedField = (r: ParamReader) => ({ field: r.text("field") });
+
 const skippedCheck = (r: ParamReader) => ({
   points: r.number("points"),
   limit: r.number("limit"),
@@ -129,12 +110,12 @@ const facadeMoved = (r: ParamReader): FacadeMovedParams => {
 /**
  * Every code the Go validator produces, and its params under the names the
  * sentences use: the one place the API's snake_case becomes the frontend's
- * camelCase. `backend-finding.test.ts` reads the fixture the Go package
- * writes and fails for a code missing here or a value the Go code does not
+ * camelCase. `backend-finding.test.ts` reads the fixtures the Go packages
+ * write and fails for a code missing here or a value the Go code does not
  * send.
  */
 const READERS: {
-  [Code in FindingCode]: (r: ParamReader) => FindingParams<Code>;
+  [Code in ValidationCode]: (r: ParamReader) => ValidationIssueParams[Code];
 } = {
   "model.empty": nothing,
   "model.calc_area.duplicate": (r) => ({ firstId: r.text("first_id") }),
@@ -226,27 +207,62 @@ const READERS: {
           maxStoreyHeightM: r.number("max_storey_height_m"),
         },
   "facade.windows.no_candidate": nothing,
+
+  "source.rls19.surface_type.invalid": (r) => ({ value: r.text("value") }),
+  "source.rls19.junction_type.invalid": (r) => ({ value: r.text("value") }),
+  "source.rls19.gradient.invalid": (r) => ({
+    min: r.number("min"),
+    max: r.number("max"),
+  }),
+  "source.rls19.junction_distance.invalid": nothing,
+  "source.rls19.road_speed.invalid": nothing,
+  "source.rls19.speed.invalid": namedField,
+  "source.rls19.traffic.invalid": namedField,
+  "source.rls19.review_required": nothing,
+  "source.rls19.parking.geometry.multipart": (r) => ({
+    parts: r.number("parts"),
+    field: r.text("field"),
+  }),
+  "source.rls19.parking.num_spaces.missing": namedField,
+  "source.rls19.parking.num_spaces.invalid": namedField,
+  "source.rls19.parking.parking_type.missing": (r) => ({
+    field: r.text("field"),
+    expected: r.text("expected"),
+  }),
+  "source.rls19.parking.parking_type.invalid": (r) => ({
+    value: r.text("value"),
+  }),
+  "source.rls19.parking.facility_type.invalid": (r) => ({
+    field: r.text("field"),
+    value: r.text("value"),
+    expected: r.text("expected"),
+  }),
+  "source.rls19.parking.movements.missing": (r) => ({
+    field: r.text("field"),
+    facilityField: r.text("facility_field"),
+  }),
+  "source.rls19.parking.movements.invalid": namedField,
 };
 
 /** The codes this file can read. For the test that holds them to the Go code. */
 export const BACKEND_FINDING_CODES: readonly string[] = Object.keys(READERS);
 
-function isFindingCode(code: string): code is FindingCode {
+function isValidationCode(code: string): code is ValidationCode {
   return Object.hasOwn(READERS, code);
 }
 
 /**
  * A Go validator's finding in the reader's language, or `null` when the
  * catalogue has no sentence for its code or a value the sentence needs is
- * missing or of the wrong type. What to show then is the caller's: the save
- * dialog has the finding's English message, and the facade elevation names
- * the finding without it.
+ * missing or of the wrong type. What to show then is the caller's: a list of
+ * findings has the English message ({@link findingText}), and the facade
+ * elevation names the finding without it.
  */
 export function backendFindingText(
   finding: BackendFinding,
 ): FindingText | null {
   const { code } = finding;
-  if (!isFindingCode(code)) return null;
+  if (!isValidationCode(code)) return null;
 
   const reader = new ParamReader(finding.params ?? {});
   // The table pairs each code with its own parameters, which TypeScript
@@ -258,4 +274,18 @@ export function backendFindingText(
   return reader.reason === undefined
     ? { text }
     : { text, reason: reader.reason };
+}
+
+/**
+ * What a list of findings shows for one: its sentence, or the validator's own
+ * English message where the catalogue has none, because a finding that refuses
+ * a save or a run must not disappear.
+ */
+export function findingText(
+  finding: BackendFinding & { message: string },
+): FindingText & { english: boolean } {
+  const worded = backendFindingText(finding);
+  return worded === null
+    ? { text: finding.message, english: true }
+    : { ...worded, english: false };
 }
