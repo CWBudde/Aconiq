@@ -429,6 +429,24 @@ function goNumber(value: unknown): number {
 }
 
 /**
+ * An object of the model with its properties as an import would carry them.
+ *
+ * For a model that was stored rather than imported: a browser draft can predate
+ * a rule of {@link normalizeProperties}.
+ */
+export function withNormalizedProperties<
+  T extends { properties?: Record<string, unknown> },
+>(item: T): T {
+  const { properties, ...rest } = item;
+  if (properties == null) return item;
+  const normalized = normalizeProperties(properties);
+  return {
+    ...rest,
+    ...(normalized !== undefined && { properties: normalized }),
+  } as T;
+}
+
+/**
  * The properties as the model carries them.
  *
  * A `height_m` written as text becomes the number the Go code reads in it. One

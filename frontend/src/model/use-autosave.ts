@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { backend } from "@/api/backend";
 import { useModelStore } from "@/model/model-store";
+import { withNormalizedProperties } from "@/model/normalize";
 import type { CalcArea, ModelFeature, ModelReceiver } from "@/model/types";
 
 export const DRAFT_KEY = "aconiq.model.draft";
@@ -63,7 +64,11 @@ export function loadDraft(): ModelDraft | null {
       | null;
     // The oldest drafts were a bare feature array.
     if (Array.isArray(parsed)) {
-      return { features: parsed, receivers: [], calcArea: null };
+      return {
+        features: parsed.map(withNormalizedProperties),
+        receivers: [],
+        calcArea: null,
+      };
     }
     if (parsed === null || typeof parsed !== "object") {
       console.warn("Ignoring a saved draft that is not an object");
@@ -77,12 +82,22 @@ export function loadDraft(): ModelDraft | null {
       );
       return null;
     }
+    // A draft can predate the import dropping a `height_m` that is no number,
+    // and the validator then refuses the whole model over it. A draft with a
+    // `hash` stays the content its hash names: the project accepted it, so each
+    // height in it is one the Go code reads, and keeps its value here.
     return {
-      features: Array.isArray(parsed.features) ? parsed.features : [],
-      receivers: Array.isArray(parsed.receivers) ? parsed.receivers : [],
+      features: Array.isArray(parsed.features)
+        ? parsed.features.map(withNormalizedProperties)
+        : [],
+      receivers: Array.isArray(parsed.receivers)
+        ? parsed.receivers.map(withNormalizedProperties)
+        : [],
       // Drafts written before the calculation area was persisted have no
       // `calcArea` key at all.
-      calcArea: parsed.calcArea ?? null,
+      calcArea: parsed.calcArea
+        ? withNormalizedProperties(parsed.calcArea)
+        : null,
       // Likewise for the hash, and for every draft the autosave writes. A
       // value that is not a string is dropped rather than carried: a draft
       // that claims a hash it cannot have would be restored as if it were the

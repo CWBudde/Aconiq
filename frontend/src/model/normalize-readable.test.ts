@@ -10,6 +10,7 @@ import { getNodeKernel } from "@/wasm/kernel-node";
 import { normalizeModelGeoJSON } from "./normalize";
 import { modelToGeoJSON } from "./to-geojson";
 import type { GeoJSONFeature } from "./types";
+import { DRAFT_KEY, loadDraft } from "./use-autosave";
 
 const ring = [
   [10, 51],
@@ -38,18 +39,19 @@ function feature(
   };
 }
 
-async function check(...features: GeoJSONFeature[]) {
-  const model = normalizeModelGeoJSON({ type: "FeatureCollection", features });
+async function errorsOf(model: Parameters<typeof modelToGeoJSON>[0]) {
   const answer = await (
     await getNodeKernel()
   ).validateModel(modelToGeoJSON(model), "EPSG:4326");
   expect(answer.unreadable).toBeUndefined();
-  return {
-    model,
-    errors: (answer.report?.errors ?? []).map(
-      (e) => `${e.feature_id ?? ""} ${e.code}`,
-    ),
-  };
+  return (answer.report?.errors ?? []).map(
+    (e) => `${e.feature_id ?? ""} ${e.code}`,
+  );
+}
+
+async function check(...features: GeoJSONFeature[]) {
+  const model = normalizeModelGeoJSON({ type: "FeatureCollection", features });
+  return { model, errors: await errorsOf(model) };
 }
 
 beforeAll(async () => {
@@ -120,6 +122,59 @@ describe("a file with a height that is no number", () => {
   it("leaves a stated 0 for the validator to refuse as one", async () => {
     const { errors } = await check(feature("building", { height_m: 0 }));
     expect(errors).toEqual(["building building.height.invalid"]);
+  });
+});
+
+describe("a draft stored with a height that is no number", () => {
+  const polygon = geometries["building"];
+  const stored = (height_m: unknown) => ({
+    features: [
+      {
+        id: "b",
+        kind: "building",
+        properties: { height_m },
+        geometry: polygon,
+      },
+      {
+        id: "s",
+        kind: "source",
+        sourceType: "line",
+        properties: { height_m, surface_type: "asphalt" },
+        geometry: geometries["source"],
+      },
+    ],
+    receivers: [
+      {
+        id: "r",
+        heightM: 4,
+        properties: { height_m },
+        geometry: geometries["receiver"],
+      },
+    ],
+    calcArea: { properties: { height_m }, geometry: polygon },
+  });
+
+  it.each([
+    ["the current shape", { version: 1, ...stored("unknown") }],
+    ["the shape before the version stamp", stored("unknown")],
+    ["the oldest shape", stored("unknown").features],
+  ])("reports that building beside the other findings, in %s", async (_, d) => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+    const draft = loadDraft();
+    if (draft === null) throw new Error("the draft was refused");
+    expect(await errorsOf(draft)).toEqual([
+      "b building.height.required",
+      "s source.rls19.surface_type.invalid",
+    ]);
+  });
+
+  it("keeps a height the Go parser reads, and every other property", () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(stored("8.5")));
+    const draft = loadDraft();
+    expect(draft?.features.map((f) => f.properties)).toEqual([
+      { height_m: 8.5 },
+      { height_m: 8.5, surface_type: "asphalt" },
+    ]);
   });
 });
 
