@@ -2195,9 +2195,6 @@ before the pages they protect are cut apart.
       addresses positions. `@maplibre/maplibre-gl-style-spec` is now an explicit devDependency and
       `map/layers.test.ts` runs the review filter through MapLibre's own evaluator; every other
       data-driven filter and paint expression in `layers.ts` can be tested the same way.
-- [x] **The browser tests always start their own server** (2026-12-30). A server already on the port
-      stops the suite with an error that names the port, because it can be another project's, or
-      Aconiq from another worktree or in HTTP mode. `E2E_PORT` moves the suite off 5174.
 - [ ] **The frontend validator is a second code list, and it has drifted once already.**
       (2026-09-20) `model/validate.ts` and `geo/modelgeojson/validate.go` are two hand-maintained
       vocabularies with no generator between them — `schema.ts` types `ValidationIssue.code` as an

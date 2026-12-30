@@ -1,8 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = process.env.E2E_PORT ?? "5174";
-if (!/^\d+$/.test(port)) {
-  throw new Error(`E2E_PORT must be a port number, got "${port}"`);
+if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+  throw new Error(`E2E_PORT must be a port from 1 to 65535, got "${port}"`);
 }
 const appURL = `http://localhost:${port}/Aconiq/`;
 
