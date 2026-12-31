@@ -9,45 +9,65 @@ import { appPath, message, navLink, useLocale, waitForPage } from "./app";
  * run makes room for another is a fact about the browser: Chromium does not
  * give a transaction the space it frees itself, so code that evicts and stores
  * in one passes every unit test and fails on every full disk.
+ *
+ * Playwright's browser contexts are private windows, where Chromium keeps
+ * IndexedDB in SQLite. An ordinary profile uses LevelDB, which these tests do
+ * not see.
  */
 
-const SCENE = {
-  type: "FeatureCollection",
-  features: [
-    {
-      type: "Feature",
-      properties: { kind: "source", source_type: "line" },
-      geometry: {
-        type: "LineString",
-        coordinates: [
-          [10.5, 51.5],
-          [10.502, 51.5],
-        ],
-      },
-    },
-    {
-      type: "Feature",
-      properties: { kind: "calc-area" },
-      geometry: {
-        type: "Polygon",
-        coordinates: [
-          [
-            [10.498, 51.4985],
-            [10.504, 51.4985],
-            [10.504, 51.5015],
-            [10.498, 51.5015],
-            [10.498, 51.4985],
+/** A road in a calculation area `scale` times 0.006 by 0.003 degrees. */
+function sceneOf(scale: number) {
+  const [west, east] = [10.501 - 0.003 * scale, 10.501 + 0.003 * scale];
+  const [south, north] = [51.5 - 0.0015 * scale, 51.5 + 0.0015 * scale];
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: { kind: "source", source_type: "line" },
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [10.5, 51.5],
+            [10.502, 51.5],
           ],
-        ],
+        },
       },
-    },
-  ],
-};
+      {
+        type: "Feature",
+        properties: { kind: "calc-area" },
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [west, south],
+              [east, south],
+              [east, north],
+              [west, north],
+              [west, south],
+            ],
+          ],
+        },
+      },
+    ],
+  };
+}
 
 /** What the origin uses beside the rasters, once both runs have moved. */
 const OVERHEAD = 90_000;
-/** Less than the scene's run takes, which is some 180 kB. */
-const ROOM = 60_000;
+/** What the run of the scene takes; Chromium's own figure, rounded. */
+const RUN = 130_000;
+/** Less than that. */
+const TOO_LITTLE = 60_000;
+
+/** Sets what the origin of `page` may store. */
+async function limitStorage(page: Page, bytes: number): Promise<void> {
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Storage.overrideQuotaForOrigin", {
+    origin: new URL(page.url()).origin,
+    quotaSize: bytes,
+  });
+}
 
 /**
  * Leaves two runs in this browser the way the build before the run records did:
@@ -58,9 +78,9 @@ const ROOM = 60_000;
  * has no DOM lib.
  *
  * `oldest` and `newest` are the sizes of their rasters, `table` that of a table
- * in the document. With `full`, the origin
- * may store hardly more than that. The limit is set before the first write:
- * Chromium remembers for a while how much room it has seen.
+ * in the document. With `room`, the origin may store that much more. The limit is
+ * set before the first write: Chromium remembers for a while how much room it has
+ * seen.
  */
 async function seedOldRuns(
   page: Page,
@@ -68,20 +88,16 @@ async function seedOldRuns(
     oldest,
     newest,
     table = 0,
-    full,
-  }: { oldest: number; newest: number; table?: number; full: boolean },
+    room,
+  }: { oldest: number; newest: number; table?: number; room?: number },
 ): Promise<void> {
   const blank = appPath("/seed");
   await page.route(`**${blank}`, (route) =>
     route.fulfill({ contentType: "text/html", body: "<p>seed</p>" }),
   );
   await page.goto(blank);
-  if (full) {
-    const devtools = await page.context().newCDPSession(page);
-    await devtools.send("Storage.overrideQuotaForOrigin", {
-      origin: new URL(page.url()).origin,
-      quotaSize: oldest + newest + table + OVERHEAD + ROOM,
-    });
+  if (room !== undefined) {
+    await limitStorage(page, oldest + newest + table + OVERHEAD + room);
   }
   const seed = `new Promise((resolve, reject) => {
     const run = (n) => {
@@ -166,13 +182,13 @@ async function stored(
   })`);
 }
 
-async function importScene(page: Page): Promise<void> {
+async function importScene(page: Page, scale = 1): Promise<void> {
   await page.goto(appPath("/import"));
   await waitForPage(page);
   await page.setInputFiles('input[type="file"]', {
     name: "scene.geojson",
     mimeType: "application/geo+json",
-    buffer: Buffer.from(JSON.stringify(SCENE)),
+    buffer: Buffer.from(JSON.stringify(sceneOf(scale))),
   });
   await page.getByRole("button", { name: /^Import \d+ /i }).click();
 }
@@ -195,7 +211,7 @@ test.describe("Stored runs", () => {
     page,
   }) => {
     await useLocale(page, "en");
-    await seedOldRuns(page, { oldest: 1000, newest: 1000, full: false });
+    await seedOldRuns(page, { oldest: 1000, newest: 1000 });
 
     await page.goto(appPath("/run"));
     await waitForPage(page);
@@ -215,7 +231,7 @@ test.describe("Stored runs", () => {
     page,
   }) => {
     await useLocale(page, "en");
-    await seedOldRuns(page, { oldest: 3e6, newest: 1e6, full: true });
+    await seedOldRuns(page, { oldest: 3e6, newest: 1e6, room: TOO_LITTLE });
     await importScene(page);
 
     await startRun(page);
@@ -237,7 +253,7 @@ test.describe("Stored runs", () => {
       oldest: 5e6,
       newest: 1000,
       table: 1e6,
-      full: true,
+      room: TOO_LITTLE,
     });
     await page.goto(appPath("/run"));
     await waitForPage(page);
@@ -254,9 +270,58 @@ test.describe("Stored runs", () => {
     });
   });
 
+  test("a run that fits costs no stored run", async ({ page }) => {
+    await useLocale(page, "en");
+    // Room for one and a half. While the run was stored as it is, Chromium
+    // charged nearly three times what it takes now.
+    await seedOldRuns(page, { oldest: 3e6, newest: 1e6, room: 1.5 * RUN });
+    await importScene(page);
+
+    await startRun(page);
+
+    await expect(page.getByRole("dialog")).toBeHidden({ timeout: 15_000 });
+    expect(await stored(page)).toEqual({
+      runs: ["run-0001", "run-0002", "run-0003"],
+      bytes: ["run-0001", "run-0002", "run-0003"],
+    });
+  });
+
+  test("a run evicted for one that still does not fit comes back", async ({
+    page,
+  }) => {
+    await useLocale(page, "en");
+    // Counts the runs evicted; one that comes back leaves no other trace.
+    await page.addInitScript(`{
+      globalThis.evicted = 0;
+      const remove = IDBObjectStore.prototype.delete;
+      IDBObjectStore.prototype.delete = function (key) {
+        if (this.name === "runs") globalThis.evicted += 1;
+        return remove.call(this, key);
+      };
+    }`);
+    await page.goto(appPath("/import"));
+    // The first run takes 2.5 MB and the second 3.6 MB, so evicting the first
+    // does not make room for the second, but leaves just enough to put it back.
+    await limitStorage(page, 3e6);
+    await importScene(page, 5);
+    await startRun(page);
+    await expect(page.getByRole("dialog")).toBeHidden({ timeout: 15_000 });
+    const before = await stored(page);
+    expect(before.runs).toEqual(["run-0001"]);
+
+    await importScene(page, 6);
+    await startRun(page);
+
+    await expect(
+      page.getByText(/could not be stored: the browser's storage quota/),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(await page.evaluate("globalThis.evicted")).toBe(1);
+    expect(await stored(page)).toEqual(before);
+  });
+
   test("a run too large for the disk costs no stored run", async ({ page }) => {
     await useLocale(page, "en");
-    await seedOldRuns(page, { oldest: 70_000, newest: 3e6, full: true });
+    await seedOldRuns(page, { oldest: 70_000, newest: 3e6, room: TOO_LITTLE });
     await importScene(page);
 
     await startRun(page);

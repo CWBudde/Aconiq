@@ -6,13 +6,19 @@ import {
   isBrowserStorageError,
   loadArtifactBytes,
   loadContents,
+  loadTerrain,
+  MEASURE_TIMEOUT_MS,
   migrateDocument,
+  MIN_PACKED_BYTES,
+  packAhead,
   OPEN_TIMEOUT_MS,
+  storeTerrain,
 } from "./browser-storage";
 import {
   freshIndexedDB,
-  openAsVersion1,
+  openAsVersion,
   seedVersion1Store,
+  seedVersion2Store,
   storedBytesIDs,
 } from "./browser-storage-testing";
 
@@ -216,6 +222,254 @@ describe("browser storage", () => {
     });
   });
 
+  describe("a large run", () => {
+    /** Digits, which shrink to less than half, as a run does. */
+    const large = (id: string) =>
+      record(id, "1", {
+        id,
+        table: Array.from({ length: 20_000 }, (_, i) => Math.sin(i)),
+      });
+    /** The records as they lie in the store. */
+    async function rawRuns(): Promise<Record<string, unknown>[]> {
+      const get = vi.spyOn(IDBObjectStore.prototype, "get");
+      await loadContents();
+      const requests = get.mock.results.map(
+        (result) => (result.value as IDBRequest).result as unknown,
+      );
+      get.mockRestore();
+      return requests.filter(
+        (value): value is Record<string, unknown> =>
+          typeof value === "object" && value !== null && "revision" in value,
+      );
+    }
+
+    it("is stored packed, and read back as it was", async () => {
+      await commitChange({ put: [large("a"), record("b")] });
+
+      const [a, b] = await rawRuns();
+      expect(Object.keys(a ?? {}).sort()).toEqual([
+        "id",
+        "packed",
+        "repeats",
+        "revision",
+      ]);
+      const size = (a?.["packed"] as ArrayBuffer).byteLength;
+      expect(size).toBeGreaterThanOrEqual(MIN_PACKED_BYTES);
+      expect(size).toBeLessThan(JSON.stringify(large("a").value).length / 2);
+      expect(b).toEqual(record("b"));
+      expect((await loadContents()).runs).toEqual([large("a"), record("b")]);
+    });
+
+    it("holds what repeats in it once, and still does when read back", async () => {
+      // As an exported run does, whose report holds its receiver table.
+      const table = large("a").value;
+      const exported = (id: string, reports: number) => {
+        const report = { value: { receiver_table: table } };
+        const reported = Array.from({ length: reports }, (_, i) => [
+          `report-${String(i)}`,
+          { ...report, value: { ...report.value } },
+        ]);
+        return record(id, "1", {
+          artifacts: {
+            table: { value: table },
+            ...(Object.fromEntries(reported) as object),
+          },
+        });
+      };
+      await commitChange({ put: [exported("a", 0), exported("b", 3)] });
+
+      const sizes = (await rawRuns()).map(
+        (run) => (run["packed"] as ArrayBuffer).byteLength,
+      );
+      expect((sizes[1] ?? 0) - (sizes[0] ?? 0)).toBeLessThan(500);
+      const [, b] = (await loadContents()).runs;
+      expect(b).toEqual(exported("b", 3));
+      const { artifacts } = b?.value as {
+        artifacts: Record<string, { value: Record<string, unknown> }>;
+      };
+      expect(artifacts["report-2"]?.value["receiver_table"]).toBe(
+        artifacts["table"]?.value,
+      );
+    });
+
+    it("stays as it is when packing would make it a small one", async () => {
+      // Chromium does not give back the space of a small record in time.
+      const run = record("a", "1", { text: "0".repeat(10 * MIN_PACKED_BYTES) });
+      await commitChange({ put: [run] });
+      await expect(rawRuns()).resolves.toEqual([run]);
+    });
+
+    it("stays as it is where the browser cannot compress", async () => {
+      vi.stubGlobal("CompressionStream", undefined);
+      await commitChange({ put: [large("a")] });
+      await expect(rawRuns()).resolves.toEqual([large("a")]);
+    });
+
+    it("is packed once, ahead of the first write if asked", async () => {
+      const run = large("a");
+      const compress = vi.fn();
+      vi.stubGlobal(
+        "CompressionStream",
+        class extends CompressionStream {
+          constructor(format: CompressionFormat) {
+            super(format);
+            compress();
+          }
+        },
+      );
+      const put = vi
+        .spyOn(IDBObjectStore.prototype, "put")
+        .mockImplementation(() => {
+          throw quota();
+        });
+      await packAhead(run.value as object);
+      expect(compress).toHaveBeenCalledOnce();
+      await expect(commitChange({ put: [run] })).rejects.toThrow(/quota/);
+      put.mockRestore();
+      await commitChange({ put: [{ ...run, revision: "2" }] });
+      expect(compress).toHaveBeenCalledOnce();
+      await expect(runIDs()).resolves.toEqual(["a"]);
+    });
+
+    it("has no value when it is damaged, and hides no other", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const damaged = { id: "a", revision: "1", packed: bytes(1), repeats: [] };
+      await commitChange({ put: [damaged as never, record("b")] });
+      expect((await loadContents()).runs).toEqual([
+        { id: "a", revision: "1", value: undefined },
+        record("b"),
+      ]);
+    });
+
+    it("of an older build is read as it is, and locks that build out", async () => {
+      await seedVersion2Store([large("a")]);
+      expect((await loadContents()).runs).toEqual([large("a")]);
+      await expect(openAsVersion(2)).rejects.toThrow("VersionError");
+    });
+
+    it("is packed when it moves out of a version 1 document", async () => {
+      await seedVersion1Store({ version: 1 });
+      await migrateDocument((document) =>
+        (document as { version: number }).version === 1
+          ? { document: { version: 2 }, runs: [large("a")], named: [] }
+          : null,
+      );
+      expect(Object.keys((await rawRuns())[0] ?? {})).toContain("packed");
+      expect((await loadContents()).runs).toEqual([large("a")]);
+    });
+  });
+
+  describe("before it stores a run", () => {
+    /** Replaces the browser's answer to how much is stored. */
+    function stubEstimate(estimate: () => Promise<unknown>) {
+      const spy = vi.fn(estimate);
+      vi.stubGlobal(
+        "navigator",
+        Object.create(navigator, { storage: { value: { estimate: spy } } }),
+      );
+      return spy;
+    }
+    const change = {
+      put: [record("a")],
+      bytes: new Map([["raster-a", bytes(1)]]),
+    };
+
+    it("has the browser measure, and only then opens the transaction", async () => {
+      const steps: string[] = [];
+      stubEstimate(() => {
+        steps.push("measure");
+        return Promise.resolve({});
+      });
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- only ever invoked through `.call(this, ...)` below
+      const transaction = IDBDatabase.prototype.transaction;
+      vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(
+        function (this: IDBDatabase, ...args) {
+          if (args[1] === "readwrite") steps.push("write");
+          return transaction.call(this, ...args);
+        },
+      );
+
+      await commitChange({ put: [record("a")] });
+      expect(steps).toEqual(["measure", "write"]);
+      await commitChange({ bytes: change.bytes });
+      expect(steps.splice(0)).toEqual(["measure", "write", "measure", "write"]);
+
+      await seedVersion1Store({ version: 1 });
+      steps.length = 0;
+      await migrateDocument(() => ({ document: {}, runs: [], named: [] }));
+      expect(steps).toEqual(["measure", "write"]);
+    });
+
+    it("does not wait for that to delete, or to store anything else", async () => {
+      const estimate = stubEstimate(() => Promise.resolve({}));
+      await commitChange({ document: {}, remove: ["a"], forget: ["raster-a"] });
+      await storeTerrain({ value: "terrain", bytes: bytes(1) });
+      await expect(loadTerrain()).resolves.toBe("terrain");
+      await loadContents();
+      expect(estimate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["has no storage manager", undefined],
+      ["has one that cannot measure", {}],
+      [
+        "fails to measure",
+        { estimate: () => Promise.reject(new Error("no estimate")) },
+      ],
+      [
+        "throws",
+        {
+          estimate: () => {
+            throw new Error("no estimate");
+          },
+        },
+      ],
+    ])("stores all the same where the browser %s", async (_, value) => {
+      vi.stubGlobal(
+        "navigator",
+        Object.create(navigator, { storage: { value } }),
+      );
+      await commitChange(change);
+      await expect(runIDs()).resolves.toEqual(["a"]);
+      await expect(storedBytesIDs()).resolves.toEqual(["raster-a"]);
+    });
+
+    it("waits only so long for an answer", async () => {
+      const estimate = stubEstimate(() => new Promise(() => undefined));
+      // The store itself goes on by `setImmediate`, which stays real.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const goOn = async () => {
+        for (let i = 0; i < 50; i++) await new Promise(setImmediate);
+      };
+      const written = vi.fn();
+      const write = commitChange(change).then(written);
+      await goOn();
+      expect(estimate).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(MEASURE_TIMEOUT_MS - 1);
+      await goOn();
+      expect(written).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await write;
+      vi.useRealTimers();
+      await expect(runIDs()).resolves.toEqual(["a"]);
+    });
+
+    it("stores nothing when it is cancelled while the browser measures", async () => {
+      const controller = new AbortController();
+      stubEstimate(() => {
+        controller.abort();
+        return Promise.resolve({});
+      });
+      const put = vi.spyOn(IDBObjectStore.prototype, "put");
+      await expect(
+        commitChange(change, controller.signal),
+      ).rejects.toBeInstanceOf(BrowserStorageError);
+      expect(put).not.toHaveBeenCalled();
+      await expect(runIDs()).resolves.toEqual([]);
+      await expect(storedBytesIDs()).resolves.toEqual([]);
+    });
+  });
+
   describe("a version 1 database", () => {
     const old = { version: 1 };
     const moved = {
@@ -253,10 +507,24 @@ describe("browser storage", () => {
 
       await migrateDocument(convert);
 
-      expect(convert).toHaveBeenCalledExactlyOnceWith(old);
+      // For what to write, and in the write whether it is still to be done.
+      expect(convert.mock.calls).toEqual([[old], [old]]);
       expect((await loadContents()).document).toEqual(moved.document);
       await expect(runIDs()).resolves.toEqual(["a", "b"]);
       await expect(storedBytesIDs()).resolves.toEqual(["raster-a"]);
+    });
+
+    it("is left to the tab that converts it between the two questions", async () => {
+      await seedVersion1Store(old);
+      const convert = vi
+        .fn<() => typeof moved | null>()
+        .mockReturnValueOnce(moved)
+        .mockReturnValueOnce(null);
+      await migrateDocument(convert);
+      await expect(loadContents()).resolves.toEqual({
+        document: old,
+        runs: [],
+      });
     });
 
     it("stays as it is when the conversion declines or fails", async () => {
@@ -282,7 +550,7 @@ describe("browser storage", () => {
       // over the records.
       await seedVersion1Store(old);
       await loadContents();
-      await expect(openAsVersion1()).rejects.toThrow("VersionError");
+      await expect(openAsVersion(1)).rejects.toThrow("VersionError");
     });
   });
 

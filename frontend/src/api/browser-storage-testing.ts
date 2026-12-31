@@ -55,9 +55,36 @@ export async function seedVersion1Store(
   db.close();
 }
 
-/** What a build that only knows database version 1 meets. */
-export async function openAsVersion1(): Promise<void> {
-  (await open(1)).close();
+/** Leaves the store as the build before packed runs did: every run as it is. */
+export async function seedVersion2Store(
+  runs: readonly { id: string; revision: string; value: unknown }[],
+): Promise<void> {
+  freshIndexedDB();
+  const db = await new Promise<IDBDatabase>((resolve) => {
+    const request = indexedDB.open(DB_NAME, 2);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("documents");
+      request.result
+        .createObjectStore("runs", { keyPath: "id" })
+        .createIndex("revision", "revision");
+    };
+    request.onsuccess = () => {
+      resolve(request.result);
+    };
+  });
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction("runs", "readwrite");
+    for (const run of runs) tx.objectStore("runs").put(run);
+    tx.oncomplete = () => {
+      resolve();
+    };
+  });
+  db.close();
+}
+
+/** What a build that only knows an older database version meets. */
+export async function openAsVersion(version: 1 | 2): Promise<void> {
+  (await open(version)).close();
 }
 
 /** Stores a run the way another tab of this build does. */

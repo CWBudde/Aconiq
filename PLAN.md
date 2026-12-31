@@ -2285,8 +2285,17 @@ before the pages they protect are cut apart.
       an origin uses when a write first asks, counts what the still open transaction has written, and
       keeps that figure until something commits, so retrying a refused write is no help. A test that
       fills a quota calls `navigator.storage.estimate()` before its transaction.
-- [ ] By the same behaviour the app may evict the oldest run although the new one fits, when the room
-      left is between one and two times the new run's size. Concluded from the cause, not observed.
+- [x] **A large run that fits no longer costs the oldest one** (#200). It did wherever Chromium keeps
+      IndexedDB in SQLite: in every private window, and in an ordinary profile only behind a flag or
+      field trial. The suspected cause, the late measurement of #198, was not it. SQLite charges a
+      write its size _before_ compression, so a large run is now stored as gzipped JSON
+      (`DB_VERSION` 3; version 2 records are read as they are). Two constraints stay live. A run's
+      stored value has to survive JSON. And a transaction that writes runs or rasters is preceded by
+      `navigator.storage.estimate()`: without it a refused write can leave a usage figure so high that
+      an evicted run is refused its place back, and is lost.
+- [ ] In a private Chromium window a run of up to about a thousand receivers can still cost the oldest
+      one although it fits. It is not packed, because LevelDB gives back the space of a record under
+      64 KiB only when it compacts, too late to put an evicted run back.
 - [ ] `e2e/validation.spec.ts` ("an edit is checked while a run computes") failed once on a machine under
       heavy load (2026-12-31): the run had ended before the edit was checked. Alone it passed 20 of 20.
 - [ ] **Browser mode refuses `rls19_directional_sources` in every CRS**, although its message says a
@@ -2458,7 +2467,7 @@ before the pages they protect are cut apart.
 - [ ] **Give browser mode a chunk cache.** Native has a two-tier content-hashed one
       (`engine/runner.go`); the browser has none, so changing one traffic parameter recomputes
       every receiver. The same content hash works against IndexedDB, and the chunk the pool hands a Worker is the chunk to key on.
-      It needs its own object store (`DB_VERSION = 3`, upgrade path) plus an eviction policy and a
+      It needs its own object store (`DB_VERSION = 4`, upgrade path) plus an eviction policy and a
       quota check: a cache that fills the origin's quota and then fails every write is worse than
       no cache.
 - [ ] **A perf gate, once the engine is generalised.** `just bench` exists; what does not is CI

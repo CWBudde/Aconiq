@@ -2405,6 +2405,49 @@ describe("persisted state", () => {
       await expect(storedBytesIDs()).resolves.toEqual([victimBytesID]);
     });
 
+    it("packs the run it evicts while that is still stored", async () => {
+      await seedTwoRuns();
+      const writes = failRunWrites(quota());
+      const packAhead = vi
+        .spyOn(storage, "packAhead")
+        .mockImplementation(async (value) => {
+          writes.push(`pack ${(value as { run: { id: string } }).run.id}`);
+          await Promise.resolve();
+        });
+      await browserBackend.startRun(RUN_SPEC);
+      expect(packAhead).toHaveBeenCalledOnce();
+      expect(writes).toEqual([
+        "put run-0003",
+        "pack run-0001",
+        "remove run-0001",
+        "put run-0003",
+      ]);
+    });
+
+    it("evicts nothing for a run cancelled while the browser measures", async () => {
+      const victimBytesID = await seedTwoRuns();
+      const writes = failRunWrites();
+      const controller = new AbortController();
+      const estimate = vi.fn(() => {
+        controller.abort();
+        return Promise.resolve({});
+      });
+      await browserBackend.getRuns();
+      vi.stubGlobal(
+        "navigator",
+        Object.create(navigator, { storage: { value: { estimate } } }),
+      );
+
+      await expect(
+        browserBackend.startRun(RUN_SPEC, { signal: controller.signal }),
+      ).rejects.toThrow(/cancelled/);
+
+      expect(estimate).toHaveBeenCalledOnce();
+      expect(writes).toEqual(["put run-0003"]);
+      await expect(storedRunIDs()).resolves.toEqual(["run-0002", "run-0001"]);
+      await expect(storedBytesIDs()).resolves.toEqual([victimBytesID]);
+    });
+
     it("reports an export the same way", async () => {
       await seedState();
       failRunWrites(quota());
@@ -2631,6 +2674,36 @@ describe("persisted state", () => {
 
         expect((failure as Error).message).toMatch(/gone away/);
         expect((failure as Error).message).not.toMatch(/was removed/);
+      });
+
+      it("lose the one the user deletes though another tab moved them meanwhile", async () => {
+        const migrate = storage.migrateDocument;
+        const document = async () => (await storage.loadContents()).document;
+        vi.spyOn(storage, "migrateDocument")
+          .mockRejectedValueOnce(full())
+          .mockRejectedValueOnce(full())
+          .mockImplementationOnce(async (convert) => {
+            // Asked what to write, and once more by the write; the other tab
+            // comes in between.
+            expect(convert(await document())).not.toBeNull();
+            await migrate((old) => {
+              const { runs } = (old as { state: { runs: never[] } }).state;
+              return {
+                document: { version: PERSISTED_STATE_VERSION, state: {} },
+                runs: runs.map((value: { run: { id: string } }) => ({
+                  id: value.run.id,
+                  revision: "other tab",
+                  value,
+                })),
+                named: [victimBytesID],
+              };
+            });
+            expect(convert(await document())).toBeNull();
+          });
+
+        await browserBackend.deleteRun("run-0001");
+
+        await expect(storedRunIDs()).resolves.toEqual(["run-0002"]);
       });
 
       it("lose the one the user deletes though another tab moved them", async () => {
