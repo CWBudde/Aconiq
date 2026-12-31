@@ -29,7 +29,7 @@ type deleteRunInput struct {
 // importTerrainInput names a GeoTIFF inside the project. The file's bytes
 // never travel in the arguments: a DTM runs to tens of megabytes.
 type importTerrainInput struct {
-	Path    string `json:"path"    jsonschema:"The GeoTIFF (.tif or .tiff) to import, relative to the project root; it cannot leave the project. Its elevations must be in the project CRS."`
+	Path    string `json:"path"    jsonschema:"The GeoTIFF (.tif or .tiff) to import, relative to the project root; it cannot leave the project. It must be in the project CRS: a file that names another is refused."`
 	Confirm string `json:"confirm" jsonschema:"The hash of the terrain being replaced, as project_status returned it, or none when the project has no terrain yet."`
 }
 
@@ -63,7 +63,9 @@ func (t tools) addDestructiveTools(server *mcp.Server) error {
 		Name: toolImportTerrain,
 		Description: "Replace the project's terrain (DTM) with a GeoTIFF that is already inside the project, named by its path relative to the project root. " +
 			"confirm binds the import to the terrain you read: the terrain hash project_status returned, or \"none\" when it reports no terrain. " +
-			"A terrain that changed since is refused with hash_mismatch, not overwritten. Whether the file is a GeoTIFF the loader accepts, and within the 50 MB upload cap, is the API's to judge.",
+			"A terrain that changed since is refused with hash_mismatch, not overwritten. " +
+			"A file that names another CRS than the project's is refused with terrain_crs_mismatch, and terrain_crs_checked false in the answer means that nobody could check it, because the file names no CRS or the project's is no EPSG code. " +
+			"Whether the file is a GeoTIFF the loader accepts, and within the 50 MB upload cap, is the API's to judge.",
 		InputSchema: terrainSchema,
 		Annotations: destructive,
 	}, t.audited(toolImportTerrain, func(ctx context.Context, arguments json.RawMessage) served {

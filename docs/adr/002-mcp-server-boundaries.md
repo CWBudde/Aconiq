@@ -114,8 +114,10 @@ How the two that are not `save_model` reach their route (SL-1.4, amended):
   nor in the agent's context. The path must pass `filepath.IsLocal` and is opened through `os.Root`
   on the project directory, so neither `..` nor a symlink reaches outside it (Security policy 3).
   The file is read up to the API's 50 MB cap plus one byte and sent as the API's multipart upload,
-  with `confirm` as `expected_hash`. Whether it is a GeoTIFF, whether it is too large, and whether
-  the terrain changed since the agent read its hash stay the API's to judge.
+  with `confirm` as `expected_hash`. Whether it is a GeoTIFF, whether it is too large, whether it is
+  in the project's CRS, and whether the terrain changed since the agent read its hash stay the API's
+  to judge. A file that names another CRS is refused with `terrain_crs_mismatch`; one nobody could
+  check is stored, and the answer says so with `terrain_crs_checked: false`.
 
 **Proposals from an image — `--allow-writes`, `--photo-transmission` and a matching `confirm`**
 (P18 D2, amended):

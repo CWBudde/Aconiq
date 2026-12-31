@@ -261,7 +261,7 @@
           "type": "string"
         },
         "path": {
-          "description": "The GeoTIFF (.tif or .tiff) to import, relative to the project root; it cannot leave the project. Its elevations must be in the project CRS.",
+          "description": "The GeoTIFF (.tif or .tiff) to import, relative to the project root; it cannot leave the project. It must be in the project CRS: a file that names another is refused.",
           "minLength": 1,
           "type": "string"
         }
