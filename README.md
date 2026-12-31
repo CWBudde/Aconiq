@@ -82,7 +82,7 @@ one JSON document. `--help` and `--version` are the exceptions: they print text 
   cell centres. The file's `GTRasterTypeGeoKey` says whether its tie point is a cell's corner
   (`PixelIsArea`, also assumed when the key is missing) or its centre (`PixelIsPoint`). The file must
   be in the project CRS: one that names another is refused, and one that names none is taken to be in
-  it, with a note
+  it, with a note. The API's upload and the MCP tool hold it to the same rule
 
 The official **LGLN LoD2 buildings** for a box in Lower Saxony load through `aconiq import
 --from-lgln` or the web UI's Import page (against `aconiq serve`). Both find the 1 km CityGML
@@ -275,7 +275,9 @@ Resources: `aconiq://project`, `aconiq://standards`, `aconiq://runs/{id}`,
 - `delete_run` and `import_terrain` are destructive too. `delete_run` deletes nothing unless
   `confirm` repeats the run id, and a run still being written is refused. `import_terrain`'s
   `confirm` is the terrain hash `project_status` reports, so a terrain replaced since is refused
-  with `hash_mismatch`. Its `path` must name a file inside the project: an absolute path, a `..`
+  with `hash_mismatch`. A file that names another CRS than the project's is refused with
+  `terrain_crs_mismatch`, and `terrain_crs_checked: false` in the answer says that nobody could
+  check it. Its `path` must name a file inside the project: an absolute path, a `..`
   climb out of it, or a symlink that leads out of it is refused before anything is read.
 - `propose_windows` exists only when the person starting the server records, with
   `--photo-transmission`, the engagement's decision that site photos may be sent to the model
