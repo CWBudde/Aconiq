@@ -205,6 +205,7 @@ export interface ValidationIssueParams {
   };
   "source.rls19.heights.partial": NoIssueParams;
   "source.rls19.heights.count": { heights: number; vertices: number };
+  "source.rls19.reflection_surcharge.unread": NoIssueParams;
   "source.rls19.review_required": NoIssueParams;
 
   /* And of a Parkplatz (§3.4). */

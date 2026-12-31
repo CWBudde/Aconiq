@@ -27,6 +27,12 @@ const (
 	keyReviewed       = "source_acoustics_reviewed"
 )
 
+// keyUnreadSurcharge is a surcharge in dB the model editor used to offer. No
+// run has read it since the Mehrfachreflexionszuschlag is computed from
+// building_height_m and street_width_m (road.MultipleReflectionSurcharge).
+// Models keep the value; checkRoad says that it does nothing.
+const keyUnreadSurcharge = "reflection_surcharge_db"
+
 var (
 	speedKeys = []string{"speed_pkw_kph", "speed_lkw1_kph", "speed_lkw2_kph", "speed_krad_kph"}
 
@@ -142,7 +148,8 @@ func (c rls19Checker) check(feature modelgeojson.Feature) {
 // run leaves out. One with rls19_directional_sources is checked as the sources
 // the run makes of it, and a finding they share is reported once.
 func (c rls19Checker) checkRoad(feature modelgeojson.Feature) {
-	if roadrail.Classify(feature.Properties).Class == roadrail.Rail {
+	class := roadrail.Classify(feature.Properties).Class
+	if class == roadrail.Rail {
 		return
 	}
 
@@ -164,6 +171,14 @@ func (c rls19Checker) checkRoad(feature modelgeojson.Feature) {
 	// the record that its acoustics were guessed.
 	if feature.Properties[keyReviewRequired] == true && feature.Properties[keyReviewed] != true {
 		c.addWarning("source.rls19.review_required", feature.ID, "review the imported source acoustics before running RLS-19", nil)
+	}
+
+	// Not on a source marked as road and rail: the run refuses it, and the
+	// editor offers a rail line no field to enter the two lengths in.
+	value := feature.Properties[keyUnreadSurcharge]
+	if class == roadrail.Road && value != nil && value != "" {
+		c.addWarning("source.rls19.reflection_surcharge.unread", feature.ID,
+			"reflection_surcharge_db has no effect: no run reads it; enter building_height_m and street_width_m instead", nil)
 	}
 }
 

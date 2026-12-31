@@ -73,6 +73,9 @@
       "field": "string"
     }
   ],
+  "source.rls19.reflection_surcharge.unread": [
+    {}
+  ],
   "source.rls19.review_required": [
     {}
   ],

@@ -402,6 +402,15 @@ geometry conventions from feature properties.
   counts of its own carry the run's traffic once. It never scales a `traffic_*`
   property of the feature. `rls19-road`, `cnossos-road` and `bub-road` read it.
 
+- `building_height_m` (the height of the buildings along the road) and
+  `street_width_m` (the distance between the facing facades), both `>= 0`, give
+  a road with buildings on both sides its Mehrfachreflexionszuschlag (Gl. 9):
+  2 · `building_height_m` / `street_width_m`, at most 1.6 dB. If either is
+  absent or 0 there is no surcharge; no run parameter stands in for it.
+  `reflection_surcharge_db`, written by earlier versions of the editor, is kept
+  and not read; the editor warns about it
+  (`source.rls19.reflection_surcharge.unread`), a save and `aconiq validate` do
+  not.
 - When `3D` coordinates are present, the vertex `z` values are mapped to
   per-vertex road elevations for rising / descending roads.
 - Alternatively, a source feature may provide:

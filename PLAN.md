@@ -2272,10 +2272,15 @@ before the pages they protect are cut apart.
       API mode, where the raster has to be in the project's CRS.
 - [ ] Move browser mode's OSM mapping (`overpassWayToFeature`) onto `internal/io/osmimport`, the
       importer the API uses, so `browser-backend.ts` shrinks to run bookkeeping + storage.
-- [ ] **The editor's `reflection_surcharge_db` field does nothing.** No Go code reads the property,
-      in either mode. The surcharge is
-      computed from `building_height_m` and `street_width_m` (Gl. 9), which the editor does not
-      offer. Offer those two instead, and decide what becomes of the field in stored models.
+- [x] **The road editor offers building height and street width** (#197), from which RLS-19 computes
+      the Mehrfachreflexionszuschlag, instead of `reflection_surcharge_db`, which no run reads. A
+      stored value stays and is warned about. One constraint stays live: `street_width_m` is road
+      data to `roadrail`, so the editor offers no empty field for it on a rail line, but shows one
+      stored there, because clearing it is the repair. A field no run reads now fails
+      `feature-editor.parity.test.tsx`.
+- [ ] `e2e/stored-runs.spec.ts` ("old runs without room to move…") sometimes fails in its own seeding:
+      Chromium refuses the write for the quota for longer than the 5 s the spec retries. Seen twice
+      on 2026-12-31, not in six full repeats; CI retries hide it.
 - [ ] **Browser mode refuses `rls19_directional_sources` in every CRS**, although its message says a
       metric project CRS helps. The scene export can read them since #193; what is missing is
       projecting their coordinates (`compute-crs.ts`) and a grid extent that covers them.

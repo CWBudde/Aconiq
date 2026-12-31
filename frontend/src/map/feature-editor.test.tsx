@@ -779,14 +779,12 @@ describe("FeatureEditor RLS-19 number fields", () => {
     expect(input).toHaveAttribute("max", "12");
   });
 
-  it("allows a negative reflection surcharge but no negative traffic", () => {
-    // The surcharge is a dB correction and may go either way; a vehicle count
-    // cannot. The distinction is carried only by the `min` attributes.
+  it("allows a negative elevation but no negative traffic", () => {
+    // A line may lie below the height datum; a vehicle count cannot be
+    // negative. The distinction is carried only by the `min` attributes.
     edit(lineSource);
 
-    expect(
-      numberField("road-1", "reflection_surcharge_db"),
-    ).not.toHaveAttribute("min");
+    expect(numberField("road-1", "elevation_m")).not.toHaveAttribute("min");
     expect(numberField("road-1", "traffic_day_pkw")).toHaveAttribute(
       "min",
       "0",
@@ -812,6 +810,225 @@ describe("FeatureEditor RLS-19 number fields", () => {
         numberField("road-1", `traffic_night_${suffix}`),
       ).toBeInTheDocument();
     }
+  });
+});
+
+/**
+ * RLS-19 computes the Mehrfachreflexionszuschlag from two lengths. The editor
+ * used to offer the surcharge itself, as `reflection_surcharge_db`, which runs no
+ * longer read; models that carry it keep it until the reader removes it.
+ */
+describe("FeatureEditor multiple reflection surcharge", () => {
+  const HEIGHT = "building_height_m";
+  const WIDTH = "street_width_m";
+  const UNREAD = "reflection_surcharge_db";
+
+  function group(): HTMLElement | null {
+    return screen.queryByRole("group", {
+      name: m.label_group_reflection_surcharge(),
+    });
+  }
+
+  function rendered(propertyKey: string): boolean {
+    return document.getElementById(`road-1-${propertyKey}`) !== null;
+  }
+
+  function removeButton(): HTMLElement | null {
+    return screen.queryByRole("button", {
+      name: m.action_remove_reflection_surcharge_db(),
+    });
+  }
+
+  it.each([HEIGHT, WIDTH])("writes, refuses and clears %s", (key) => {
+    edit(lineSource);
+    const field = numberField("road-1", key);
+    expect(group()).toContainElement(field);
+
+    type(field, "12.5");
+    expect(storedProperties("road-1")).toEqual({ [key]: 12.5 });
+
+    type(field, "-1");
+    expect(storedProperties("road-1")).toEqual({ [key]: 12.5 });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      m.msg_field_min({ min: 0 }),
+    );
+
+    type(field, "0");
+    expect(storedProperties("road-1")).toEqual({ [key]: 0 });
+
+    type(field, "");
+    expect(storedProperties("road-1")).toEqual({});
+  });
+
+  it.each([
+    {
+      locale: "en" as const,
+      title: "Multiple reflection surcharge",
+      rule: [/both sides/, /at most 1\.6 dB/, /empty or 0.*no surcharge/],
+      height: { label: "Building height", note: /buildings along the road/ },
+      width: { label: "Street width", note: /between the facing facades/ },
+      empty: /Empty or 0: no surcharge/,
+    },
+    {
+      locale: "de" as const,
+      title: "Mehrfachreflexionszuschlag",
+      rule: [/beiden Seiten/, /höchstens 1,6 dB/, /leer oder 0.*keinen/],
+      height: { label: "Gebäudehöhe", note: /Gebäude entlang der Straße/ },
+      width: { label: "Straßenbreite", note: /gegenüberliegenden Fassaden/ },
+      empty: /Leer oder 0: kein Zuschlag/,
+    },
+  ])("says in $locale what the values mean and when they act", (text) => {
+    useLocale(text.locale);
+    edit(lineSource);
+
+    const shown = screen.getByRole("group", { name: text.title });
+    for (const part of text.rule) {
+      expect(shown).toHaveAccessibleDescription(part);
+    }
+    for (const [key, want] of [
+      [HEIGHT, text.height],
+      [WIDTH, text.width],
+    ] as const) {
+      const field = numberField("road-1", key);
+      expect(field).toHaveAccessibleName(want.label);
+      expect(field).toHaveAccessibleDescription(/^m /);
+      expect(field).toHaveAccessibleDescription(want.note);
+      expect(field).toHaveAccessibleDescription(text.empty);
+    }
+    // An empty field takes nothing from the run.
+    expect(shown).not.toHaveTextContent(
+      m.msg_source_acoustics_default_fallback(),
+    );
+  });
+
+  it("no longer offers the surcharge itself", () => {
+    edit({ ...lineSource, properties: { [UNREAD]: 1.5 } });
+    expect(rendered(UNREAD)).toBe(false);
+  });
+
+  it.each([
+    { railway: "tram" },
+    { schall03_operations: [] },
+    { rail_train_class: "mixed" },
+    { traffic_day_trains_per_hour: 4 },
+  ])("is absent on a rail line: %o", (properties) => {
+    edit({ ...lineSource, properties });
+    expect(group()).toBeNull();
+    expect(rendered(HEIGHT)).toBe(false);
+    expect(rendered(WIDTH)).toBe(false);
+  });
+
+  it("shows a value a rail line carries, and only that one, until it is cleared", () => {
+    // `street_width_m` on a track is what an RLS-19 run refuses it for, and
+    // clearing it is the repair. Offering the other field would add to it.
+    edit({ ...lineSource, properties: { railway: "tram", [WIDTH]: 20 } });
+    expect(numberField("road-1", WIDTH)).toHaveValue(20);
+    expect(rendered(HEIGHT)).toBe(false);
+
+    type(numberField("road-1", WIDTH), "");
+
+    expect(storedProperties("road-1")).toEqual({ railway: "tram" });
+    expect(group()).toBeNull();
+  });
+
+  it("shows a rail line's stored 0, which marks a road as any value does", () => {
+    edit({ ...lineSource, properties: { railway: "tram", [WIDTH]: 0 } });
+    expect(numberField("road-1", WIDTH)).toHaveValue(0);
+  });
+
+  it.each([1.5, 0, "1,5 dB"])(
+    "removes a stored surcharge of %o and nothing else, as one edit",
+    (value) => {
+      const properties = { [UNREAD]: value, [HEIGHT]: 6, road_speed_kph: 50 };
+      edit({ ...lineSource, properties });
+      expect(group()).toHaveTextContent(
+        m.msg_reflection_surcharge_db_stored({ value: String(value) }),
+      );
+
+      const button = removeButton();
+      if (button === null) throw new Error("no button to remove the value");
+      fireEvent.click(button);
+
+      expect(storedProperties("road-1")).toEqual({
+        [HEIGHT]: 6,
+        road_speed_kph: 50,
+      });
+      expect(removeButton()).toBeNull();
+
+      act(() => {
+        useModelStore.getState().undo();
+      });
+      expect(storedProperties("road-1")).toEqual(properties);
+      expect(removeButton()).not.toBeNull();
+    },
+  );
+
+  it.each([undefined, null, ""])(
+    "offers nothing to remove where the surcharge is %o",
+    (value) => {
+      edit({
+        ...lineSource,
+        properties: { road_speed_kph: 50, [UNREAD]: value },
+      });
+      expect(removeButton()).toBeNull();
+    },
+  );
+
+  it("lets a rail line's stored surcharge be removed too", () => {
+    edit({ ...lineSource, properties: { railway: "tram", [UNREAD]: 1.5 } });
+    expect(rendered(HEIGHT)).toBe(false);
+
+    const button = removeButton();
+    if (button === null) throw new Error("no button to remove the value");
+    fireEvent.click(button);
+
+    expect(storedProperties("road-1")).toEqual({ railway: "tram" });
+    expect(group()).toBeNull();
+  });
+
+  it("keeps a stored surcharge when another field is edited", () => {
+    edit({ ...lineSource, properties: { [UNREAD]: 1.5 } });
+
+    type(numberField("road-1", HEIGHT), "6");
+    type(numberField("road-1", "road_speed_kph"), "50");
+
+    expect(storedProperties("road-1")).toEqual({
+      [UNREAD]: 1.5,
+      [HEIGHT]: 6,
+      road_speed_kph: 50,
+    });
+  });
+
+  it("keeps the keyboard in the panel once the button is gone", () => {
+    // Escape and the Tab trap are the panel's own key handler, which a key
+    // pressed on `<body>` never reaches.
+    edit({ ...lineSource, properties: { [UNREAD]: 1.5 } });
+    const button = removeButton();
+    if (button === null) throw new Error("no button to remove the value");
+    button.focus();
+    fireEvent.click(button);
+
+    expect(removeButton()).toBeNull();
+    expect(screen.getByRole("dialog")).toHaveFocus();
+  });
+
+  it("shows the finding, and removing the value answers it", async () => {
+    edit({ ...lineSource, properties: { [UNREAD]: 1.5 } });
+    await settleModelCheck();
+    expect(
+      screen.getByText(
+        m.msg_validation_source_rls19_reflection_surcharge_unread(),
+      ),
+    ).toBeInTheDocument();
+
+    const button = removeButton();
+    if (button === null) throw new Error("no button to remove the value");
+    fireEvent.click(button);
+    await settleModelCheck();
+
+    expect(
+      screen.queryByText("source.rls19.reflection_surcharge.unread"),
+    ).toBeNull();
   });
 });
 
@@ -1614,13 +1831,13 @@ describe("FeatureEditor number field constraints", () => {
   });
 
   it("leaves a field with no bounds alone", () => {
-    // `reflection_surcharge_db` is a correction that may go either way, so it
-    // carries neither `min` nor `max` and nothing here may invent one.
+    // `elevation_m` may lie on either side of the height datum, so it carries
+    // neither `min` nor `max` and nothing here may invent one.
     edit(lineSource);
 
-    type(numberField("road-1", "reflection_surcharge_db"), "-2.5");
+    type(numberField("road-1", "elevation_m"), "-2.5");
 
-    expect(storedProperties("road-1")["reflection_surcharge_db"]).toBe(-2.5);
+    expect(storedProperties("road-1")["elevation_m"]).toBe(-2.5);
   });
 });
 
