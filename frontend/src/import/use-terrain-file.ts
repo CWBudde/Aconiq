@@ -70,10 +70,14 @@ function selectedCRS(
   if (pick?.forFile) return pick.crs;
   // None while the file is read: a list that shows one reports no pick of it.
   if (named?.status === "reading") return "";
+  const preset = pick?.crs ?? presetCRS;
   if (named?.status === "read" && named.named !== "") {
-    return named.choices[0] ?? "";
+    // The same coordinates under another number, EPSG:32632 for 25832, do not
+    // move the choice off the workspace's CRS: a run would then transform every
+    // height it asks for, to the same place.
+    return named.choices.includes(preset) ? preset : (named.choices[0] ?? "");
   }
-  return pick?.crs ?? presetCRS;
+  return preset;
 }
 
 async function readNamedCRS(file: File): Promise<NamedCRS> {

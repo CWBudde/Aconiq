@@ -320,6 +320,26 @@ describe("the CRS a terrain file names", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("leaves the workspace's CRS selected when the coordinates are the same", async () => {
+    useModelStore.setState({ crs: "EPSG:25832" });
+    state.names = {
+      named: "EPSG:32632",
+      choices: ["EPSG:32632", "EPSG:25832"],
+    };
+    const user = userEvent.setup();
+    renderTab();
+    await user.upload(fileInput(), tiff());
+
+    await screen.findByText(
+      m.msg_terrain_crs_same({ named: "EPSG:32632", crs: "EPSG:25832" }),
+    );
+    expect(crsSelect()).toHaveTextContent("EPSG:25832");
+    await user.click(importButton());
+    await waitFor(() => {
+      expect(state.imported).toMatchObject([{ crs: "EPSG:25832" }]);
+    });
+  });
+
   it("is held against another choice, which stays possible", async () => {
     state.names = GK3;
     const user = userEvent.setup();

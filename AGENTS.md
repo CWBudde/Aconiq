@@ -254,9 +254,9 @@ worth knowing before writing browser-mode code:
 - **`terrainCRS(data)`** answers which CRS a GeoTIFF names, through `terrain.NamedEPSG`, as
   `{named, choices}`: `named` is `""` when the file names none, and `choices` are the CRS
   `loadTerrain` can be told for such a file, the best one first and none when the kernel can transform
-  none of them. The import form selects the first and warns when the user picks one that is not among
-  them. It reads the tags only, loads nothing and refuses nothing: a CRS key never decides whether a
-  raster loads. The frontend asks it of the validation Worker (`@/wasm/validation-kernel`), which
+  none of them. The import form selects the workspace's CRS if it is among them, else the first, and
+  warns when the user picks one that is not among them. It reads the tags only, loads nothing and
+  refuses nothing: a CRS key never decides whether a raster loads. The frontend asks it of the validation Worker (`@/wasm/validation-kernel`), which
   answers while a run computes. Which codes name the same coordinates (EPSG:25832, 32632 and 3044) is
   `geo.SameCoordinates`'s to say, for `aconiq import --terrain` too, which refuses a raster that names
   another CRS than the project's. The frontend must neither parse a GeoTIFF nor hold such a table.
