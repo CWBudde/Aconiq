@@ -81,6 +81,7 @@ import {
   loadTerrain,
   loadTerrainBytes,
   migrateDocument,
+  packAhead,
   storeTerrain,
 } from "./browser-storage";
 import type {
@@ -400,9 +401,10 @@ async function moveRuns(excluded: readonly string[] = []): Promise<boolean> {
   const moved = { any: false, local: false };
   await migrateDocument((document): DocumentMigration | null => {
     const old = document === null ? local : readRunsInDocument(document);
+    // The last answer counts: another tab may move them between two.
+    moved.any = old !== null;
+    moved.local = old !== null && document === null;
     if (old === null) return null;
-    moved.any = true;
-    moved.local = document === null;
     const runs = old.runs.filter((entry) => !excluded.includes(entry.run.id));
     return {
       document: documentOf(old),
@@ -820,6 +822,8 @@ async function persistRun(
     sizeOf(victim, victimBytes) >=
       Math.max(MIN_EVICTED_BYTES, sizeOf(storedRun, bytes) / 2)
   ) {
+    // While it still is on the disk, because it may have to be put back.
+    await packAhead(victim);
     // Asked again before a stored run is given up for this one.
     if (runAbandoned(signal)) {
       keepInMemory(before);
@@ -889,7 +893,10 @@ const MIN_EVICTED_BYTES = 256 * 1024;
 /** How long Chromium takes to give back the space of a larger one. */
 const SPACE_RETURN_MS = 300;
 
-/** Roughly what a run takes in the store. */
+/**
+ * What a run holds, to compare two by: a large one is stored packed, and takes
+ * less than half of this.
+ */
 function sizeOf(storedRun: StoredRun, bytes: RunBytes): number {
   let size = 0;
   for (const buffer of bytes.values()) size += buffer.byteLength;

@@ -369,6 +369,13 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **Browser mode no longer deletes the oldest run to store one that fits beside it.** In a private
+  window of Chrome, storing a run took more than twice the free space it fills. Without that, the
+  oldest run was deleted for it, or the new one was not kept, and sometimes both were lost. A run now
+  needs only the space it fills, which is about a quarter less than before. Runs of up to about a
+  thousand receivers are stored as before. A truly full disk still costs the oldest run. Stored runs
+  stay readable. Reload any tab still open from before the update: it can no longer read or store
+  runs or a terrain.
 - **numeric** Browser mode reads a model into an RLS-19 scene with the code `aconiq run` uses, through
   the WASM kernel's `rls19RoadScene`, instead of a reader of its own. `aconiq run` computes what it
   did. A browser run changes where its reader differed:
