@@ -31,6 +31,9 @@ type RLS19RoadSceneResponse struct {
 	Sources  []road.RoadSource      `json:"sources"`
 	Barriers []road.Barrier         `json:"barriers"`
 	Config   road.PropagationConfig `json:"config"`
+
+	// Warnings are for the run's log, in the words `aconiq run` writes there.
+	Warnings []string `json:"warnings"`
 }
 
 // RLS19RoadScene reads a browser-mode run's model into the scene it computes
@@ -71,8 +74,13 @@ func RLS19RoadScene(input []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w", err)
 	}
 
+	warnings := []string{}
+	if !TerrainLoaded() && scene.HasHeights() {
+		warnings = append(warnings, modules.RLS19HeightsWithoutTerrain)
+	}
+
 	out, err := json.Marshal(RLS19RoadSceneResponse{
-		Sources: scene.Sources, Barriers: scene.Barriers, Config: scene.Config,
+		Sources: scene.Sources, Barriers: scene.Barriers, Config: scene.Config, Warnings: warnings,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal response: %w", err)

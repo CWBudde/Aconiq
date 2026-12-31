@@ -31,6 +31,7 @@ export function stubbedRoadScene(req: RoadSceneRequest): RoadScene {
         }),
       ),
     barriers: [],
+    warnings: [],
     config: {
       SegmentLengthM: 1,
       MinDistanceM: 3,

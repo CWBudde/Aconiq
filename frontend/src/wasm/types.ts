@@ -632,7 +632,7 @@ export interface RoadSceneRequest {
 
 /**
  * `wasmkernel.RLS19RoadSceneResponse`: the part of a {@link ComputeRequest}
- * that comes from the model.
+ * that comes from the model, and what the run's log says about it.
  */
 export interface RoadScene {
   sources: RoadSource[];
@@ -641,6 +641,8 @@ export interface RoadScene {
     Buildings: Building[];
     ParkingSources: ParkingSource[];
   };
+  /** Lines for the run's log. */
+  warnings: string[];
 }
 
 /**

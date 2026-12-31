@@ -1475,7 +1475,7 @@ async function computeRLS19Road(
   });
   const { request, layout, maskedCells, projection, listed, sourceReview } =
     prepared;
-  const { sources, parking, buildings, receiverCount } = prepared;
+  const { sources, parking, buildings, receiverCount, warnings } = prepared;
 
   // The lock spans the compute, not just the persist: the id is minted
   // from the store before the kernel runs, and a second tab that allocated
@@ -1665,6 +1665,7 @@ async function computeRLS19Road(
               `${startedAt} grid_masked_cells=${String(maskedCells.length)} (receivers inside a building footprint; computed, written to the raster as nodata)`,
             ]
           : []),
+        ...warnings.map((warning) => `${startedAt} ${warning}`),
         projection.applied
           ? `${startedAt} compute_crs=${projection.computeCRS} (projected from ${projection.projectCRS})`
           : `${startedAt} compute_crs=${projection.computeCRS}`,
@@ -1801,7 +1802,8 @@ async function prepareRLS19Request(
     profile: spec.profile,
     params: spec.params,
   });
-  const { Buildings: buildings, ParkingSources: parking } = roadScene.config;
+  const { sources, barriers, config, warnings } = roadScene;
+  const { Buildings: buildings, ParkingSources: parking } = config;
 
   // Exactly one of these: the receivers the user placed or the kernel placed
   // on facades, or the grid that names the automatic ones.
@@ -1939,7 +1941,9 @@ async function prepareRLS19Request(
   }
 
   const scene = {
-    ...roadScene,
+    sources,
+    barriers,
+    config,
     // The kernel is told which CRS this scene is in; it cannot read one off
     // the coordinates, which are bare numbers by the time they cross. It
     // needs it for the terrain — a DTM has to be queried in the CRS its
@@ -1977,7 +1981,8 @@ async function prepareRLS19Request(
     projection,
     listed,
     sourceReview,
-    sources: roadScene.sources,
+    sources,
+    warnings,
     parking,
     buildings,
     receiverCount,

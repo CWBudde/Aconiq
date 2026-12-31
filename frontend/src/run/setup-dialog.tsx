@@ -45,6 +45,7 @@ import {
 } from "@/api/api-error";
 import { isScaffoldTier } from "@/api/evidence-tier";
 import type { ParameterDefinition } from "@/api/client";
+import { sourcesCarryHeights } from "@/model/line-heights";
 import { useModelStore } from "@/model/model-store";
 import { useModelValidation } from "@/model/use-model-validation";
 import {
@@ -277,6 +278,12 @@ function RunSetupForm({
     proposedSourceCount(s.features),
   );
   const calcArea = useModelStore((s) => s.calcArea);
+  // A server run has the project's terrain, or says in its log that it has none.
+  const heightsWithoutTerrain = useModelStore(
+    (s) =>
+      !backend.capabilities.runsAgainstSavedModel &&
+      sourcesCarryHeights(s.features),
+  );
   // Where a run reads the saved model, starting one with unsaved edits would
   // silently compute the project's older copy. The same save the header
   // offers is offered here, so the user need not leave the dialog.
@@ -843,6 +850,16 @@ function RunSetupForm({
                   </p>
                 </div>
               </div>
+            </Callout>
+          ) : null}
+
+          {heightsWithoutTerrain ? (
+            <Callout
+              variant="warning"
+              icon={AlertCircle}
+              data-testid="heights-without-terrain"
+            >
+              {m.msg_heights_without_terrain()}
             </Callout>
           ) : null}
 

@@ -32,6 +32,30 @@ func roadLine(properties map[string]any) modelgeojson.Feature {
 	}
 }
 
+// heights is roadLine with a height at each vertex that has one, and a
+// centerline_elevations list when there is one.
+func heights(list []any, z ...any) modelgeojson.Feature {
+	feature := roadLine(map[string]any{})
+	if list != nil {
+		feature.Properties["centerline_elevations"] = list
+	}
+
+	line := make([]any, 0, len(z))
+
+	for i, height := range z {
+		position := []any{550000.0 + 100*float64(i), 5800000.0}
+		if height != nil {
+			position = append(position, height)
+		}
+
+		line = append(line, position)
+	}
+
+	feature.Coordinates = line
+
+	return feature
+}
+
 func square(x float64) []any {
 	return []any{[]any{
 		[]any{x, 5800000.0}, []any{x + 10, 5800000.0}, []any{x + 10, 5800010.0}, []any{x, 5800010.0}, []any{x, 5800000.0},
@@ -113,12 +137,13 @@ func roadCases() []checkCase {
 		{"surface", roadLine(map[string]any{"surface_type": "asphalt"}), one("source.rls19.surface_type.invalid", value("asphalt"))},
 		{"surface by its alias", roadLine(map[string]any{"road_surface_type": " asphalt "}), one("source.rls19.surface_type.invalid", value("asphalt"))},
 		{"the first key wins over its alias", roadLine(map[string]any{"surface_type": "AB", "road_surface_type": "asphalt"}), nil},
-		{"a blank key gives way to its alias", roadLine(map[string]any{"surface_type": " ", "road_surface_type": "asphalt"}), one("source.rls19.surface_type.invalid", value("asphalt"))},
+		{"a blank key is unset, whatever its alias says", roadLine(map[string]any{"surface_type": " ", "road_surface_type": "asphalt"}), nil},
 		{"a surface in another case is not one", roadLine(map[string]any{"surface_type": "sma"}), one("source.rls19.surface_type.invalid", value("sma"))},
-		{"a surface that is no string is not read", roadLine(map[string]any{"surface_type": 3.0}), nil},
+		{"a surface that is no string is refused", roadLine(map[string]any{"surface_type": 3.0}), one("source.rls19.surface_type.invalid", value("3"))},
 
 		{"junction", roadLine(map[string]any{"junction_type": "bridge"}), one("source.rls19.junction_type.invalid", value("bridge"))},
-		{"junction by its alias", roadLine(map[string]any{"road_junction_type": "Signalized"}), one("source.rls19.junction_type.invalid", value("Signalized"))},
+		{"junction by its alias", roadLine(map[string]any{"road_junction_type": "crossing"}), one("source.rls19.junction_type.invalid", value("crossing"))},
+		{"a junction in another case is one", roadLine(map[string]any{"junction_type": "Signalized"}), nil},
 
 		{"gradient above", roadLine(map[string]any{"gradient_percent": 12.5}), one("source.rls19.gradient.invalid", gradient)},
 		{"gradient below, by its alias", roadLine(map[string]any{"road_gradient_percent": -13.0}), one("source.rls19.gradient.invalid", gradient)},
@@ -128,8 +153,18 @@ func roadCases() []checkCase {
 		{"speed", roadLine(map[string]any{"speed_lkw2_kph": -5.0}), one("source.rls19.speed.invalid", field("speed_lkw2_kph"))},
 		{"traffic", roadLine(map[string]any{"traffic_night_krad": -1.0}), one("source.rls19.traffic.invalid", field("traffic_night_krad"))},
 
-		{"a number written as text is read", roadLine(map[string]any{"road_speed_kph": "-50 km/h"}), one("source.rls19.road_speed.invalid", nil)},
-		{"text that is no number is not read", roadLine(map[string]any{"road_speed_kph": "fast", "gradient_percent": "NaN", "junction_distance_m": "-Infinity"}), nil},
+		{"a number written as text is read", roadLine(map[string]any{"road_speed_kph": " -50 "}), one("source.rls19.road_speed.invalid", nil)},
+		{"text that is no number is refused", roadLine(map[string]any{"road_speed_kph": "50 km/h", "road_gradient_percent": "NaN", "traffic_day_pkw": " "}), []finding{
+			{"error", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": "road_speed_kph", "value": "50 km/h"}},
+			{"error", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": "road_gradient_percent", "value": "NaN"}},
+		}},
+
+		{"a height at every vertex", heights(nil, 55.0, 56.0), nil},
+		{"a height at some vertices", heights(nil, 55.0, nil), []finding{{"warning", "source.rls19.heights.partial", nil}}},
+		{"a list of heights", heights([]any{1.0, 2.0}, nil, nil), nil},
+		{"a list of heights for another line", heights([]any{1.0, 2.0, 3.0}, nil, nil), []finding{
+			{"warning", "source.rls19.heights.count", modelgeojson.IssueParams{"heights": 3, "vertices": 2}},
+		}},
 
 		{"order", roadLine(map[string]any{
 			"traffic_night_pkw": -1.0, "traffic_day_lkw1": -1.0, "speed_krad_kph": 0.0, "speed_pkw_kph": 0.0,
@@ -190,6 +225,10 @@ func parkingCases() []checkCase {
 			lotTypeMissing, missing(propParkingMovementsDay), missing(propParkingMovementsNight),
 		}},
 		{"part of a space", parkingLot(completeLot(map[string]any{propParkingNumSpaces: 2.5})), one("source.rls19.parking.num_spaces.invalid", spaces)},
+		{"a number of spaces that is no number", parkingLot(completeLot(map[string]any{propParkingNumSpaces: "200 Stk", propParkingMovementsDay: "viel"})), []finding{
+			{"error", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": propParkingNumSpaces, "value": "200 Stk"}},
+			{"error", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": propParkingMovementsDay, "value": "viel"}},
+		}},
 		{"no space", parkingLot(completeLot(map[string]any{propParkingNumSpaces: 0.0})), one("source.rls19.parking.num_spaces.invalid", spaces)},
 		{"lot type", parkingLot(completeLot(map[string]any{propParkingType: "bus"})), one("source.rls19.parking.parking_type.invalid", modelgeojson.IssueParams{"value": "bus"})},
 		{"a lot type in another case is one", parkingLot(completeLot(map[string]any{propParkingType: " PKW "})), nil},
@@ -349,41 +388,21 @@ func TestTheCheckedKeysAreTheRunsParameters(t *testing.T) {
 	}
 }
 
-func TestLeadingNumberReadsWhatTheRunReads(t *testing.T) {
+// The check and the extraction are two readers of one property; what one calls a
+// number the other must.
+func TestReadNumberReadsWhatTheRunReads(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		text string
-		want float64
-	}{
-		{"50", 50},
-		{" 50 km/h", 50},
-		{"+1.5e1x", 15},
-		{"-.5", -0.5},
-		{"3.", 3},
-		{"1e", 1},
-		{"7e+", 7},
-		{"0x10", 0},
-		{"1,5", 1},
-	} {
-		if got, ok := leadingNumber(tc.text); !ok || got != tc.want {
-			t.Errorf("leadingNumber(%q) = %v, %v, want %v", tc.text, got, ok, tc.want)
+	for value, want := range map[any]float64{"50": 50, " 50 ": 50, "+1.5e1": 15, "-.5": -0.5, "0x1p3": 8, 7.5: 7.5} {
+		if got, ok := readNumber(value); !ok || got != want {
+			t.Errorf("readNumber(%#v) = %v, %v, want %v", value, got, ok, want)
 		}
 	}
 
-	for _, text := range []string{"", " ", "fast", "NaN", "Infinity", "-Infinity", "1e999", ".", "+", "e5"} {
-		if got, ok := leadingNumber(text); ok {
-			t.Errorf("leadingNumber(%q) = %v, want none", text, got)
+	for _, value := range []any{nil, "", "50 km/h", "1,5", "fast", "NaN", "Infinity", "1e999", true, math.NaN(), math.Inf(-1)} {
+		if got, ok := readNumber(value); ok {
+			t.Errorf("readNumber(%#v) = %v, want none", value, got)
 		}
-	}
-}
-
-func TestANumberThatIsNotFiniteIsNotRead(t *testing.T) {
-	t.Parallel()
-
-	report := Report(modelOf(roadLine(map[string]any{"gradient_percent": math.NaN(), "road_gradient_percent": 1.0, "traffic_day_pkw": math.Inf(-1)})))
-	if got := findingsOf(report); len(got) != 0 {
-		t.Errorf("got %v, want none", got)
 	}
 }
 

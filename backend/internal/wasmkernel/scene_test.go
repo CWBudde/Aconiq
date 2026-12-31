@@ -165,6 +165,11 @@ func TestRLS19RoadSceneReadsTheModelAsTheRunDoes(t *testing.T) {
 		t.Errorf("elevations = %v, want the road's elevation_m at each vertex", source.CenterlineElevations)
 	}
 
+	// Nothing puts the receivers on the ground that 55 m belongs to.
+	if len(scene.Warnings) != 1 || scene.Warnings[0] != modules.RLS19HeightsWithoutTerrain {
+		t.Errorf("warnings = %q, want the one about the missing terrain", scene.Warnings)
+	}
+
 	if source.Speeds.PkwKPH != 70 || source.TrafficDay.PkwPerHour != 900 {
 		t.Errorf("speed %v and traffic %v, want the stated 70 and the default 900", source.Speeds.PkwKPH, source.TrafficDay.PkwPerHour)
 	}
@@ -182,6 +187,10 @@ func TestRLS19RoadSceneReadsTheModelAsTheRunDoes(t *testing.T) {
 	// Its share of the run's default, and its own count whole.
 	if day := scene.Sources[0].TrafficDay; day.PkwPerHour != 225 || day.Lkw1PerHour != 8 {
 		t.Errorf("traffic = %+v, want a quarter of 900 cars and the stated 8 lorries", day)
+	}
+
+	if len(scene.Warnings) != 0 {
+		t.Errorf("warnings = %q for a scene without heights", scene.Warnings)
 	}
 
 	if scene.Sources[0].LaneCount != 0 {

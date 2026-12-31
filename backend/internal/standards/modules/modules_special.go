@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
@@ -151,6 +152,20 @@ func ExtractRLS19RoadScene(model modelgeojson.Model, params map[string]string, s
 	}, nil
 }
 
+// RLS19HeightsWithoutTerrain is said of a run over sources with heights and no
+// terrain model.
+const RLS19HeightsWithoutTerrain = "WARNING no terrain model: the sources carry heights and every receiver stands on ground at height 0. " +
+	"That is right where a height is a bridge's or an embankment's above flat ground, and wrong where it is a height " +
+	"above sea level: the levels then come out too low."
+
+// HasHeights reports whether any source of the scene lies at another height
+// than 0.
+func (s RLS19RoadScene) HasHeights() bool {
+	return slices.ContainsFunc(s.Sources, func(source rls19road.RoadSource) bool {
+		return slices.ContainsFunc(source.CenterlineElevations, func(z float64) bool { return z != 0 })
+	}) || slices.ContainsFunc(s.Config.ParkingSources, func(lot rls19road.ParkingSource) bool { return lot.ElevationM != 0 })
+}
+
 // rls19RoadRun is an RLS-19 run with everything settled but the compute:
 // what `aconiq run` computes and what `aconiq run --estimate` probes.
 type rls19RoadRun struct {
@@ -190,6 +205,10 @@ func prepareRLS19RoadRun(input Input) (rls19RoadRun, error) {
 	input.Log.Addf("rls19_parking_sources=%d", len(scene.Config.ParkingSources))
 	logReceiverCount(input.Log, input.Receivers, len(receivers), layout.Width, layout.Height)
 	logGridExtent(input.Log, input.Receivers, calcArea, layout)
+
+	if input.Terrain == nil && scene.HasHeights() {
+		input.Log.Addf(RLS19HeightsWithoutTerrain)
+	}
 
 	config, err := rls19RoadPropagationConfig(scene.Config, input, receivers)
 	if err != nil {

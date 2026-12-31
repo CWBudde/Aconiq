@@ -816,7 +816,9 @@ byte at both refusal sites. Four things it leaves live:
 - [ ] **Terrain, explicit reflectors and per-direction sources are still CLI-only.** Browser mode
       builds road sources, barriers, buildings and Parkplätze, and `wasm/types.ts` now mirrors the
       terrain and reflector types because the kernel accepts them — but no model can express them
-      in the browser, so the parity fixtures cannot cover them.
+      in the browser, so the parity fixtures cannot cover them. Since #193 this bites: a road's heights
+      count in browser mode, while its receivers stay at height 0 for want of a DTM. The run dialog
+      and log warn (`RLS19HeightsWithoutTerrain`); a terrain upload onto `loadTerrain` closes it.
 
 ## Priority 3 — Establish real validation evidence
 

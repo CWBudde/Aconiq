@@ -115,6 +115,12 @@ export function validationIssueText(issue: IssueContent): string {
       return m.msg_validation_source_rls19_speed_invalid(issue.params);
     case "source.rls19.traffic.invalid":
       return m.msg_validation_source_rls19_traffic_invalid(issue.params);
+    case "source.rls19.number.invalid":
+      return m.msg_validation_source_rls19_number_invalid(issue.params);
+    case "source.rls19.heights.partial":
+      return m.msg_validation_source_rls19_heights_partial();
+    case "source.rls19.heights.count":
+      return m.msg_validation_source_rls19_heights_count(issue.params);
     case "source.rls19.review_required":
       return m.msg_validation_source_rls19_review_required();
 

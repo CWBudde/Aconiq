@@ -197,6 +197,9 @@ export interface ValidationIssueParams {
   "source.rls19.road_speed.invalid": NoIssueParams;
   "source.rls19.speed.invalid": { field: string };
   "source.rls19.traffic.invalid": { field: string };
+  "source.rls19.number.invalid": { field: string; value: string };
+  "source.rls19.heights.partial": NoIssueParams;
+  "source.rls19.heights.count": { heights: number; vertices: number };
   "source.rls19.review_required": NoIssueParams;
 
   /* And of a Parkplatz (§3.4). */

@@ -17,6 +17,7 @@ const (
 	keySurfaceType     = "surface_type"
 	keyGradientPercent = "gradient_percent"
 	keyRoadSpeed       = "road_speed_kph"
+	keyElevation       = "elevation_m"
 
 	keyReviewRequired = "source_acoustics_review_required"
 	keyReviewed       = "source_acoustics_reviewed"
@@ -39,6 +40,34 @@ const (
 	propParkingMovementsDay   = "rls19_parking_movements_per_space_day"
 	propParkingMovementsNight = "rls19_parking_movements_per_space_night"
 )
+
+// The numbers a run reads of a road and of a Parkplatz, each with its older
+// spellings.
+var (
+	roadNumberKeys = append([][]string{
+		{keyRoadSpeed},
+		{keyGradientPercent, "road_gradient_percent"},
+		{"junction_distance_m", "road_junction_distance_m"},
+		{"lane_count"},
+		{"inherited_traffic_share"},
+		{"building_height_m"},
+		{"street_width_m"},
+		{keyElevation},
+	}, singleKeys(slices.Concat(speedKeys, trafficKeys))...)
+
+	parkingNumberKeys = singleKeys([]string{
+		propParkingNumSpaces, propParkingMovementsDay, propParkingMovementsNight, keyElevation,
+	})
+)
+
+func singleKeys(keys []string) [][]string {
+	groups := make([][]string, 0, len(keys))
+	for _, key := range keys {
+		groups = append(groups, []string{key})
+	}
+
+	return groups
+}
 
 // parkingProperties mark an area source as a Parkplatz. An area source is also
 // an input of the industry standards, which this check, knowing no standard,
@@ -94,12 +123,14 @@ func (c rls19Checker) check(feature modelgeojson.Feature) {
 
 func (c rls19Checker) checkRoad(feature modelgeojson.Feature) {
 	c.checkRoadVocabularies(feature.ID, feature.Properties)
+	c.checkRefusedNumbers(feature.ID, feature.Properties, roadNumberKeys)
 	c.checkRoadNumbers(feature.ID, feature.Properties)
+	c.checkRoadHeights(feature)
 
 	// A source the reader has signed off is done: the import's flag stays, as
 	// the record that its acoustics were guessed.
 	if feature.Properties[keyReviewRequired] == true && feature.Properties[keyReviewed] != true {
-		c.addWarning("source.rls19.review_required", feature.ID, "review the imported source acoustics before running RLS-19")
+		c.addWarning("source.rls19.review_required", feature.ID, "review the imported source acoustics before running RLS-19", nil)
 	}
 }
 
@@ -111,9 +142,54 @@ func (c rls19Checker) checkRoadVocabularies(id string, properties map[string]any
 	}
 
 	junction := textProperty(properties, "junction_type", "road_junction_type")
-	if junction != "" && !slices.Contains(c.junctions, junction) {
+	if junction != "" && !slices.Contains(c.junctions, strings.ToLower(junction)) {
 		c.addError("source.rls19.junction_type.invalid", id,
 			fmt.Sprintf("RLS-19 junction_type %q is not supported", junction), modelgeojson.IssueParams{paramValue: junction})
+	}
+}
+
+// checkRefusedNumbers reports each value the run refuses to read as a number.
+// Every group is one number: a key and its older spellings.
+func (c rls19Checker) checkRefusedNumbers(id string, properties map[string]any, groups [][]string) {
+	for _, keys := range groups {
+		key, refused := refusedNumber(properties, keys...)
+		if refused {
+			value := fmt.Sprint(properties[key])
+			c.addError("source.rls19.number.invalid", id, fmt.Sprintf("RLS-19 %s must be a number, got %q", key, value),
+				modelgeojson.IssueParams{paramField: key, paramValue: value})
+		}
+	}
+}
+
+// checkRoadHeights warns of heights along a line that an RLS-19 run refuses:
+// at some of its vertices only, or a list of another length than the line's.
+// They are warnings, because the other road standards read no heights.
+func (c rls19Checker) checkRoadHeights(feature modelgeojson.Feature) {
+	list, listed := feature.Properties["centerline_elevations"].([]any)
+
+	for _, line := range lineStrings(feature.GeometryType, feature.Coordinates) {
+		withHeight := 0
+
+		for _, position := range line {
+			if values, ok := position.([]any); ok && len(values) > 2 {
+				withHeight++
+			}
+		}
+
+		if withHeight > 0 && withHeight < len(line) {
+			c.addWarning("source.rls19.heights.partial", feature.ID,
+				"the line has a height at some of its vertices only, which an RLS-19 run refuses", nil)
+
+			return
+		}
+
+		if listed && len(list) != len(line) {
+			c.addWarning("source.rls19.heights.count", feature.ID, fmt.Sprintf(
+				"centerline_elevations has %d heights for a line of %d vertices, which an RLS-19 run refuses", len(list), len(line),
+			), modelgeojson.IssueParams{"heights": len(list), "vertices": len(line)})
+
+			return
+		}
 	}
 }
 
@@ -172,9 +248,14 @@ func (c rls19Checker) checkParking(feature modelgeojson.Feature) {
 		), modelgeojson.IssueParams{"parts": parts, paramField: propParkingNumSpaces})
 	}
 
+	c.checkRefusedNumbers(id, properties, parkingNumberKeys)
+
 	spaces, stated := numberProperty(properties, propParkingNumSpaces)
 
+	_, refused := refusedNumber(properties, propParkingNumSpaces)
+
 	switch {
+	case refused:
 	case !stated:
 		c.addError("source.rls19.parking.num_spaces.missing", id,
 			fmt.Sprintf("RLS-19 %s is required: the number of Stellplätze n has no default", propParkingNumSpaces),
@@ -220,8 +301,10 @@ func (c rls19Checker) checkParkingMovements(id string, properties map[string]any
 
 	for _, key := range []string{propParkingMovementsDay, propParkingMovementsNight} {
 		rate, stated := numberProperty(properties, key)
+		_, refused := refusedNumber(properties, key)
 
 		switch {
+		case refused:
 		case !stated && !seeded:
 			c.addError("source.rls19.parking.movements.missing", id, fmt.Sprintf(
 				"RLS-19 %s is required unless %s states a Tabelle 7 Parkplatztyp; state 0 explicitly for a period with no movements",
@@ -240,8 +323,8 @@ func (c rls19Checker) addError(code, id, message string, params modelgeojson.Iss
 	})
 }
 
-func (c rls19Checker) addWarning(code, id, message string) {
+func (c rls19Checker) addWarning(code, id, message string, params modelgeojson.IssueParams) {
 	c.report.Warnings = append(c.report.Warnings, modelgeojson.ValidationIssue{
-		Level: "warning", Code: code, FeatureID: id, Message: message,
+		Level: "warning", Code: code, FeatureID: id, Params: params, Message: message,
 	})
 }

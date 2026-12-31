@@ -1,3 +1,4 @@
+import { reshapedFeature } from "./line-heights";
 import { create } from "zustand";
 import type {
   CalcArea,
@@ -432,7 +433,7 @@ export const useModelStore = create<ModelState>((set, get) => {
     updateFeatureGeometry: (id, geometry) => {
       const previous = get().features.find((f) => f.id === id);
       if (!previous) return;
-      const next: ModelFeature = { ...previous, geometry };
+      const next = reshapedFeature(previous, geometry);
       commandStack.execute({
         description: `Reshape ${previous.kind} ${id}`,
         coalesceKey: `geometry:${id}`,

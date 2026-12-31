@@ -206,6 +206,11 @@ describe.skipIf(skipReason !== null)("browser run path vs. CLI goldens", () => {
 
     expect(run.status).toBe("completed");
 
+    const { lines } = await browserBackend.getRunLog(run.id);
+    expect(
+      lines.some((line) => line.includes("WARNING no terrain model")),
+    ).toBe(name === "road_elevated");
+
     const tableArtifact = run.artifacts.find(
       (artifact) => artifact.kind === "run.result.receiver_table_json",
     );

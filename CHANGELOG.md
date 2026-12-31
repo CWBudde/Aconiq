@@ -345,6 +345,16 @@ with results produced after them.
   - Out-of-range values and run parameters are refused before the run starts, in the words of
     `aconiq run`.
   - The parts of a multi-part road or barrier are named `-01`, `-02`, no longer `-1`, `-2`.
+
+  Browser mode has no terrain model, so its receivers stand at height 0. A model whose road heights
+  are above sea level computes too low there; the run dialog and the run log warn of it. Use
+  `aconiq run` with the project's terrain. `aconiq run` writes the same warning to its log when the
+  project has none.
+- The model editor reports a source's number that no run can read, such as `"50 km/h"`, and road
+  heights that do not fit the line. It read the first as 50 and said nothing of the second.
+- Reshaping a road on the map keeps its heights: a dragged vertex keeps its own, and an added one
+  gets the height between its neighbours. The dragged one lost it, and an RLS-19 run then refused the
+  road.
 - Browser mode on a full disk: storing a run now really makes room by removing the oldest one. The
   removal and the new run were one transaction, to which Chromium does not grant the space it frees,
   so it always failed there. The oldest run is only removed when it is large enough to help, and put
