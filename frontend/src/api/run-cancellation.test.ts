@@ -14,12 +14,14 @@ import { browserBackend, resetBrowserBackendForTests } from "./browser-backend";
 import { isRunCancelled } from "./backend";
 import * as storage from "./browser-storage";
 import { storedBytesIDs } from "./browser-storage-testing";
+import { stubbedRoadScene } from "./road-scene-testing";
 import { useModelStore } from "@/model/model-store";
 import type { ModelFeature } from "@/model/types";
 import type {
   ComputeRequest,
   CustomReceiversRequest,
   GridComputeRequest,
+  RoadSceneRequest,
 } from "@/wasm/types";
 import { CancelledErrorName } from "@/wasm/kernel-client";
 import type { KernelProgressListener } from "@/wasm/protocol";
@@ -116,6 +118,8 @@ vi.mock("@/wasm/kernel", () => ({
           rejected_count: 0,
           metadata: {},
         }),
+      rls19RoadScene: (req: RoadSceneRequest) =>
+        Promise.resolve(stubbedRoadScene(req)),
       // Every source is kept, for the same reason.
       reviewSources: () =>
         Promise.resolve({

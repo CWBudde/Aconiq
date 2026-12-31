@@ -14,11 +14,10 @@
  * kernel's too, so the browser cannot land a model in a different CRS than the
  * CLI would, or accept a site the CLI refuses.
  *
- * It runs once, over the whole workspace, before any scene is built — never per
- * builder. `buildParkingSources` computes a shoelace area in m² and a centroid,
- * and `resolveGridExtent` feeds a receiver grid whose padding and
- * resolution are metres by contract. All of them need the model already in
- * metres. This mirrors `modules.ResolveComputeModel`, which projects the model and
+ * It runs once, over the whole workspace, before any scene is built. The scene
+ * holds a Parkplatz's area in m², and `resolveGridExtent` feeds a receiver grid
+ * whose padding and resolution are metres by contract. Both need the model
+ * already in metres. This mirrors `modules.ResolveComputeModel`, which projects the model and
  * then lets extraction run unchanged.
  */
 

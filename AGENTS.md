@@ -118,9 +118,9 @@ PLAN.md           Roadmap and the single status source
 | `wasm/`   | `js/wasm` entry point exposing the compute kernel to the browser as `window.aconiq` |
 
 `window.aconiq` exposes `rls19Road`, `rls19RoadShard`, `rls19RoadGrid`, `estimate`, `transform`,
-`maskFootprints`, `facadeReceivers`, `customReceivers`, `reviewSources`, `facadeElevation`,
-`placeWindow`, `rectifyFacade`, `splitRoad`, `validateModel`, `standards`, `contours`, `loadTerrain`,
-`clearTerrain`, `defaultConfig`, `health` and `projectStatus`. Fifteen of those carry contracts
+`maskFootprints`, `facadeReceivers`, `customReceivers`, `rls19RoadScene`, `reviewSources`,
+`facadeElevation`, `placeWindow`, `rectifyFacade`, `splitRoad`, `validateModel`, `standards`, `contours`, `loadTerrain`,
+`clearTerrain`, `defaultConfig`, `health` and `projectStatus`. Sixteen of those carry contracts
 worth knowing before writing browser-mode code:
 
 - **`rls19RoadGrid`** is the export an automatic-grid run uses. The request names its receivers as
@@ -173,6 +173,13 @@ worth knowing before writing browser-mode code:
   with their properties, already in the compute CRS, and `compute-crs.ts` moves a receiver's
   `facade.from` / `to` there with it, as `modelgeojson.Reproject` does. The frontend must not
   decide which hand-placed point a run may assess.
+- **`rls19RoadScene`** reads a run's model into the scene it computes through
+  `modules.ExtractRLS19RoadScene`, the call `aconiq run` and its estimate make: the road sources and
+  Parkplätze with the run's defaults and the features' own values, the barriers, the buildings and
+  the propagation parameters, or the run's refusal in its words. It takes the model in the compute
+  CRS without the sources `reviewSources` left out, and the run's `version`, `profile` and `params`,
+  normalized by the standard's schema. The answer goes into the compute request unread. The frontend
+  must not read an acoustic property for a run, nor default one.
 - **`reviewSources`** settles which of a run's sources it computes through `sourcereview.Answer`
   — the code `POST /api/v1/sources/review` answers from, over `sourcereview.Review`, the call
   `aconiq run` and its estimate make on the model they load (P18 E2): it names the

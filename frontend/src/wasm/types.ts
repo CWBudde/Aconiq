@@ -82,12 +82,16 @@ export const JunctionOther = 3 as JunctionType;
 export interface RoadSource {
   id: string;
   centerline: Point2D[];
+  /** The road's absolute height at each vertex, when the model states one. */
+  centerline_elevations?: number[];
   surface_type: SurfaceType;
   speeds: SpeedInput;
   gradient_percent?: number;
   junction_type?: JunctionType;
   junction_distance_m?: number;
-  reflection_surcharge_db?: number;
+  /** Both together give the Mehrfachreflexionszuschlag (Gl. 9). */
+  building_height_m?: number;
+  street_width_m?: number;
   /**
    * The lanes of the line's direction group (`lane_count`); the kernel offsets
    * the source line by it (Bild 6). Omitted: the line is the source line.
@@ -610,6 +614,33 @@ export interface CustomReceiversResponse {
   assumed_height_count: number;
   rejected_count: number;
   metadata: Record<string, string>;
+}
+
+/**
+ * `wasmkernel.RLS19RoadSceneRequest`: the run's model in `crs`, its compute
+ * CRS, without the sources `reviewSources` named to leave out, and the run's
+ * version, profile and parameters. An unset or empty one is the standard's
+ * default.
+ */
+export interface RoadSceneRequest {
+  crs: string;
+  model: unknown;
+  version?: string;
+  profile?: string;
+  params?: Record<string, string>;
+}
+
+/**
+ * `wasmkernel.RLS19RoadSceneResponse`: the part of a {@link ComputeRequest}
+ * that comes from the model.
+ */
+export interface RoadScene {
+  sources: RoadSource[];
+  barriers: Barrier[];
+  config: PropagationConfig & {
+    Buildings: Building[];
+    ParkingSources: ParkingSource[];
+  };
 }
 
 /**

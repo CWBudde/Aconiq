@@ -46,6 +46,8 @@ import {
   type CustomReceiversResponse,
   type ReviewSourcesRequest,
   type ReviewSourcesResponse,
+  type RoadScene,
+  type RoadSceneRequest,
   type FootprintMaskRequest,
   type FootprintMaskResponse,
   type GridComputeRequest,
@@ -156,6 +158,15 @@ export interface AconiqKernel {
    * source marked as both road and rail is rejected (`roadrail`).
    */
   reviewSources(req: ReviewSourcesRequest): Promise<ReviewSourcesResponse>;
+  /**
+   * The scene a run computes, read out of the model by
+   * `modules.ExtractRLS19RoadScene` — the call `aconiq run` makes: the roads
+   * and Parkplätze with their defaults, the barriers, the buildings and the
+   * propagation parameters. It rejects what that run refuses, in its words.
+   * The answer goes into a compute request as it comes; the frontend reads no
+   * acoustic property of a run itself.
+   */
+  rls19RoadScene(req: RoadSceneRequest): Promise<RoadScene>;
   /**
    * One building unfolded into its facades, storeys and windows, by
    * `facadeset.Elevation` — the code `POST /api/v1/facades/elevation`
@@ -424,6 +435,7 @@ function retainingTerrain(client: KernelClient): AconiqKernel {
     maskFootprints: (req) => client.maskFootprints(req),
     facadeReceivers: (req) => client.facadeReceivers(req),
     customReceivers: (req) => client.customReceivers(req),
+    rls19RoadScene: (req) => client.rls19RoadScene(req),
     reviewSources: (req) => client.reviewSources(req),
     facadeElevation: (req) => client.facadeElevation(req),
     placeWindow: (req) => client.placeWindow(req),

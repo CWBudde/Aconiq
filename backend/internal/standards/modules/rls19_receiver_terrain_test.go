@@ -10,7 +10,6 @@ import (
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/numeric"
-	"github.com/aconiq/backend/internal/wasmkernel"
 )
 
 // bowlTerrain is a DTM whose ground is curved, so the elevation at the centre
@@ -164,59 +163,6 @@ func TestRLS19ReceiverGroundWithoutTerrainOrReceiversIsZero(t *testing.T) {
 	}
 }
 
-// The two targets have to agree: the browser computes the same model as
-// `aconiq run`, so the ground both stand the receivers on is the same float,
-// and a DTM one refuses the other refuses with the same sentence.
-func TestRLS19ReceiverGroundMatchesTheKernel(t *testing.T) {
-	t.Parallel()
-
-	receivers := rls19TerrainReceivers()
-
-	for name, model := range map[string]bowlTerrain{
-		"centre":   {hole: geo.Point2D{X: 900, Y: 900}, holeRadius: 1},
-		"fallback": {hole: geo.Point2D{X: 60, Y: 60}, holeRadius: 120},
-	} {
-		cli, err := rls19ReceiverGround(receivers, model)
-		if err != nil {
-			t.Fatalf("%s: cli: %v", name, err)
-		}
-
-		kernel, err := wasmkernel.TerrainAtGridCenter(model, receivers)
-		if err != nil {
-			t.Fatalf("%s: kernel: %v", name, err)
-		}
-
-		if math.Float64bits(cli.z) != math.Float64bits(kernel) {
-			t.Errorf("%s: cli ground %v, kernel ground %v", name, cli.z, kernel)
-		}
-	}
-
-	none := bowlTerrain{hole: geo.Point2D{X: 100, Y: 100}, holeRadius: 1000}
-
-	_, cliErr := rls19ReceiverGround(receivers, none)
-	_, kernelErr := wasmkernel.TerrainAtGridCenter(none, receivers)
-
-	if cliErr == nil || kernelErr == nil {
-		t.Fatalf("a DTM covering no receiver must be refused by both: cli %v, kernel %v", cliErr, kernelErr)
-	}
-
-	// The diagnosis is shared; only the remedy names each target's own way of
-	// loading a DTM.
-	cliMessage := cliErr.Error()
-	kernelMessage := kernelErr.Error()
-
-	from, to := strings.Index(kernelMessage, "covers none"), strings.Index(kernelMessage, "Check that")
-	if from < 0 || to < from {
-		t.Fatalf("the kernel's refusal has changed shape: %s", kernelMessage)
-	}
-
-	diagnosis := kernelMessage[from:to]
-
-	if !strings.Contains(cliMessage, diagnosis) {
-		t.Errorf("the two targets refuse in different words:\ncli:    %s\nkernel: %s", cliMessage, kernelMessage)
-	}
-}
-
 // nanTerrain answers NaN as a height inside nanRadius of nan, as a DTM that
 // marks its gaps with NaN but carries no nodata tag does, and no height at all
 // inside holeRadius of hole.
@@ -235,16 +181,12 @@ func (n nanTerrain) ElevationAt(x, y float64) (float64, bool) {
 	return n.bowlTerrain.ElevationAt(x, y)
 }
 
-// A NaN the terrain answers as a height is not a height: under the centre it
-// sends the run to the fallback, and under a receiver it is left out of the
-// mean, on both targets, rather than making the whole ground NaN.
-func TestRLS19ReceiverGroundLeavesANaNHeightOut(t *testing.T) {
-	t.Parallel()
-
-	receivers := rls19TerrainReceivers()
+// nanTerrains are a DTM with a NaN under a receiver and none under the centre,
+// and one with a NaN under the centre.
+func nanTerrains() map[string]nanTerrain {
 	bowl := bowlTerrain{hole: geo.Point2D{X: 900, Y: 900}, holeRadius: 1}
 
-	for name, model := range map[string]nanTerrain{
+	return map[string]nanTerrain{
 		"nan under a receiver": {
 			bowlTerrain: bowlTerrain{hole: geo.Point2D{X: 100, Y: 100}, holeRadius: 10},
 			nan:         geo.Point2D{X: 300, Y: 0}, nanRadius: 1,
@@ -253,7 +195,18 @@ func TestRLS19ReceiverGroundLeavesANaNHeightOut(t *testing.T) {
 			bowlTerrain: bowl,
 			nan:         geo.Point2D{X: 100, Y: 100}, nanRadius: 1,
 		},
-	} {
+	}
+}
+
+// A NaN the terrain answers as a height is not a height: under the centre it
+// sends the run to the fallback, and under a receiver it is left out of the
+// mean, on both targets, rather than making the whole ground NaN.
+func TestRLS19ReceiverGroundLeavesANaNHeightOut(t *testing.T) {
+	t.Parallel()
+
+	receivers := rls19TerrainReceivers()
+
+	for name, model := range nanTerrains() {
 		ground, err := rls19ReceiverGround(receivers, model)
 		if err != nil {
 			t.Fatalf("%s: rls19ReceiverGround: %v", name, err)
@@ -265,15 +218,6 @@ func TestRLS19ReceiverGroundLeavesANaNHeightOut(t *testing.T) {
 
 		if ground.atCentre {
 			t.Errorf("%s: the ground claims a centre that has no finite height", name)
-		}
-
-		kernel, err := wasmkernel.TerrainAtGridCenter(model, receivers)
-		if err != nil {
-			t.Fatalf("%s: kernel: %v", name, err)
-		}
-
-		if math.Float64bits(ground.z) != math.Float64bits(kernel) {
-			t.Errorf("%s: cli ground %v, kernel ground %v", name, ground.z, kernel)
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/aconiq/backend/internal/geo"
@@ -26,7 +27,7 @@ import (
 // evidence is the acceptance suite's job (internal/qa/acceptance); these
 // goldens answer "do both targets read the same model the same way".
 //
-// The three fixtures cover what a name-level parity suite cannot see, and every
+// The four fixtures cover what a name-level parity suite cannot see, and every
 // defect they encode was real:
 //
 //   - road_building_barrier carries a MultiPolygon building, which the browser
@@ -46,7 +47,10 @@ import (
 //     A target that skipped the projection would instead read the whole scene
 //     as 0.002 units across, put every propagation distance under the modules'
 //     minimum-distance clamp, and report each receiver at the source's emission
-//     level — which is what TestGeographicFixtureSeesTheDegreeDefect measures.
+//     level — which is what TestGeographicFixtureSeesTheDegreeDefect measures;
+//   - road_elevated carries what the browser's own reader dropped until it was
+//     replaced by this extraction: heights along a line, elevation_m, and the
+//     building_height_m / street_width_m of the Mehrfachreflexionszuschlag.
 //
 // Each fixture also carries `id` twice — at feature level and in properties —
 // because the Go normalizer prefers the property while the frontend normalizer
@@ -71,6 +75,7 @@ var parityFixtures = []parityFixture{
 	{name: "road_building_barrier", projectCRS: "EPSG:25832"},
 	{name: "parking_building", projectCRS: "EPSG:25832"},
 	{name: "road_geographic", projectCRS: "EPSG:4326"},
+	{name: "road_elevated", projectCRS: "EPSG:25832"},
 }
 
 // parityRunParams is the parameter map both targets must be driven with. Every
@@ -168,29 +173,9 @@ func loadParityScene(t *testing.T, fixture parityFixture) parityScene {
 		t.Fatalf("resolve compute model for %s: %v", modelPath, err)
 	}
 
-	options, err := parseRLS19RoadRunOptions(parityRunParams)
+	scene, err := ExtractRLS19RoadScene(model, parityRunParams, []string{"line", "area"}, discardLog{})
 	if err != nil {
-		t.Fatalf("parse run options: %v", err)
-	}
-
-	roadSources, _, err := extractRLS19RoadSources(model, options, []string{"line", "area"})
-	if err != nil {
-		t.Fatalf("extract road sources: %v", err)
-	}
-
-	barriers, err := extractRLS19Barriers(model)
-	if err != nil {
-		t.Fatalf("extract barriers: %v", err)
-	}
-
-	buildings, err := extractRLS19Buildings(model)
-	if err != nil {
-		t.Fatalf("extract buildings: %v", err)
-	}
-
-	parkingSources, _, err := extractRLS19ParkingSources(model)
-	if err != nil {
-		t.Fatalf("extract parking sources: %v", err)
+		t.Fatalf("extract scene: %v", err)
 	}
 
 	receivers, err := ExplicitReceivers(model)
@@ -198,15 +183,11 @@ func loadParityScene(t *testing.T, fixture parityFixture) parityScene {
 		t.Fatalf("extract receivers: %v", err)
 	}
 
-	config := options.PropagationConfig()
-	config.Buildings = buildings
-	config.ParkingSources = parkingSources
-
 	return parityScene{
-		roadSources: roadSources,
-		barriers:    barriers,
+		roadSources: scene.Sources,
+		barriers:    scene.Barriers,
 		receivers:   receivers,
-		config:      config,
+		config:      scene.Config,
 		projection:  projection,
 	}
 }
@@ -373,6 +354,23 @@ func TestParityFixtureScenesAreLoadBearing(t *testing.T) {
 	withoutFacade := parking
 	withoutFacade.config.Buildings = nil
 	assertEveryLevelMoves(t, "facade", parkingBase, levelsByID(withoutFacade.compute(t)))
+
+	elevated := loadParitySceneNamed(t, "road_elevated")
+	elevatedBase := levelsByID(elevated.compute(t))
+
+	for name, drop := range map[string]func(*rls19road.RoadSource){
+		"elevations":              func(source *rls19road.RoadSource) { source.CenterlineElevations = nil },
+		"multiple-reflection gap": func(source *rls19road.RoadSource) { source.BuildingHeightM, source.StreetWidthM = 0, 0 },
+	} {
+		flattened := elevated
+		flattened.roadSources = slices.Clone(elevated.roadSources)
+
+		for i := range flattened.roadSources {
+			drop(&flattened.roadSources[i])
+		}
+
+		assertEveryLevelMoves(t, name, elevatedBase, levelsByID(flattened.compute(t)))
+	}
 }
 
 // TestGeographicFixtureIsActuallyProjected keeps road_geographic in degrees.
@@ -461,24 +459,9 @@ func loadUnprojectedParityScene(t *testing.T, name string) parityScene {
 
 	model := loadParityModel(t, modelPath, fixture.projectCRS)
 
-	options, err := parseRLS19RoadRunOptions(parityRunParams)
+	scene, err := ExtractRLS19RoadScene(model, parityRunParams, []string{"line", "area"}, discardLog{})
 	if err != nil {
-		t.Fatalf("parse run options: %v", err)
-	}
-
-	roadSources, _, err := extractRLS19RoadSources(model, options, []string{"line", "area"})
-	if err != nil {
-		t.Fatalf("extract road sources: %v", err)
-	}
-
-	barriers, err := extractRLS19Barriers(model)
-	if err != nil {
-		t.Fatalf("extract barriers: %v", err)
-	}
-
-	buildings, err := extractRLS19Buildings(model)
-	if err != nil {
-		t.Fatalf("extract buildings: %v", err)
+		t.Fatalf("extract scene: %v", err)
 	}
 
 	receivers, err := ExplicitReceivers(model)
@@ -486,14 +469,11 @@ func loadUnprojectedParityScene(t *testing.T, name string) parityScene {
 		t.Fatalf("extract receivers: %v", err)
 	}
 
-	config := options.PropagationConfig()
-	config.Buildings = buildings
-
 	return parityScene{
-		roadSources: roadSources,
-		barriers:    barriers,
+		roadSources: scene.Sources,
+		barriers:    scene.Barriers,
 		receivers:   receivers,
-		config:      config,
+		config:      scene.Config,
 	}
 }
 

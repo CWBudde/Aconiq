@@ -330,6 +330,21 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric** Browser mode reads a model into an RLS-19 scene with the code `aconiq run` uses, through
+  the WASM kernel's `rls19RoadScene`, instead of a reader of its own. `aconiq run` computes what it
+  did. A browser run changes where its reader differed:
+  - A road's heights count: `z` values along the line, `centerline_elevations` and `elevation_m`.
+    They were ignored, and the road lay at height 0.
+  - `building_height_m` and `street_width_m` give their Mehrfachreflexionszuschlag. They were
+    ignored.
+  - An unknown `surface_type` or `junction_type` is refused. They computed as the run's default
+    surface and as no junction.
+  - A number written with anything after it, such as `"50 km/h"`, is refused, in a feature and in a
+    run parameter. The leading digits were read.
+  - A barrier without a height is refused. It was computed 2 m high.
+  - Out-of-range values and run parameters are refused before the run starts, in the words of
+    `aconiq run`.
+  - The parts of a multi-part road or barrier are named `-01`, `-02`, no longer `-1`, `-2`.
 - Browser mode on a full disk: storing a run now really makes room by removing the oldest one. The
   removal and the new run were one transaction, to which Chromium does not grant the space it frees,
   so it always failed there. The oldest run is only removed when it is large enough to help, and put

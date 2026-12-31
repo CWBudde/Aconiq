@@ -13,9 +13,10 @@
 // one is `road_geographic`, and the x/y comparison below is what makes it
 // visible.
 //
-// Nothing here re-implements browser-backend.ts. Only `getKernel` is mocked, so
-// buildRoadSources, buildBarriers, buildBuildings, buildParkingSources and
-// startRun itself all run for real against the real kernel.
+// The scene is read by the kernel now (`rls19RoadScene`), through the function
+// `aconiq run` calls, so what these can still catch is the browser handing it
+// another model, or the compute another scene. Only `getKernel` is mocked, so
+// startRun itself runs for real against the real kernel.
 //
 // The fixtures and goldens belong to the Go tree — see
 // backend/internal/standards/modules/parity_golden_test.go, which writes them through the
@@ -100,6 +101,7 @@ const FIXTURES = [
   { name: "road_building_barrier", crs: "EPSG:25832" },
   { name: "parking_building", crs: "EPSG:25832" },
   { name: "road_geographic", crs: "EPSG:4326" },
+  { name: "road_elevated", crs: "EPSG:25832" },
 ] as const;
 
 interface ReceiverSnapshot {

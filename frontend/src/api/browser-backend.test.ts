@@ -5,9 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   browserBackend,
-  buildBuildings,
   buildingFootprints,
-  buildRoadSources,
   MAX_STORED_RUNS,
   overpassWayToFeature,
   PERSISTED_STATE_VERSION,
@@ -23,6 +21,7 @@ import {
   storedBytesIDs,
   storeRunInOtherTab,
 } from "./browser-storage-testing";
+import { stubbedRoadScene } from "./road-scene-testing";
 import { getFeatureBBox } from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
 import { normalizeModelGeoJSON } from "@/model/normalize";
@@ -42,6 +41,7 @@ import type {
   KernelReceiverFacade,
   ReviewSourcesRequest,
   ReviewSourcesResponse,
+  RoadSceneRequest,
   TransformRequest,
 } from "@/wasm/types";
 import type {
@@ -178,6 +178,10 @@ function customAnswer(
  * `startRun` asks and what it does with the answer.
  */
 const reviewRequests: ReviewSourcesRequest[] = [];
+
+/** Every `rls19RoadScene` request, and what makes the stub refuse one. */
+const sceneRequests: RoadSceneRequest[] = [];
+let sceneFailure: Error | null = null;
 
 /** Set to make `reviewSources` fail the way a dying worker does. */
 let reviewFailure: Error | null = null;
@@ -328,6 +332,12 @@ vi.mock("@/wasm/kernel", () => ({
         customRequests.push(req);
         return customAnswer(req);
       },
+      rls19RoadScene: (req: RoadSceneRequest) => {
+        sceneRequests.push(req);
+        return sceneFailure === null
+          ? Promise.resolve(stubbedRoadScene(req))
+          : Promise.reject(sceneFailure);
+      },
       reviewSources: (req: ReviewSourcesRequest) => {
         reviewRequests.push(req);
         if (reviewFailure !== null) return Promise.reject(reviewFailure);
@@ -361,185 +371,6 @@ describe("browserBackend.saveModel", () => {
     });
 
     expect(result.hash).toBeNull();
-  });
-});
-
-describe("buildRoadSources", () => {
-  it("prefers feature-level RLS-19 overrides over run defaults", () => {
-    const features: ModelFeature[] = [
-      {
-        id: "road-a",
-        kind: "source",
-        sourceType: "line",
-        properties: {
-          // AB is tabulated in both Tabelle 4a speed bands. Beton at 60 km/h,
-          // which this fixture used to carry, is a crossed-out cell the kernel
-          // now refuses — the pairing has to be valid for the assertion about
-          // override precedence to be about precedence.
-          surface_type: "AB",
-          road_speed_kph: 60,
-          speed_lkw2_kph: 50,
-          gradient_percent: 4,
-          traffic_day_pkw: 1200,
-          traffic_night_pkw: 200,
-        },
-        geometry: {
-          type: "LineString",
-          coordinates: [
-            [0, 0],
-            [10, 0],
-          ],
-        },
-      },
-      {
-        id: "road-b",
-        kind: "source",
-        sourceType: "line",
-        properties: {
-          traffic_day_pkw: 300,
-        },
-        geometry: {
-          type: "LineString",
-          coordinates: [
-            [0, 10],
-            [10, 10],
-          ],
-        },
-      },
-    ];
-
-    const sources = buildRoadSources(features, {
-      surface_type: "SMA",
-      speed_pkw_kph: "100",
-      speed_lkw1_kph: "100",
-      speed_lkw2_kph: "80",
-      speed_krad_kph: "100",
-      gradient_percent: "0",
-      traffic_day_pkw: "900",
-      traffic_day_lkw1: "40",
-      traffic_day_lkw2: "60",
-      traffic_day_krad: "10",
-      traffic_night_pkw: "200",
-      traffic_night_lkw1: "10",
-      traffic_night_lkw2: "20",
-      traffic_night_krad: "2",
-    });
-
-    expect(sources).toHaveLength(2);
-    expect(sources[0]?.surface_type).toBe("AB");
-    expect(sources[0]?.speeds.pkw_kph).toBe(60);
-    expect(sources[0]?.speeds.lkw2_kph).toBe(50);
-    expect(sources[0]?.traffic_day.pkw_per_hour).toBe(1200);
-    expect(sources[1]?.surface_type).toBe("SMA");
-    expect(sources[1]?.speeds.pkw_kph).toBe(100);
-    expect(sources[1]?.traffic_day.pkw_per_hour).toBe(300);
-  });
-
-  it("computes a line that names no source type, which validates", () => {
-    const [source] = buildRoadSources(
-      [
-        {
-          id: "road-c",
-          kind: "source",
-          geometry: {
-            type: "LineString",
-            coordinates: [
-              [0, 0],
-              [10, 0],
-            ],
-          },
-        },
-      ],
-      {},
-    );
-    expect(source?.id).toBe("road-c");
-  });
-
-  /*
-   * `lane_count` is read as `resolveRLS19LaneCount` reads it: the feature's
-   * own `lane_count` and nothing else, an integer >= 1, refused in the CLI's
-   * words otherwise. The kernel offsets the source line by it, so a value the
-   * CLI would refuse must not reach a browser run either.
-   */
-  describe("lane_count", () => {
-    const road = (properties: Record<string, unknown>): ModelFeature => ({
-      id: "road-l",
-      kind: "source",
-      sourceType: "line",
-      properties,
-      geometry: {
-        type: "LineString",
-        coordinates: [
-          [0, 0],
-          [100, 0],
-        ],
-      },
-    });
-
-    it("sends the feature's lane_count to the kernel", () => {
-      const [source] = buildRoadSources([road({ lane_count: 2 })], {});
-      expect(source?.lane_count).toBe(2);
-    });
-
-    it("accepts a lane_count written as text, as the CLI does", () => {
-      const [source] = buildRoadSources([road({ lane_count: "3" })], {});
-      expect(source?.lane_count).toBe(3);
-    });
-
-    it("omits lane_count when the feature carries none", () => {
-      const [source] = buildRoadSources([road({})], {});
-      expect(source).toBeDefined();
-      expect(source && "lane_count" in source).toBe(false);
-    });
-
-    it("does not read lanes as a lane count", () => {
-      const [source] = buildRoadSources([road({ lanes: 2, osm_lanes: 2 })], {});
-      expect(source && "lane_count" in source).toBe(false);
-    });
-
-    it.each([1.5, 0, -1, "two"])("refuses lane_count %s", (value) => {
-      expect(() => buildRoadSources([road({ lane_count: value })], {})).toThrow(
-        'feature "road-l": lane_count must be an integer >= 1',
-      );
-    });
-  });
-
-  // Half of a split road takes its share of the run's defaults, as the CLI's
-  // `inheritedTrafficShare` applies it, so the two halves are the road once.
-  describe("inherited_traffic_share", () => {
-    const half = (properties: Record<string, unknown>): ModelFeature => ({
-      id: "half",
-      kind: "source",
-      sourceType: "line",
-      properties,
-      geometry: {
-        type: "LineString",
-        coordinates: [
-          [0, 0],
-          [100, 0],
-        ],
-      },
-    });
-
-    it("scales the run's defaults and not the feature's own counts", () => {
-      const [source] = buildRoadSources(
-        [half({ inherited_traffic_share: 0.25, traffic_day_lkw1: 8 })],
-        { traffic_day_pkw: "1200" },
-      );
-      expect(source?.traffic_day).toEqual({
-        pkw_per_hour: 300,
-        lkw1_per_hour: 8,
-        lkw2_per_hour: 15,
-        krad_per_hour: 2.5,
-      });
-      expect(source?.traffic_night.pkw_per_hour).toBe(50);
-    });
-
-    it.each([0, 1.5, "half"])("refuses a share of %s", (value) => {
-      expect(() =>
-        buildRoadSources([half({ inherited_traffic_share: value })], {}),
-      ).toThrow('feature "half": inherited_traffic_share must be in (0, 1]');
-    });
   });
 });
 
@@ -1601,9 +1432,10 @@ describe("browserBackend.reviewSources", () => {
   });
 });
 
-describe("browserBackend.startRun segment_length_mode", () => {
+describe("browserBackend.startRun road scene", () => {
   beforeEach(() => {
     resetStores();
+    sceneRequests.length = 0;
     useModelStore.setState({
       features: [ROAD],
       receivers: [
@@ -1617,28 +1449,29 @@ describe("browserBackend.startRun segment_length_mode", () => {
       crs: "EPSG:4326",
     });
   });
-
-  it("refuses a mode the kernel does not accept", async () => {
-    await expect(
-      browserBackend.startRun({
-        ...RUN_SPEC,
-        params: { ...RUN_SPEC.params, segment_length_mode: "adaptive" },
-      }),
-    ).rejects.toThrow("segment_length_mode must be one of");
+  afterEach(() => {
+    sceneFailure = null;
   });
 
-  it("accepts the two modes, and an unset one as fixed", async () => {
-    for (const mode of ["fixed", "distance_scaled"]) {
-      const run = await browserBackend.startRun({
-        ...RUN_SPEC,
-        params: { ...RUN_SPEC.params, segment_length_mode: mode },
-      });
+  it("asks the kernel with the run's own profile and parameters", async () => {
+    const params = { segment_length_mode: "distance_scaled" };
+    await browserBackend.startRun({ ...RUN_SPEC, params });
 
-      expect(run.standard_id).toBe("rls19-road");
-    }
+    expect(sceneRequests).toHaveLength(1);
+    expect(sceneRequests[0]).toMatchObject({
+      version: RUN_SPEC.version,
+      profile: RUN_SPEC.profile,
+      params,
+    });
+  });
 
-    const unset = await browserBackend.startRun(RUN_SPEC);
-    expect(unset.standard_id).toBe("rls19-road");
+  it("refuses in the kernel's words before a run exists", async () => {
+    sceneFailure = new Error('feature "road": no such surface');
+
+    await expect(browserBackend.startRun(RUN_SPEC)).rejects.toThrow(
+      'feature "road": no such surface',
+    );
+    await expect(browserBackend.getRuns()).resolves.toEqual([]);
   });
 });
 
@@ -2909,161 +2742,31 @@ describe("persisted state", () => {
 });
 
 describe("buildingFootprints", () => {
-  it("keeps the courtyards, and splits a MultiPolygon", () => {
-    const exterior: [number, number][] = [
+  it("keeps the courtyards", () => {
+    const block = {
+      id: "block",
+      height_m: 12,
+      footprint: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 10, y: 10 },
+        { x: 0, y: 0 },
+      ],
+    };
+    const exterior = [
       [0, 0],
       [10, 0],
       [10, 10],
-      [0, 10],
       [0, 0],
-    ];
-    const courtyard: [number, number][] = [
-      [3, 3],
-      [7, 3],
-      [7, 7],
-      [3, 7],
-      [3, 3],
-    ];
-    const features: ModelFeature[] = [
-      {
-        id: "block",
-        kind: "building",
-        heightM: 12,
-        properties: {},
-        geometry: {
-          type: "MultiPolygon",
-          coordinates: [[exterior, courtyard], [exterior]],
-        },
-      },
-      {
-        id: "screen",
-        kind: "barrier",
-        heightM: 3,
-        properties: {},
-        geometry: {
-          type: "LineString",
-          coordinates: [
-            [0, 0],
-            [1, 1],
-          ],
-        },
-      },
     ];
 
     // A courtyard masked as building would blank open air.
-    expect(buildingFootprints(features)).toEqual([
-      [exterior, courtyard],
-      [exterior],
-    ]);
-    expect(buildBuildings(features).map((b) => b.footprint.length)).toEqual([
-      5, 5,
-    ]);
-    // Its walls shield and reflect, so the kernel gets it too, and only for
-    // the part that has one.
-    expect(buildBuildings(features).map((b) => b.holes)).toEqual([
-      [courtyard.map(([x, y]) => ({ x, y }))],
-      undefined,
-    ]);
-  });
-});
-
-describe("buildBuildings", () => {
-  const footprint: ModelFeature = {
-    id: "block",
-    kind: "building",
-    heightM: 12,
-    properties: {},
-    geometry: {
-      type: "Polygon",
-      coordinates: [
-        [
-          [0, 0],
-          [10, 0],
-          [10, 5],
-          [0, 5],
-          [0, 0],
-        ],
-      ],
-    },
-  };
-
-  it("falls back to the Tabelle 8 facade row", () => {
-    const buildings = buildBuildings([footprint]);
-
-    expect(buildings).toHaveLength(1);
-    expect(buildings[0]?.height_m).toBe(12);
-    expect(buildings[0]?.reflection_loss_db).toBe(0.5);
-  });
-
-  it("honours an explicit reflection loss", () => {
-    const buildings = buildBuildings([
-      { ...footprint, properties: { reflection_loss_db: 3 } },
-    ]);
-
-    expect(buildings[0]?.reflection_loss_db).toBe(3);
-  });
-
-  // A dropped building is a receiver computed as though nothing stood there.
-  // The CLI expands each part into its own building, so this must too.
-  it("expands a MultiPolygon into one building per part, as the CLI does", () => {
-    const buildings = buildBuildings([
-      {
-        ...footprint,
-        geometry: {
-          type: "MultiPolygon",
-          coordinates: [
-            [
-              [
-                [0, 0],
-                [10, 0],
-                [10, 5],
-                [0, 5],
-                [0, 0],
-              ],
-            ],
-            [
-              [
-                [20, 0],
-                [30, 0],
-                [30, 5],
-                [20, 5],
-                [20, 0],
-              ],
-            ],
-          ],
-        },
-      },
-    ]);
-
-    expect(buildings.map((b) => b.id)).toEqual(["block-01", "block-02"]);
-    expect(buildings[1]?.footprint[0]).toEqual({ x: 20, y: 0 });
-  });
-
-  // PropagationConfig.Validate does not inspect buildings, so an unchecked
-  // zero height would compute happily and shield nothing. Building.Validate
-  // refuses it on the CLI side; this mirrors that.
-  it("refuses a building with no stated height", () => {
-    const withoutHeight: ModelFeature = {
-      id: footprint.id,
-      kind: footprint.kind,
-      properties: {},
-      geometry: footprint.geometry,
-    };
-
-    expect(() => buildBuildings([withoutHeight])).toThrow(/height_m/);
-  });
-
-  it.each([
-    ["a zero height", { heightM: 0 }, /height_m/],
-    [
-      "a negative reflection loss",
-      { properties: { reflection_loss_db: -1 } },
-      /reflection_loss_db/,
-    ],
-  ])("refuses %s", (_name, patch, expected) => {
-    expect(() => buildBuildings([{ ...footprint, ...patch }])).toThrow(
-      expected,
-    );
+    expect(
+      buildingFootprints([
+        { ...block, holes: [[{ x: 6, y: 3 }]] },
+        { ...block, id: "solid" },
+      ]),
+    ).toEqual([[exterior, [[6, 3]]], [exterior]]);
   });
 });
 

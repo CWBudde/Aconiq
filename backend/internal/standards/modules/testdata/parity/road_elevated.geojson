@@ -1,0 +1,76 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "ramp",
+      "properties": {
+        "id": "ramp",
+        "kind": "source",
+        "source_type": "line",
+        "surface_type": "AB",
+        "lane_count": 2,
+        "inherited_traffic_share": 0.5,
+        "junction_type": "signalized",
+        "junction_distance_m": 40
+      },
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [-80, 0, 0],
+            [0, 0, 4]
+          ],
+          [
+            [0, 0, 4],
+            [80, 5, 8]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "canyon",
+      "properties": {
+        "id": "canyon",
+        "kind": "source",
+        "source_type": "line",
+        "elevation_m": 6,
+        "building_height_m": 12,
+        "street_width_m": 20,
+        "road_speed_kph": 50
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-80, 60],
+          [80, 60]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "wall",
+      "properties": { "id": "wall", "kind": "barrier", "height_m": 9 },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-40, 12],
+          [30, 12]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "rec-shielded",
+      "properties": { "id": "rec-shielded", "kind": "receiver", "height_m": 4 },
+      "geometry": { "type": "Point", "coordinates": [0, 25] }
+    },
+    {
+      "type": "Feature",
+      "id": "rec-open",
+      "properties": { "id": "rec-open", "kind": "receiver", "height_m": 4 },
+      "geometry": { "type": "Point", "coordinates": [50, -30] }
+    }
+  ]
+}

@@ -27,11 +27,7 @@ import type {
   RunSummary,
   StandardDescriptor,
 } from "./client";
-import {
-  effectiveSourceType,
-  type GeoJSONFeatureCollection,
-  type ModelFeature,
-} from "@/model/types";
+import type { GeoJSONFeatureCollection } from "@/model/types";
 import { useModelStore } from "@/model/model-store";
 import { resolveComputeModel } from "@/model/compute-crs";
 import { featuresToGeoJSON, receiversToGeoJSON } from "@/model/to-geojson";
@@ -41,14 +37,7 @@ import {
   resolveGridExtent,
   type GridExtent,
 } from "@/model/grid-estimate";
-import {
-  getFeatureNumber,
-  getFeatureString,
-  RLS19_SURFACE_TYPES,
-} from "@/model/source-acoustics";
 import type { RunEstimate } from "@/model/run-estimate";
-import type { Point2D } from "@/model/geometry";
-import { buildParkingSources, polygonParts } from "@/model/rls19-parking";
 import { buildRasterBinary } from "@/model/raster-bin";
 import { buildReceiverTableCSV } from "@/model/receiver-csv";
 import { isComputedLevel } from "@/results/level";
@@ -58,7 +47,6 @@ import { CancelledErrorName, WorkerLostErrorName } from "@/wasm/kernel-client";
 import { SourceReviewRefusal } from "./api-error";
 import type {
   AnyComputeRequest,
-  Barrier,
   Building,
   CustomReceiversResponse,
   FacadeElevationRequest,
@@ -71,13 +59,12 @@ import type {
   ReviewSourcesResponse,
   SplitRoadRequest,
   SplitRoadResponse,
+  SurfaceType,
   PhotoTransform,
   Rectification,
   PointReceiver,
   ReceiverGrid,
   ReceiverOutput,
-  RoadSource,
-  SegmentLengthMode,
   TransformRequest,
   TransformResponse,
 } from "@/wasm/types";
@@ -972,39 +959,6 @@ function parseNumber(
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-/** The modes `PropagationConfig.Validate` in `road/propagation.go` accepts. */
-const segmentLengthModes: readonly SegmentLengthMode[] = [
-  "fixed",
-  "distance_scaled",
-];
-
-/**
- * Reads segment_length_mode, and refuses anything it does not recognise.
- *
- * Unset is `fixed`, which is the zero value the Go config carries. Anything
- * else is a refusal, because the CLI refuses it: `PropagationConfig.Validate`
- * names the two modes and rejects a third. Quietly reading `adaptive` as
- * `fixed` would compute one thing while the run's own parameter record says
- * another — the parameters are stamped into provenance, so the record would
- * be wrong rather than merely unhelpful — and it would make browser mode and
- * API mode answer the same request differently.
- */
-function parseSegmentLengthMode(
-  params: Record<string, string>,
-): SegmentLengthMode {
-  const raw = params["segment_length_mode"];
-  if (raw === undefined || raw === "") return "fixed";
-
-  const mode = segmentLengthModes.find((candidate) => candidate === raw);
-  if (mode === undefined) {
-    throw new Error(
-      `segment_length_mode must be one of ${segmentLengthModes.join(", ")}, got "${raw}"`,
-    );
-  }
-
-  return mode;
-}
-
 function findArtifact(
   current: BrowserBackendState,
   artifactId: string,
@@ -1109,31 +1063,6 @@ function nextRunID(current: BrowserBackendState): string {
   return `run-${formatRunIndex(current.runHighWaterMark)}`;
 }
 
-function toPoint2D(position: unknown): Point2D | null {
-  if (
-    Array.isArray(position) &&
-    position.length >= 2 &&
-    typeof position[0] === "number" &&
-    typeof position[1] === "number"
-  ) {
-    return { x: position[0], y: position[1] };
-  }
-  return null;
-}
-
-function toLineStrings(coords: unknown): Point2D[][] {
-  if (!Array.isArray(coords)) return [];
-  const maybeLine = coords.map((point) => toPoint2D(point)).filter(Boolean);
-  if (maybeLine.length > 0) {
-    return [maybeLine as Point2D[]];
-  }
-  const lines: Point2D[][] = [];
-  for (const item of coords) {
-    lines.push(...toLineStrings(item));
-  }
-  return lines;
-}
-
 /**
  * The ids a run listing names: `run.leftOutSourcesListed`.
  */
@@ -1154,359 +1083,6 @@ export function leftOutSourcesLog(at: string, ids: string[]): string[] {
   ];
 }
 
-export function buildRoadSources(
-  features: ModelFeature[],
-  params: Record<string, string>,
-): RoadSource[] {
-  const sources: RoadSource[] = [];
-  for (const feature of features) {
-    if (feature.kind !== "source" || effectiveSourceType(feature) !== "line")
-      continue;
-    const centerlines = toLineStrings(feature.geometry.coordinates);
-    const junctionType = resolveJunctionType(feature);
-    const junctionDistanceM = getFeatureNumber(
-      feature,
-      "junction_distance_m",
-      "road_junction_distance_m",
-    );
-    const reflectionSurchargeDb = getFeatureNumber(
-      feature,
-      "reflection_surcharge_db",
-    );
-    const laneCount = resolveLaneCount(feature);
-    const trafficShare = resolveInheritedTrafficShare(feature);
-    centerlines.forEach((centerline, index) => {
-      if (centerline.length < 2) return;
-      sources.push({
-        id:
-          centerlines.length === 1
-            ? feature.id
-            : `${feature.id}-${String(index + 1)}`,
-        centerline,
-        surface_type: resolveSurfaceType(feature, params),
-        speeds: {
-          pkw_kph: resolveFeatureNumber(
-            feature,
-            params,
-            ["speed_pkw_kph"],
-            100,
-            "road_speed_kph",
-          ),
-          lkw1_kph: resolveFeatureNumber(
-            feature,
-            params,
-            ["speed_lkw1_kph"],
-            100,
-            "road_speed_kph",
-          ),
-          lkw2_kph: resolveFeatureNumber(
-            feature,
-            params,
-            ["speed_lkw2_kph"],
-            80,
-            "road_speed_kph",
-          ),
-          krad_kph: resolveFeatureNumber(
-            feature,
-            params,
-            ["speed_krad_kph"],
-            100,
-            "road_speed_kph",
-          ),
-        },
-        gradient_percent: resolveFeatureNumber(
-          feature,
-          params,
-          ["gradient_percent"],
-          0,
-          "road_gradient_percent",
-        ),
-        // Optional on RoadSource: omit the key entirely rather than assigning
-        // an explicit `undefined`.
-        ...(junctionType !== undefined && { junction_type: junctionType }),
-        ...(junctionDistanceM !== undefined && {
-          junction_distance_m: junctionDistanceM,
-        }),
-        ...(reflectionSurchargeDb !== undefined && {
-          reflection_surcharge_db: reflectionSurchargeDb,
-        }),
-        ...(laneCount !== undefined && { lane_count: laneCount }),
-        traffic_day: {
-          pkw_per_hour: resolveTraffic(
-            feature,
-            params,
-            "traffic_day_pkw",
-            900,
-            trafficShare,
-          ),
-          lkw1_per_hour: resolveTraffic(
-            feature,
-            params,
-            "traffic_day_lkw1",
-            40,
-            trafficShare,
-          ),
-          lkw2_per_hour: resolveTraffic(
-            feature,
-            params,
-            "traffic_day_lkw2",
-            60,
-            trafficShare,
-          ),
-          krad_per_hour: resolveTraffic(
-            feature,
-            params,
-            "traffic_day_krad",
-            10,
-            trafficShare,
-          ),
-        },
-        traffic_night: {
-          pkw_per_hour: resolveTraffic(
-            feature,
-            params,
-            "traffic_night_pkw",
-            200,
-            trafficShare,
-          ),
-          lkw1_per_hour: resolveTraffic(
-            feature,
-            params,
-            "traffic_night_lkw1",
-            10,
-            trafficShare,
-          ),
-          lkw2_per_hour: resolveTraffic(
-            feature,
-            params,
-            "traffic_night_lkw2",
-            20,
-            trafficShare,
-          ),
-          krad_per_hour: resolveTraffic(
-            feature,
-            params,
-            "traffic_night_krad",
-            2,
-            trafficShare,
-          ),
-        },
-      });
-    });
-  }
-  return sources;
-}
-
-/**
- * The feature's `lane_count` as `resolveRLS19LaneCount` reads it: that key
- * alone (`lanes` is not an alias — OSM's counts both directions), unset when
- * absent or blank, and refused in the CLI's words unless it is an integer
- * >= 1, before the kernel offsets a source line by it.
- */
-function resolveLaneCount(feature: ModelFeature): number | undefined {
-  const raw = feature.properties?.["lane_count"];
-  if (raw == null || (typeof raw === "string" && raw.trim() === "")) {
-    return undefined;
-  }
-  const value =
-    typeof raw === "number"
-      ? raw
-      : typeof raw === "string"
-        ? Number(raw.trim())
-        : Number.NaN;
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(
-      `feature "${feature.id}": lane_count must be an integer >= 1`,
-    );
-  }
-  return value;
-}
-
-/**
- * The share of the run-wide traffic defaults a source takes, as the CLI's
- * `inheritedTrafficShare` reads it: all of them, unless the feature is half
- * of a split road, and refused in the CLI's words outside (0, 1].
- */
-function resolveInheritedTrafficShare(feature: ModelFeature): number {
-  const raw = feature.properties?.["inherited_traffic_share"];
-  if (raw == null || (typeof raw === "string" && raw.trim() === "")) return 1;
-  const value =
-    typeof raw === "number" || typeof raw === "string"
-      ? Number(raw)
-      : Number.NaN;
-  if (!(value > 0 && value <= 1)) {
-    throw new Error(
-      `feature "${feature.id}": inherited_traffic_share must be in (0, 1]`,
-    );
-  }
-  return value;
-}
-
-/** A traffic count: the feature's own, or its share of the run's default. */
-function resolveTraffic(
-  feature: ModelFeature,
-  params: Record<string, string>,
-  key: string,
-  fallback: number,
-  share: number,
-): number {
-  return (
-    getFeatureNumber(feature, key) ?? parseNumber(params, key, fallback) * share
-  );
-}
-
-function resolveFeatureNumber(
-  feature: ModelFeature,
-  params: Record<string, string>,
-  keys: string[],
-  fallback: number,
-  sharedKey?: string,
-): number {
-  const featureValue =
-    sharedKey == null
-      ? getFeatureNumber(feature, ...keys)
-      : getFeatureNumber(feature, ...keys, sharedKey);
-  if (featureValue != null) {
-    return featureValue;
-  }
-  return parseNumber(params, keys[0] ?? "", fallback);
-}
-
-/**
- * Validates an arbitrary (user- or OSM-supplied) string against the RLS-19
- * surface list, returning `undefined` when it is not a known surface.
- *
- * `RLS19_SURFACE_TYPES` mirrors the Go `rls19/road.SurfaceType` constants, so a
- * value that survives this check is a valid `SurfaceType` by construction.
- */
-function toSurfaceType(
-  value: string | undefined,
-): RoadSource["surface_type"] | undefined {
-  if (value === undefined) return undefined;
-  return RLS19_SURFACE_TYPES.find(
-    (entry): entry is RoadSource["surface_type"] & typeof entry =>
-      entry === value,
-  );
-}
-
-function resolveSurfaceType(
-  feature: ModelFeature,
-  params: Record<string, string>,
-): RoadSource["surface_type"] {
-  return (
-    toSurfaceType(
-      getFeatureString(feature, "surface_type", "road_surface_type"),
-    ) ??
-    toSurfaceType(params["surface_type"]) ??
-    "SMA"
-  );
-}
-
-function resolveJunctionType(
-  feature: ModelFeature,
-): RoadSource["junction_type"] | undefined {
-  const value = getFeatureString(
-    feature,
-    "junction_type",
-    "road_junction_type",
-  );
-  switch (value) {
-    case "none":
-      return 0;
-    case "signalized":
-      return 1;
-    case "roundabout":
-      return 2;
-    case "other":
-      return 3;
-    default:
-      return undefined;
-  }
-}
-
-function buildBarriers(features: ModelFeature[]): Barrier[] {
-  const barriers: Barrier[] = [];
-  for (const feature of features) {
-    if (feature.kind !== "barrier") continue;
-    const lines = toLineStrings(feature.geometry.coordinates);
-    lines.forEach((geometry, index) => {
-      if (geometry.length < 2) return;
-      barriers.push({
-        id:
-          lines.length === 1
-            ? feature.id
-            : `${feature.id}-${String(index + 1)}`,
-        geometry,
-        height_m: feature.heightM ?? 2,
-      });
-    });
-  }
-  return barriers;
-}
-
-// buildBuildings mirrors extractRLS19Buildings: a building is a barrier and a
-// reflector at once, and the reflection loss falls back to the RLS-19 Tabelle 8
-// facade row, 0.5 dB, when the feature does not state one.
-//
-// A MultiPolygon becomes one building per part, with the same suffixed IDs the
-// CLI assigns, rather than being dropped: a skipped building is a receiver
-// computed as though nothing stood there, which is the quiet-zero failure this
-// whole change set exists to remove. The field checks mirror Building.Validate,
-// because PropagationConfig.Validate does not inspect buildings — an unchecked
-// zero height would compute happily and shield nothing.
-export function buildBuildings(features: ModelFeature[]): Building[] {
-  const buildings: Building[] = [];
-
-  for (const feature of features) {
-    if (feature.kind !== "building") continue;
-
-    const parts = polygonParts(feature);
-    if (parts === null) {
-      throw new Error(
-        `feature "${feature.id}": a building must be a Polygon or a MultiPolygon`,
-      );
-    }
-
-    const heightM = feature.heightM;
-    if (heightM === undefined || !Number.isFinite(heightM) || heightM <= 0) {
-      throw new Error(
-        `feature "${feature.id}": building height_m must be finite and > 0`,
-      );
-    }
-
-    const reflectionLossDb =
-      getFeatureNumber(feature, "reflection_loss_db") ?? 0.5;
-    if (!Number.isFinite(reflectionLossDb) || reflectionLossDb < 0) {
-      throw new Error(
-        `feature "${feature.id}": building reflection_loss_db must be finite and >= 0`,
-      );
-    }
-
-    parts.forEach((rings, index) => {
-      const footprint = rings[0];
-      if (!footprint || footprint.length < 3) {
-        throw new Error(
-          `feature "${feature.id}": building footprint must contain at least 3 vertices`,
-        );
-      }
-
-      buildings.push({
-        id:
-          parts.length === 1
-            ? feature.id
-            : `${feature.id}-${String(index + 1).padStart(2, "0")}`,
-        footprint,
-        ...(rings.length > 1 ? { holes: rings.slice(1) } : {}),
-        height_m: heightM,
-        reflection_loss_db: reflectionLossDb,
-        ...(parts.length > 1 ? { building_ref: feature.id } : {}),
-      });
-    });
-  }
-
-  return buildings;
-}
-
 /**
  * A listed receiver as the compute takes it: the point, and the facade it
  * stands at, without the attributes only the receiver table carries.
@@ -1522,27 +1098,15 @@ function computeReceiver(receiver: PointReceiver): PointReceiver {
 
 /**
  * The footprints a grid run's raster is masked with, holes and all — the
- * browser half of `run.buildingNoDataCells`.
- *
- * Not {@link buildBuildings}: the mask takes plain polygons, not the kernel's
- * `Building`s, and needs no height or reflection loss. A feature whose
- * geometry is not a polygon is skipped rather than refused, because
- * `buildBuildings` has already refused it by the time this runs.
+ * browser half of `run.buildingNoDataCells`. The mask takes plain polygons,
+ * not the kernel's `Building`s.
  */
 export function buildingFootprints(
-  features: ModelFeature[],
+  buildings: Building[],
 ): FootprintMaskRequest["footprints"] {
-  const footprints: FootprintMaskRequest["footprints"] = [];
-
-  for (const feature of features) {
-    if (feature.kind !== "building") continue;
-
-    for (const rings of polygonParts(feature) ?? []) {
-      footprints.push(rings.map((ring) => ring.map((p) => [p.x, p.y])));
-    }
-  }
-
-  return footprints;
+  return buildings.map(({ footprint, holes }) =>
+    [footprint, ...(holes ?? [])].map((ring) => ring.map((p) => [p.x, p.y])),
+  );
 }
 
 /**
@@ -1895,10 +1459,9 @@ async function runRLS19Road(
 /**
  * One browser-mode RLS-19 road run, from the model store to a persisted run.
  *
- * It is a free function rather than part of `startRun` because turning the
- * model into a scene is per standard, and still lives on this side of the WASM
- * boundary: the kernel takes a `ComputeRequest`, not a model. `startRun`
- * decides which extraction to call; this is the only one this build carries.
+ * It is a free function rather than part of `startRun` because the scene and
+ * the result tables are per standard. `startRun` decides which to call; this is
+ * the only one this build carries.
  */
 async function computeRLS19Road(
   kernel: AconiqKernel,
@@ -1973,7 +1536,7 @@ async function computeRLS19Road(
       grid_width: layout.width,
       grid_height: layout.height,
       source_count: sources.length,
-      parking_source_count: parking.sources.length,
+      parking_source_count: parking.length,
       receiver_count: outputs.length,
       // `run.gridMaskedCellsKey`, and like it written only when a building
       // masked something, so a model without buildings summarises as before.
@@ -2094,7 +1657,7 @@ async function computeRLS19Road(
         `${startedAt} model=browser`,
         `${startedAt} rls19_road_sources=${String(sources.length)}`,
         ...leftOutSourcesLog(startedAt, sourceReview.left_out_ids),
-        `${startedAt} rls19_parking_sources=${String(parking.sources.length)}`,
+        `${startedAt} rls19_parking_sources=${String(parking.length)}`,
         `${startedAt} rls19_buildings=${String(buildings.length)}`,
         `${startedAt} receivers=${String(receiverCount)}`,
         ...(maskedCells.length > 0
@@ -2193,10 +1756,8 @@ async function prepareRLS19Request(
   options: { maskFootprints: boolean },
 ) {
   // Project the whole workspace once, before anything reads a coordinate off
-  // it, mirroring `modules.ResolveComputeModel`. Never per builder:
-  // `buildParkingSources` computes a shoelace area in m² and a centroid, and
-  // `resolveGridExtent` feeds a receiver grid whose padding and resolution are
-  // metres by contract. Every one of them needs the model already in metres.
+  // it, mirroring `modules.ResolveComputeModel`: a Parkplatz's area, the grid's
+  // padding and resolution and every distance are metres by contract.
   const store = useModelStore.getState();
   const computeModel = await resolveComputeModel(kernel, {
     features: store.features,
@@ -2230,16 +1791,17 @@ async function prepareRLS19Request(
   const features = computeModel.features.filter(
     (feature) => !(feature.kind === "source" && excluded.has(feature.id)),
   );
-  const sources = buildRoadSources(features, spec.params);
-  const parking = buildParkingSources(features);
-  if (sources.length === 0 && parking.sources.length === 0) {
-    throw new Error(
-      "model does not contain any rls19-road line source or parking area feature",
-    );
-  }
-
-  const barriers = buildBarriers(features);
-  const buildings = buildBuildings(features);
+  // The scene is the kernel's reading of the model, by the code `aconiq run`
+  // reads it with, and goes into the request as it comes. What the run refuses
+  // about a feature or a parameter refuses here, before a run id is minted.
+  const roadScene = await kernel.rls19RoadScene({
+    crs: projection.computeCRS,
+    model: featuresToGeoJSON(features),
+    version: spec.version,
+    profile: spec.profile,
+    params: spec.params,
+  });
+  const { Buildings: buildings, ParkingSources: parking } = roadScene.config;
 
   // Exactly one of these: the receivers the user placed or the kernel placed
   // on facades, or the grid that names the automatic ones.
@@ -2351,7 +1913,7 @@ async function prepareRLS19Request(
     // second rule for a receiver standing exactly on a facade. The kernel
     // expands the same descriptor for the mask as for the run.
     const footprints = options.maskFootprints
-      ? buildingFootprints(features)
+      ? buildingFootprints(buildings)
       : [];
     if (footprints.length > 0) {
       const maskRequest: FootprintMaskRequest =
@@ -2376,13 +1938,8 @@ async function prepareRLS19Request(
     };
   }
 
-  // Read here, before any run id is minted, because this one refuses: an
-  // unknown mode should fail the request without having minted one first.
-  const segmentLengthMode = parseSegmentLengthMode(spec.params);
-
   const scene = {
-    sources,
-    barriers,
+    ...roadScene,
     // The kernel is told which CRS this scene is in; it cannot read one off
     // the coordinates, which are bare numbers by the time they cross. It
     // needs it for the terrain — a DTM has to be queried in the CRS its
@@ -2392,14 +1949,6 @@ async function prepareRLS19Request(
       project_crs: projection.projectCRS,
       compute_crs: projection.computeCRS,
       applied: projection.applied,
-    },
-    config: {
-      SegmentLengthM: parseNumber(spec.params, "segment_length_m", 1),
-      SegmentLengthMode: segmentLengthMode,
-      MinDistanceM: parseNumber(spec.params, "min_distance_m", 3),
-      ReceiverHeightM: parseNumber(spec.params, "receiver_height_m", 4),
-      Buildings: buildings,
-      ParkingSources: parking.sources,
     },
   };
 
@@ -2428,7 +1977,7 @@ async function prepareRLS19Request(
     projection,
     listed,
     sourceReview,
-    sources,
+    sources: roadScene.sources,
     parking,
     buildings,
     receiverCount,
@@ -3281,9 +2830,7 @@ function parseMaxspeedTag(value: string | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function mapOSMSurfaceToRLS19(
-  value: string | undefined,
-): RoadSource["surface_type"] | null {
+function mapOSMSurfaceToRLS19(value: string | undefined): SurfaceType | null {
   switch ((value ?? "").trim().toLowerCase()) {
     case "asphalt":
     case "paved":
