@@ -174,6 +174,13 @@ type BrowserBackendState = {
    * beside them would take the place of the only copy.
    */
   notMoved?: Error;
+  /**
+   * What the next write has to put right. `document`: the stored one is damaged
+   * or behind, so the mark it holds cannot be relied on. `document-and-bytes`:
+   * it is also being replaced, and with it goes the only thing that could have
+   * named the rasters no run names.
+   */
+  repair?: "document" | "document-and-bytes";
 };
 
 type OverpassPoint = {
@@ -391,13 +398,16 @@ function readUnmoved(contents: StoredContents): BrowserBackendState | null {
  * Moving needs room for a second copy, as every save did while the runs were in
  * the document. `excluded` is the way out when there is none: a deleted or
  * evicted run is left behind, and its raster goes with the old document.
+ *
+ * Answers whether it moved them, `false` when another tab already had.
  */
-async function moveRuns(excluded: readonly string[] = []): Promise<void> {
+async function moveRuns(excluded: readonly string[] = []): Promise<boolean> {
   const local = readLocalStorage();
-  const moved = { local: false };
+  const moved = { any: false, local: false };
   await migrateDocument((document): DocumentMigration | null => {
     const old = document === null ? local : readRunsInDocument(document);
     if (old === null) return null;
+    moved.any = true;
     moved.local = document === null;
     const runs = old.runs.filter((entry) => !excluded.includes(entry.run.id));
     return {
@@ -407,6 +417,7 @@ async function moveRuns(excluded: readonly string[] = []): Promise<void> {
     };
   });
   if (moved.local) window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+  return moved.any;
 }
 
 /** Makes a state of what the store holds, and remembers the records. */
@@ -414,6 +425,7 @@ function decodeContents(contents: StoredContents): BrowserBackendState {
   records = new Map(contents.runs.map((record) => [record.id, record]));
   const { document } = contents;
   let project: Record<string, unknown> = {};
+  let unreadable = false;
   if (
     isRecord(document) &&
     document["version"] === PERSISTED_STATE_VERSION &&
@@ -421,6 +433,7 @@ function decodeContents(contents: StoredContents): BrowserBackendState {
   ) {
     project = document["state"];
   } else if (document !== null) {
+    unreadable = true;
     console.warn(
       "Ignoring an unreadable browser-mode project document; the next completed run replaces it",
     );
@@ -436,6 +449,13 @@ function decodeContents(contents: StoredContents): BrowserBackendState {
     decoded.runHighWaterMark,
     highestRunIndex([...records.keys()]),
   );
+  // The rasters of a record this build cannot read are not known either, so
+  // while there is one, none is taken for unnamed.
+  if (unreadable && decoded.runs.length === contents.runs.length) {
+    decoded.repair = "document-and-bytes";
+  } else if (project["runHighWaterMark"] !== decoded.runHighWaterMark) {
+    decoded.repair = "document";
+  }
   return decoded;
 }
 
@@ -487,6 +507,8 @@ async function loadState(
  */
 let state: BrowserBackendState | null = null;
 let loadPromise: Promise<BrowserBackendState> | null = null;
+/** Rasters of runs that are in `state` and could not be stored. */
+const unstoredBytes = new Map<string, ArrayBuffer>();
 /** The run records as last read or written, so a reload reads only new ones. */
 let records = new Map<string, RunRecord>();
 
@@ -510,11 +532,49 @@ function ensureLoaded(): Promise<BrowserBackendState> {
  * keeps the in-memory copy, as `loadState` documents. A run that could not be
  * stored earlier (quota) lives only in the cache, so it stays viewable until
  * the next write reloads; the error the user saw already says it is not kept.
+ * Its id stays used: the interface caches results by artifact id, and another
+ * run under the same one would open with these.
  */
 async function reloadState(): Promise<BrowserBackendState> {
   const cached = await ensureLoaded();
-  state = await loadState(() => cached);
-  return state;
+  const loaded = await loadState(() => cached);
+  return keepInMemory({
+    ...loaded,
+    runHighWaterMark: Math.max(
+      loaded.runHighWaterMark,
+      cached.runHighWaterMark,
+    ),
+  });
+}
+
+/** Makes `next` the cache, with `bytes` of a run in it the store has not. */
+function keepInMemory(
+  next: BrowserBackendState,
+  bytes: RunBytes = new Map(),
+): BrowserBackendState {
+  state = next;
+  for (const [id, buffer] of bytes) unstoredBytes.set(id, buffer);
+  const listed = new Set(binaryArtifactIDs(next.runs));
+  for (const id of unstoredBytes.keys()) {
+    if (!listed.has(id)) unstoredBytes.delete(id);
+  }
+  return next;
+}
+
+/** The document for a write, and what the state says has to be put right. */
+function repairOf(current: BrowserBackendState) {
+  return {
+    document: documentOf(current),
+    ...(current.repair === "document-and-bytes"
+      ? { named: binaryArtifactIDs(current.runs) }
+      : {}),
+  };
+}
+
+function repaired(current: BrowserBackendState): BrowserBackendState {
+  const next = { ...current };
+  delete next.repair;
+  return next;
 }
 
 const STORE_LOCK_NAME = "aconiq-browser-backend";
@@ -553,7 +613,7 @@ async function commitRun(
   const record = recordOf(storedRun);
   await commitChange(
     {
-      document: documentOf(next),
+      ...repairOf(next),
       put: [record],
       bytes,
       remove: dropped.map((entry) => entry.run.id),
@@ -563,27 +623,34 @@ async function commitRun(
   );
   for (const entry of dropped) records.delete(entry.run.id);
   records.set(record.id, record);
-  state = next;
+  state = repaired(next);
 }
 
 /** Removes a run and its bytes from the store, and answers what is left. */
 async function removeRun(
-  current: BrowserBackendState,
+  before: BrowserBackendState,
   storedRun: StoredRun,
 ): Promise<BrowserBackendState> {
   const { id } = storedRun.run;
+  let current = before;
   if (current.notMoved !== undefined) {
-    await moveRuns([id]);
-    return reloadState();
+    const moved = await moveRuns([id]);
+    current = await reloadState();
+    if (moved) return current;
   }
-  // No document: the mark was stored with the run it counts, and on a full disk
-  // a delete goes through where even a small write may not.
-  await commitChange({ remove: [id], forget: binaryArtifactIDs([storedRun]) });
-  records.delete(id);
-  state = {
+  const left = {
     ...current,
     runs: current.runs.filter((entry) => entry.run.id !== id),
   };
+  // Usually no document: the mark was stored with the run it counts, and on a
+  // full disk a delete goes through where even a small write may not.
+  await commitChange({
+    ...(left.repair === undefined ? {} : repairOf(left)),
+    remove: [id],
+    forget: binaryArtifactIDs([storedRun]),
+  });
+  records.delete(id);
+  state = repaired(left);
   return state;
 }
 
@@ -615,7 +682,7 @@ async function persistRun(
     return;
   } catch (error) {
     if (runAbandoned(signal)) throw cancelledBeforeSaving();
-    state = next.state;
+    keepInMemory(next.state, bytes);
     if (!isBrowserStorageError(error, "quota")) throw storeFailure(what, error);
   }
 
@@ -629,11 +696,16 @@ async function persistRun(
     sizeOf(victim, victimBytes) >=
       Math.max(MIN_EVICTED_BYTES, sizeOf(storedRun, bytes) / 2)
   ) {
+    // Asked again before a stored run is given up for this one.
+    if (runAbandoned(signal)) {
+      keepInMemory(before);
+      throw cancelledBeforeSaving();
+    }
     let left: BrowserBackendState;
     try {
       left = await removeRun(before, victim);
     } catch (error) {
-      state = next.state;
+      keepInMemory(next.state, bytes);
       throw storeFailure(what, error);
     }
     try {
@@ -647,7 +719,7 @@ async function persistRun(
     } catch (error) {
       const restored = await putBack(left, victim, victimBytes);
       if (runAbandoned(signal)) throw cancelledBeforeSaving();
-      state = setRun(restored, storedRun).state;
+      keepInMemory(setRun(restored, storedRun).state, bytes);
       if (!isBrowserStorageError(error, "quota")) {
         throw storeFailure(what, error);
       }
@@ -769,6 +841,7 @@ export function resetBrowserBackendForTests(): void {
   state = null;
   loadPromise = null;
   records = new Map();
+  unstoredBytes.clear();
   receiverTransport = "grid";
 }
 
@@ -843,7 +916,8 @@ function findArtifact(
  * grid of zeroes, so it says so instead.
  */
 async function readArtifactBytes(artifactId: string): Promise<ArrayBuffer> {
-  const bytes = await loadArtifactBytes(artifactId);
+  const bytes =
+    unstoredBytes.get(artifactId) ?? (await loadArtifactBytes(artifactId));
   if (bytes === null) {
     throw new Error(
       `Artifact ${artifactId} declares binary content, but its bytes are not stored`,
@@ -854,7 +928,8 @@ async function readArtifactBytes(artifactId: string): Promise<ArrayBuffer> {
 
 /**
  * Replaces or inserts a run and keeps the list newest first, capped at
- * `MAX_STORED_RUNS`; whatever falls off the end is the oldest.
+ * `MAX_STORED_RUNS`; whatever falls off the end is the oldest. Never the run
+ * itself, which a system clock set back can make look like the oldest.
  */
 function setRun(
   current: BrowserBackendState,
@@ -863,9 +938,9 @@ function setRun(
   const nextRuns = current.runs.filter(
     (entry) => entry.run.id !== storedRun.run.id,
   );
-  nextRuns.push(storedRun);
   nextRuns.sort(newestFirst);
-  const kept = nextRuns.slice(0, MAX_STORED_RUNS);
+  const dropped = nextRuns.splice(MAX_STORED_RUNS - 1);
+  const kept = [...nextRuns, storedRun].sort(newestFirst);
   return {
     state: {
       ...current,
@@ -877,7 +952,7 @@ function setRun(
         highestRunIndex([storedRun.run.id]),
       ),
     },
-    dropped: nextRuns.slice(MAX_STORED_RUNS),
+    dropped,
   };
 }
 

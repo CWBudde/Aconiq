@@ -113,6 +113,7 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
       if (oldVersion < 1) db.createObjectStore(DOCUMENTS);
+      if (oldVersion === 1) deleteUnnamableBytes(request.transaction);
       if (oldVersion < 2) {
         db.createObjectStore(RUNS, { keyPath: "id" }).createIndex(
           REVISION_INDEX,
@@ -157,6 +158,19 @@ function openDatabase(): Promise<IDBDatabase> {
         );
       }, BLOCKED_TIMEOUT_MS);
     };
+  });
+}
+
+/**
+ * Deletes every raster of a version 1 database that has no document. Its first
+ * run was never finished, and `migrateDocument`, which clears up after the
+ * others, has nothing to convert there.
+ */
+function deleteUnnamableBytes(upgrade: IDBTransaction | null): void {
+  const documents = upgrade?.objectStore(DOCUMENTS);
+  const document = documents?.getKey(STATE_KEY);
+  document?.addEventListener("success", () => {
+    if (document.result === undefined) documents?.delete(artifactBytesRange());
   });
 }
 
@@ -289,6 +303,8 @@ export interface StoreChange {
   remove?: readonly string[];
   /** Ids of artifacts whose bytes go with the removed runs. */
   forget?: readonly string[];
+  /** When given, the bytes of every artifact not in it go too. */
+  named?: readonly string[];
 }
 
 /** Commits `change`; an aborted `signal` leaves the store as it was. */
@@ -313,6 +329,7 @@ export async function commitChange(
       if (change.document !== undefined) {
         documents.put(change.document, STATE_KEY);
       }
+      if (change.named !== undefined) keepBytes(documents, change.named);
     },
     signal,
   );
@@ -349,14 +366,7 @@ export async function migrateDocument(
         if (migration === null) return;
         for (const record of migration.runs) tx.objectStore(RUNS).put(record);
         documents.put(migration.document, STATE_KEY);
-
-        const named = new Set(migration.named.map(artifactBytesKey));
-        const keys = documents.getAllKeys(artifactBytesRange());
-        keys.onsuccess = () => {
-          for (const key of keys.result) {
-            if (!named.has(key as string)) documents.delete(key);
-          }
-        };
+        keepBytes(documents, migration.named);
       };
     },
   );
@@ -366,6 +376,17 @@ const ARTIFACT_BYTES_PREFIX = "artifact-bytes:";
 
 function artifactBytesKey(artifactId: string): string {
   return ARTIFACT_BYTES_PREFIX + artifactId;
+}
+
+/** Deletes the bytes of every artifact that is not `named`. */
+function keepBytes(documents: IDBObjectStore, named: readonly string[]): void {
+  const kept = new Set(named.map(artifactBytesKey));
+  const keys = documents.getAllKeys(artifactBytesRange());
+  keys.onsuccess = () => {
+    for (const key of keys.result) {
+      if (!kept.has(key as string)) documents.delete(key);
+    }
+  };
 }
 
 /** Every key of raster bytes, and not the document's. */

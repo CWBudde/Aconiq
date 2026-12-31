@@ -232,6 +232,17 @@ describe("browser storage", () => {
       await expect(storedBytesIDs()).resolves.toEqual(["raster-a"]);
     });
 
+    it("loses rasters on the upgrade when no document can name them", async () => {
+      // A tab closed during the very first run: the raster was in, the
+      // document was not, and so there is nothing to convert later.
+      await seedVersion1Store(null, { "raster-orphan": bytes(2) });
+      await expect(loadContents()).resolves.toEqual({
+        document: null,
+        runs: [],
+      });
+      await expect(storedBytesIDs()).resolves.toEqual([]);
+    });
+
     it("has its document replaced by runs, and unnamed bytes deleted", async () => {
       await seedVersion1Store(old, {
         "raster-a": bytes(1),

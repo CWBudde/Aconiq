@@ -2391,6 +2391,55 @@ describe("persisted state", () => {
       await expect(storedBytesIDs()).resolves.toEqual([]);
     });
 
+    it("gives the id of a run it could not store to no other run", async () => {
+      // The interface caches results by artifact id, so a second run-0003 would
+      // open with the levels of the first.
+      await seedTwoRuns(100_000);
+      failRunWrites(quota());
+      await browserBackend.startRun(RUN_SPEC).catch(() => undefined);
+
+      const next = await browserBackend.startRun(RUN_SPEC);
+
+      expect(next.id).toBe("run-0004");
+    });
+
+    it.each([
+      ["the disk is full", quota],
+      ["the store is gone", unavailable],
+    ])("keeps the raster of an unstored run when %s", async (_name, error) => {
+      failRunWrites(error());
+      await browserBackend.startRun(RUN_SPEC).catch(() => undefined);
+      const rasterID = "artifact-run-0001-raster-bin";
+
+      const bytes = await browserBackend.getArtifactBytes(rasterID);
+      expect(bytes.byteLength).toBeGreaterThan(0);
+
+      // As its error says, until the next run.
+      await browserBackend.startRun(RUN_SPEC);
+      await expect(browserBackend.getArtifactBytes(rasterID)).rejects.toThrow(
+        /not found/,
+      );
+    });
+
+    it("evicts nothing for a run cancelled after the first attempt", async () => {
+      const victimBytesID = await seedTwoRuns();
+      const writes = failRunWrites(quota());
+      const controller = new AbortController();
+      const load = storage.loadArtifactBytes;
+      vi.spyOn(storage, "loadArtifactBytes").mockImplementation((id) => {
+        controller.abort();
+        return load(id);
+      });
+
+      await expect(
+        browserBackend.startRun(RUN_SPEC, { signal: controller.signal }),
+      ).rejects.toThrow(/cancelled/);
+
+      expect(writes).toEqual(["put run-0003"]);
+      await expect(listedIDs()).resolves.toEqual(["run-0002", "run-0001"]);
+      await expect(storedBytesIDs()).resolves.toEqual([victimBytesID]);
+    });
+
     it("reports an export the same way", async () => {
       await seedState();
       failRunWrites(quota());
@@ -2524,6 +2573,34 @@ describe("persisted state", () => {
         expect(await storage.loadArtifactBytes(victimBytesID)).toBeNull();
       });
 
+      it("lose the one the user deletes though another tab moved them", async () => {
+        const migrate = storage.migrateDocument;
+        vi.spyOn(storage, "migrateDocument")
+          .mockRejectedValueOnce(full())
+          .mockRejectedValueOnce(full())
+          .mockImplementationOnce(async (convert) => {
+            await migrate((document) => {
+              const { runs } = (document as { state: { runs: never[] } }).state;
+              return {
+                document: { version: PERSISTED_STATE_VERSION, state: {} },
+                runs: runs.map((value: { run: { id: string } }) => ({
+                  id: value.run.id,
+                  revision: "other tab",
+                  value,
+                })),
+                named: [victimBytesID],
+              };
+            });
+            await migrate(convert);
+          });
+
+        await browserBackend.deleteRun("run-0001");
+
+        await expect(storedRunIDs()).resolves.toEqual(["run-0002"]);
+        await expect(storedBytesIDs()).resolves.toEqual([]);
+        await expect(browserBackend.getRuns()).resolves.toHaveLength(1);
+      });
+
       it("move without the one the user deletes, whose id stays used", async () => {
         vi.spyOn(storage, "migrateDocument")
           .mockRejectedValueOnce(full())
@@ -2537,6 +2614,58 @@ describe("persisted state", () => {
         expect((await browserBackend.startRun(RUN_SPEC)).id).toBe("run-0003");
       });
     });
+  });
+
+  describe("a project document it cannot read", () => {
+    const damaged = { version: 99 };
+
+    it("does not free the id of the newest run when that is deleted", async () => {
+      await storeRunInOtherTab(runFixture(1, "2026-01-01T01:00:00.000Z"));
+      await storeRunInOtherTab(runFixture(2, "2026-01-01T02:00:00.000Z"));
+      await storage.commitChange({ document: damaged });
+
+      await browserBackend.deleteRun("run-0002");
+      resetBrowserBackendForTests();
+
+      expect((await browserBackend.startRun(RUN_SPEC)).id).toBe("run-0003");
+    });
+
+    it("takes the rasters only it could name with it", async () => {
+      seededBytes["artifact-run-0007-raster-bin"] = new ArrayBuffer(8);
+      await seedVersion1Store(damaged, seededBytes);
+
+      await browserBackend.getRuns();
+      // Reading alone gives nothing up.
+      await expect(storedBytesIDs()).resolves.toHaveLength(1);
+      await browserBackend.startRun(RUN_SPEC);
+
+      await expect(storedBytesIDs()).resolves.toEqual([
+        "artifact-run-0001-raster-bin",
+      ]);
+    });
+  });
+
+  it("keeps the run being written, however old its clock says it is", async () => {
+    // Twenty runs from while the system clock was ahead, then it was corrected.
+    await seedVersion1State({
+      runs: Array.from({ length: MAX_STORED_RUNS }, (_, index) =>
+        runFixture(
+          index + 1,
+          `2099-01-01T${String(index).padStart(2, "0")}:00:00.000Z`,
+        ),
+      ),
+    });
+
+    const run = await browserBackend.startRun(RUN_SPEC);
+    const runs = await browserBackend.getRuns();
+    expect(runs).toHaveLength(MAX_STORED_RUNS);
+    expect(runs.map((entry) => entry.id)).toContain(run.id);
+    await expect(storedRunIDs()).resolves.toHaveLength(MAX_STORED_RUNS);
+
+    await browserBackend.createExport(run.id);
+    await expect(
+      browserBackend.getArtifactBytes(`artifact-${run.id}-raster-bin`),
+    ).resolves.toBeDefined();
   });
 
   it("leaves a run record it cannot read alone, and its id used", async () => {
