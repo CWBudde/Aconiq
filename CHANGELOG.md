@@ -25,6 +25,8 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   replaced or removed; the run's log and summary name its file, CRS and SHA-256. A terrain that covers
   none of the receivers is refused, and one with no height at their centre is warned about in the log.
   Levels of earlier browser runs do not change; a rerun over a terrain gives others.
+  The coordinate system is read from the file and selected when the file names one. Picking another
+  one stays possible and shows a warning. A file over 50 MB is refused when it is chosen.
 - The app checks the model with the Go validator that decides what a save accepts, run in the
   browser as the WASM kernel's `validateModel`, in API and browser mode. The editor and the import
   preview now also report what only a save or `aconiq validate` reported before, such as unclosed
@@ -200,6 +202,14 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- **breaking** `aconiq import --terrain` refuses a GeoTIFF that names another CRS than the
+  project's, with exit code 2 and before anything is imported. It used to store any raster, and a
+  mismatch only showed in a later run. Convert the file, for example with `gdalwarp -t_srs
+  EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with the same
+  coordinates are one CRS here: ETRS89 and WGS84 (EPSG:25832 and 32632), and codes that differ in
+  axis order only (EPSG:3044, EPSG:5677). A file that names no CRS is imported as before, with a
+  note that it could not be checked. The import prints the terrain's CRS, and `--json` has it as
+  `terrain_crs` and `terrain_crs_checked`. Terrains already stored load and compute as they did.
 - Browser mode stores each run as a record of its own instead of all runs in one document, so saving
   or deleting one no longer rewrites the others. Runs already stored are moved on the first start;
   if there is no room to move them, they stay readable where they are. A tab still running an older
