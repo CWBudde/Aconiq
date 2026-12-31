@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { namingCRS } from "../src/model/terrain-testing";
 import { appPath, message, navLink, useLocale, waitForPage } from "./app";
 
 /**
@@ -86,4 +87,37 @@ test("a terrain imported in the browser is under every Worker of a run", async (
   expect(workers).toBeGreaterThanOrEqual(4);
   expect(alone).not.toBe("");
   expect(pooled).toBe(alone);
+});
+
+test("the import form selects the CRS the file names, and warns about another", async ({
+  page,
+}) => {
+  await useLocale(page, "en");
+  await openTerrainTab(page);
+  const crs = page.getByLabel(t("label_terrain_crs"));
+  const pick = async (name: RegExp) => {
+    await crs.click();
+    await page.getByRole("option", { name }).click();
+  };
+  const mismatch = t("msg_terrain_crs_mismatch")
+    .replace("{named}", "EPSG:31467")
+    .replace("{crs}", "EPSG:25832");
+
+  await page.getByLabel(t("label_terrain_file")).setInputFiles({
+    name: "hill.tif",
+    mimeType: "image/tiff",
+    buffer: Buffer.from(namingCRS(readFileSync(`${FIXTURE}.tif`), 31467)),
+  });
+  await expect(crs).toContainText("EPSG:31467");
+
+  await pick(/EPSG:25832/);
+  await expect(page.getByText(mismatch)).toBeVisible();
+  const start = page.getByRole("button", { name: t("action_import_terrain") });
+  await expect(start).toBeEnabled();
+
+  await pick(/EPSG:31467/);
+  await expect(page.getByText(mismatch)).toBeHidden();
+  await start.click();
+  await expect(page.getByText("60 × 60")).toBeVisible();
+  await expect(page.getByText("EPSG:31467", { exact: true })).toBeVisible();
 });

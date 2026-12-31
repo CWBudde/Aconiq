@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/ui/components/button";
@@ -18,13 +18,13 @@ import { PageHeader } from "@/ui/page-header";
 import { backend, type Terrain } from "@/api/backend";
 import { useImportTerrain, useRemoveTerrain, useTerrain } from "@/api/hooks";
 import { useModelStore } from "@/model/model-store";
-import {
-  MAX_TERRAIN_BYTES,
-  TERRAIN_CRS,
-  terrainCoverage,
-  terrainExtent,
-} from "@/model/terrain";
+import { TERRAIN_CRS, terrainCoverage, terrainExtent } from "@/model/terrain";
 import { m } from "@/i18n/messages";
+import {
+  isTerrainTooLarge,
+  useTerrainFile,
+  type NamedCRS,
+} from "./use-terrain-file";
 
 /**
  * The terrain half of the import page: the GeoTIFF whose ground every later run
@@ -45,12 +45,11 @@ export function TerrainImport({
   const fileRef = useRef<HTMLInputElement>(null);
   const fileId = useId();
   const crsId = useId();
-  const [file, setFile] = useState<File | null>(null);
-  // The reader is not told the file's CRS, so it has to be named. Only a
-  // workspace in metres makes a guess: such a site's files are mostly in one.
-  const [crs, setCRS] = useState(() =>
+  // For a file that names no CRS, only a workspace in metres makes a guess:
+  // such a site's files are mostly in its own.
+  const { file, named, crs, choose, pickCRS } = useTerrainFile(
     workspaceCRS !== "EPSG:4326" &&
-    TERRAIN_CRS.some(({ id }) => id === workspaceCRS)
+      TERRAIN_CRS.some(({ id }) => id === workspaceCRS)
       ? workspaceCRS
       : "",
   );
@@ -67,23 +66,18 @@ export function TerrainImport({
   const handleImport = useCallback(async () => {
     if (file === null) return;
     onError(null);
-    // Before it is read: a tile of a state's survey can be gigabytes.
-    if (file.size > MAX_TERRAIN_BYTES) {
-      onError(m.error_terrain_too_large());
-      return;
-    }
     try {
       const data = new Uint8Array(await file.arrayBuffer());
       await importing.mutateAsync({ fileName: file.name, crs, data });
-      setFile(null);
+      choose(null);
       if (fileRef.current !== null) fileRef.current.value = "";
     } catch (error) {
       fail(error);
     }
-  }, [file, crs, importing, onError, fail]);
+  }, [file, crs, importing, choose, onError, fail]);
 
   const handleRemove = useCallback(() => {
-    onError(null);
+    onError(sizeProblem(file));
     removing.mutate(undefined, {
       onSuccess: () => {
         // The button that had the focus is gone.
@@ -91,7 +85,7 @@ export function TerrainImport({
       },
       onError: fail,
     });
-  }, [removing, onError, fail]);
+  }, [file, removing, onError, fail]);
 
   return (
     <Card className="flex flex-col gap-4 p-6">
@@ -129,13 +123,15 @@ export function TerrainImport({
           accept=".tif,.tiff,image/tiff"
           disabled={pending}
           onChange={(event) => {
-            setFile(event.target.files?.[0] ?? null);
+            const next = event.target.files?.[0] ?? null;
+            choose(next);
+            onError(sizeProblem(next));
           }}
         />
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={crsId}>{m.label_terrain_crs()}</Label>
-        <Select value={crs} onValueChange={setCRS} disabled={pending}>
+        <Select value={crs} onValueChange={pickCRS} disabled={pending}>
           <SelectTrigger id={crsId} aria-describedby={`${crsId}-help`}>
             <SelectValue placeholder={m.placeholder_terrain_crs()} />
           </SelectTrigger>
@@ -150,9 +146,16 @@ export function TerrainImport({
         <p id={`${crsId}-help`} className="text-xs text-muted-foreground">
           {m.msg_terrain_crs_help()}
         </p>
+        {named === null ? null : <NamedCRSNote named={named} crs={crs} />}
       </div>
       <Button
-        disabled={file === null || crs === "" || pending}
+        disabled={
+          file === null ||
+          isTerrainTooLarge(file) ||
+          named?.status === "reading" ||
+          crs === "" ||
+          pending
+        }
         onClick={() => void handleImport()}
       >
         {importing.isPending
@@ -163,6 +166,39 @@ export function TerrainImport({
       </Button>
     </Card>
   );
+}
+
+/** Why a file cannot be imported whatever it holds. */
+function sizeProblem(file: File | null): string | null {
+  return isTerrainTooLarge(file) ? m.error_terrain_too_large() : null;
+}
+
+/** Says which CRS the file names, and warns when another one is selected. */
+function NamedCRSNote({ named, crs }: { named: NamedCRS; crs: string }) {
+  const problem = namedCRSProblem(named, crs);
+  if (problem !== null) return <Callout variant="warning">{problem}</Callout>;
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      {namedCRSNote(named, crs)}
+    </p>
+  );
+}
+
+function namedCRSProblem(named: NamedCRS, crs: string): string | null {
+  if (named.status !== "read" || named.named === "") return null;
+  if (crs === "") return m.msg_terrain_crs_unsupported({ crs: named.named });
+  return named.choices.includes(crs)
+    ? null
+    : m.msg_terrain_crs_mismatch({ named: named.named, crs });
+}
+
+function namedCRSNote(named: NamedCRS, crs: string): string {
+  if (named.status === "reading") return m.status_terrain_crs_reading();
+  if (named.status === "failed") return m.msg_terrain_crs_unread();
+  if (named.named === "") return m.msg_terrain_crs_none();
+  return named.named === crs
+    ? m.msg_terrain_crs_named({ crs })
+    : m.msg_terrain_crs_same({ named: named.named, crs });
 }
 
 function TerrainFacts({ terrain }: { terrain: Terrain }) {
