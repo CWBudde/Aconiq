@@ -1,6 +1,7 @@
 package terrain
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"testing"
@@ -64,6 +65,9 @@ func TestNamedEPSG(t *testing.T) {
 		{"no model type, projected", crsKeys(geographic, 4258, projected, 25832), 25832},
 		{"no model type, geographic", crsKeys(geographic, 4326), 4326},
 		{"no model type, projected but user-defined", crsKeys(geographic, 4258, projected, 32767), 0},
+		{"no model type, projected by its parameters", crsKeys(geographic, 4258, 3075, 1), 0},
+		{"no model type, projected by its unit", crsKeys(geographic, 4258, 3076, 9001), 0},
+		{"no model type, geographic with a vertical CRS", crsKeys(geographic, 4326, 4096, 7837), 4326},
 		{"geocentric", crsKeys(model, 3, geographic, 4978), 0},
 		{"undefined model type", crsKeys(model, 0, projected, 25832), 0},
 		{"user-defined model type", crsKeys(model, 32767, projected, 25832), 0},
@@ -113,6 +117,54 @@ func TestNamedEPSGReadsNoRaster(t *testing.T) {
 
 	for _, noTIFF := range [][]byte{nil, []byte("nope"), []byte("II*\x00\xff\xff\xff\xff"), data[:len(data)/2]} {
 		assertNamedEPSG(t, noTIFF, 0)
+	}
+}
+
+// countingReader counts the bytes read of a file.
+type countingReader struct {
+	*bytes.Reader
+
+	read int
+}
+
+func (r *countingReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.Reader.ReadAt(p, off)
+	r.read += n
+
+	return n, err
+}
+
+// The raster of a survey can be gigabytes. None of it is read, nor the value of
+// any tag but the GeoKeyDirectory.
+func TestNamedEPSGInReadsOnlyTheTags(t *testing.T) {
+	t.Parallel()
+
+	spec := crsSpec(crsKeys(1024, 1, 3072, 25832))
+	spec.width, spec.height = 512, 512
+	spec.pixels = make([]byte, 512*512*4)
+	data := buildGeoTIFF(t, spec)
+
+	file := &countingReader{Reader: bytes.NewReader(data)}
+	if code, _ := NamedEPSGIn(file, int64(len(data))); code != 25832 {
+		t.Fatalf("NamedEPSGIn() = %d, want 25832", code)
+	}
+
+	if file.read > 1000 {
+		t.Errorf("read %d bytes of %d", file.read, len(data))
+	}
+}
+
+// A file that ends before the size it was said to have names no CRS.
+func TestNamedEPSGInSurvivesAFailedRead(t *testing.T) {
+	t.Parallel()
+
+	data := buildGeoTIFF(t, crsSpec(crsKeys(1024, 1, 3072, 25832)))
+	for cut := range data {
+		_, _ = NamedEPSGIn(bytes.NewReader(data[:cut]), int64(len(data)))
+	}
+
+	if code, named := NamedEPSGIn(bytes.NewReader(nil), int64(len(data))); named {
+		t.Errorf("NamedEPSGIn() = %d of an empty file", code)
 	}
 }
 

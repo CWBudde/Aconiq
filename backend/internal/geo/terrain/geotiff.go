@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 )
 
 // TIFF tag IDs.
@@ -157,7 +158,9 @@ type ifdEntry struct {
 	tag      uint16
 	dataType uint16
 	count    uint64
-	data     []byte // raw value bytes
+	data     []byte // raw value bytes, nil while they are only known by place
+	offset   uint64 // where they are in the file, when the entry does not hold them
+	size     uint64
 }
 
 // readGeoTIFF reads a single-band GeoTIFF elevation raster into a gridModel.
@@ -178,33 +181,46 @@ func readGeoTIFF(path string) (*gridModel, error) {
 }
 
 func parseGeoTIFF(data []byte) (*gridModel, error) {
-	order, entries, err := readTags(data)
+	order, entries, err := readTags(bytes.NewReader(data), uint64(len(data)))
 	if err != nil {
 		return nil, err
+	}
+
+	for i := range entries {
+		if e := &entries[i]; e.data == nil {
+			e.data = data[e.offset : e.offset+e.size]
+		}
 	}
 
 	return buildGrid(data, order, entries)
 }
 
-// readTags reads the header of a TIFF and the entries of its first directory,
-// which describes the raster this package reads.
-func readTags(data []byte) (binary.ByteOrder, []ifdEntry, error) {
-	if len(data) < 8 {
+// readTags reads the header of a TIFF of size bytes and the entries of its first
+// directory, which describes the raster this package reads. An entry whose value
+// lies elsewhere in the file has no data yet, only its place, which is inside
+// the file. So the tags of a large raster cost no more than the directory.
+func readTags(r io.ReaderAt, size uint64) (binary.ByteOrder, []ifdEntry, error) {
+	if size < 8 {
 		return nil, nil, errors.New("file too short for TIFF header")
+	}
+
+	header, err := readRange(r, 0, min(size, 16))
+	if err != nil {
+		return nil, nil, err
 	}
 
 	var order binary.ByteOrder
 
-	switch string(data[:2]) {
+	switch string(header[:2]) {
 	case "II":
 		order = binary.LittleEndian
 	case "MM":
 		order = binary.BigEndian
 	default:
-		return nil, nil, fmt.Errorf("invalid TIFF byte order: %q", string(data[:2]))
+		return nil, nil, fmt.Errorf("invalid TIFF byte order: %q", string(header[:2]))
 	}
 
-	magic := order.Uint16(data[2:4])
+	magic := order.Uint16(header[2:4])
 
 	var ifdOffset uint64
 
@@ -212,20 +228,20 @@ func readTags(data []byte) (binary.ByteOrder, []ifdEntry, error) {
 
 	switch magic {
 	case 42: // Classic TIFF
-		ifdOffset = uint64(order.Uint32(data[4:8]))
+		ifdOffset = uint64(order.Uint32(header[4:8]))
 	case 43: // BigTIFF
 		bigtiff = true
 
-		if len(data) < 16 {
+		if len(header) < 16 {
 			return nil, nil, errors.New("file too short for BigTIFF header")
 		}
 
-		ifdOffset = order.Uint64(data[8:16])
+		ifdOffset = order.Uint64(header[8:16])
 	default:
 		return nil, nil, fmt.Errorf("unsupported TIFF magic: %d", magic)
 	}
 
-	entries, err := readIFD(data, order, ifdOffset, bigtiff)
+	entries, err := readIFD(r, size, order, ifdOffset, bigtiff)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read IFD: %w", err)
 	}
@@ -233,74 +249,85 @@ func readTags(data []byte) (binary.ByteOrder, []ifdEntry, error) {
 	return order, entries, nil
 }
 
-func readIFD(data []byte, order binary.ByteOrder, offset uint64, bigtiff bool) ([]ifdEntry, error) {
-	// Compared in uint64: an offset near 2^63 would become a negative int and
-	// slip past a signed comparison, then index the slice out of range.
-	if offset >= uint64(len(data)) {
+// readRange reads n bytes at offset. The caller has held the range to the size
+// of the file, so n is no more than the file has.
+func readRange(r io.ReaderAt, offset, n uint64) ([]byte, error) {
+	buf := make([]byte, n)
+
+	_, err := io.ReadFull(io.NewSectionReader(r, int64(offset), int64(n)), buf) //nolint:gosec // inside the file, whose size is an int64
+	if err != nil {
+		return nil, fmt.Errorf("read %d bytes at %d: %w", n, offset, err)
+	}
+
+	return buf, nil
+}
+
+func readIFD(r io.ReaderAt, size uint64, order binary.ByteOrder, offset uint64, bigtiff bool) ([]ifdEntry, error) {
+	// An offset near 2^64 would wrap in the sums below.
+	if offset >= size {
 		return nil, errors.New("IFD offset beyond file")
 	}
 
-	pos := int(offset) //nolint:gosec // bounded by len(data) above
-
-	var (
-		numEntries int
-		entrySize  int
-	)
-
-	var rawCount uint64
-
+	countSize, entrySize := uint64(2), uint64(12)
 	if bigtiff {
-		if pos+8 > len(data) {
+		countSize, entrySize = 8, 20
+	}
+
+	if size-offset < countSize {
+		if bigtiff {
 			return nil, errors.New("truncated BigTIFF IFD count")
 		}
 
-		rawCount = order.Uint64(data[pos : pos+8])
-		pos += 8
-		entrySize = 20
-	} else {
-		if pos+2 > len(data) {
-			return nil, errors.New("truncated IFD count")
-		}
+		return nil, errors.New("truncated IFD count")
+	}
 
-		rawCount = uint64(order.Uint16(data[pos : pos+2]))
-		pos += 2
-		entrySize = 12
+	rawCount, err := readRange(r, offset, countSize)
+	if err != nil {
+		return nil, err
+	}
+
+	var numEntries uint64
+	if bigtiff {
+		numEntries = order.Uint64(rawCount)
+	} else {
+		numEntries = uint64(order.Uint16(rawCount))
 	}
 
 	// Bound the count before it sizes an allocation: it is attacker-controlled
 	// (64 bits wide in BigTIFF) and the entries it promises must actually fit
 	// in the remaining bytes of the file.
-	if rawCount > maxIFDEntries {
-		return nil, fmt.Errorf("IFD declares %d entries, exceeding the limit of %d", rawCount, maxIFDEntries)
+	if numEntries > maxIFDEntries {
+		return nil, fmt.Errorf("IFD declares %d entries, exceeding the limit of %d", numEntries, maxIFDEntries)
 	}
 
-	numEntries = int(rawCount)
-	if numEntries > (len(data)-pos)/entrySize {
-		return nil, fmt.Errorf("IFD declares %d entries but only %d bytes remain", numEntries, len(data)-pos)
+	pos := offset + countSize
+	if numEntries > (size-pos)/entrySize {
+		return nil, fmt.Errorf("IFD declares %d entries but only %d bytes remain", numEntries, size-pos)
+	}
+
+	directory, err := readRange(r, pos, numEntries*entrySize)
+	if err != nil {
+		return nil, err
 	}
 
 	entries := make([]ifdEntry, 0, numEntries)
 
-	for range numEntries {
-		if pos+entrySize > len(data) {
-			return nil, errors.New("truncated IFD entry")
-		}
-
-		e, err := parseIFDEntry(data, order, pos, bigtiff)
+	for raw := range slices.Chunk(directory, int(entrySize)) {
+		e, err := parseIFDEntry(raw, size, order, bigtiff)
 		if err != nil {
 			return nil, err
 		}
 
 		entries = append(entries, e)
-		pos += entrySize
 	}
 
 	return entries, nil
 }
 
-func parseIFDEntry(data []byte, order binary.ByteOrder, pos int, bigtiff bool) (ifdEntry, error) {
-	tag := order.Uint16(data[pos : pos+2])
-	dataType := order.Uint16(data[pos+2 : pos+4])
+// parseIFDEntry reads the raw bytes of one entry of a file of size bytes.
+func parseIFDEntry(raw []byte, size uint64, order binary.ByteOrder, bigtiff bool) (ifdEntry, error) {
+	tag := order.Uint16(raw[0:2])
+	dataType := order.Uint16(raw[2:4])
 
 	var (
 		count      uint64
@@ -308,11 +335,11 @@ func parseIFDEntry(data []byte, order binary.ByteOrder, pos int, bigtiff bool) (
 	)
 
 	if bigtiff {
-		count = order.Uint64(data[pos+4 : pos+12])
-		valueBytes = data[pos+12 : pos+20]
+		count = order.Uint64(raw[4:12])
+		valueBytes = raw[12:20]
 	} else {
-		count = uint64(order.Uint32(data[pos+4 : pos+8]))
-		valueBytes = data[pos+8 : pos+12]
+		count = uint64(order.Uint32(raw[4:8]))
+		valueBytes = raw[8:12]
 	}
 
 	elemSize := typeSize(dataType)
@@ -324,36 +351,29 @@ func parseIFDEntry(data []byte, order binary.ByteOrder, pos int, bigtiff bool) (
 	}
 
 	totalSize := count * elemSize
+	entry := ifdEntry{tag: tag, dataType: dataType, count: count}
 
-	var maxInline uint64
+	if totalSize <= uint64(len(valueBytes)) {
+		entry.data = valueBytes[:totalSize:totalSize]
+
+		return entry, nil
+	}
+
+	var offset uint64
 	if bigtiff {
-		maxInline = 8
+		offset = order.Uint64(valueBytes)
 	} else {
-		maxInline = 4
+		offset = uint64(order.Uint32(valueBytes))
 	}
 
-	var entryData []byte
-
-	if totalSize <= maxInline {
-		entryData = make([]byte, totalSize)
-		copy(entryData, valueBytes[:totalSize])
-	} else {
-		var offset uint64
-		if bigtiff {
-			offset = order.Uint64(valueBytes[:8])
-		} else {
-			offset = uint64(order.Uint32(valueBytes[:4]))
-		}
-
-		end := offset + totalSize
-		if end < offset || end > uint64(len(data)) {
-			return ifdEntry{}, fmt.Errorf("tag %d: data offset %d+%d exceeds file size %d", tag, offset, totalSize, len(data))
-		}
-
-		entryData = data[offset:end]
+	end := offset + totalSize
+	if end < offset || end > size {
+		return ifdEntry{}, fmt.Errorf("tag %d: data offset %d+%d exceeds file size %d", tag, offset, totalSize, size)
 	}
 
-	return ifdEntry{tag: tag, dataType: dataType, count: count, data: entryData}, nil
+	entry.offset, entry.size = offset, totalSize
+
+	return entry, nil
 }
 
 func typeSize(dataType uint16) uint64 {

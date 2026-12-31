@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -805,7 +806,7 @@ func runTerrainImport(
 
 	// Held again on the bytes that are stored, which are read after the model was
 	// imported.
-	crs, err := checkTerrainCRS(absoluteTerrain, srcData, proj.CRS)
+	crs, err := checkTerrainCRS(absoluteTerrain, bytes.NewReader(srcData), int64(len(srcData)), proj.CRS)
 	if err != nil {
 		return terrainFileCRS{}, err
 	}

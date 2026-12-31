@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/aconiq/backend/internal/app/projectio"
@@ -48,19 +49,26 @@ func refuseTerrainInAnotherCRS(root, terrainPath, projectCRS string) error {
 
 	path := projectio.ResolvePath(root, terrainPath)
 
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
-		return nil //nolint:nilerr // reported by runTerrainImport, in the words it always had
+		return nil // reported by runTerrainImport, in the words it always had
 	}
 
-	_, err = checkTerrainCRS(path, data, projectCRS)
+	defer func() { _ = file.Close() }()
+
+	info, err := file.Stat()
+	if err != nil {
+		return nil // as above
+	}
+
+	_, err = checkTerrainCRS(path, file, info.Size(), projectCRS)
 
 	return err
 }
 
 // checkTerrainCRS refuses a GeoTIFF that names another CRS than the project's.
-// Two codes with the same coordinates are one CRS here (geo.SameCoordinates).
-func checkTerrainCRS(path string, data []byte, projectCRS string) (terrainFileCRS, error) {
+// It reads the file's tags only. Two codes with the same coordinates are one CRS here (geo.SameCoordinates).
+func checkTerrainCRS(path string, file io.ReaderAt, size int64, projectCRS string) (terrainFileCRS, error) {
 	crs := terrainFileCRS{project: projectCRS}
 
 	projectCode := 0
@@ -70,7 +78,7 @@ func checkTerrainCRS(path string, data []byte, projectCRS string) (terrainFileCR
 		crs.project, projectCode = parsed.ID, parsed.EPSGCode()
 	}
 
-	code, named := terrain.NamedEPSG(data)
+	code, named := terrain.NamedEPSGIn(file, size)
 	if !named {
 		return crs, nil
 	}

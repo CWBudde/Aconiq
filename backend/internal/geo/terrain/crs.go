@@ -1,7 +1,9 @@
 package terrain
 
 import (
+	"bytes"
 	"encoding/binary"
+	"io"
 	"slices"
 )
 
@@ -13,6 +15,9 @@ const (
 	geoKeyGTModelType    = 1024
 	geoKeyGeographicType = 2048
 	geoKeyProjectedCS    = 3072
+	// The keys from geoKeyProjectedCS up to here describe a projected CRS: its
+	// citation, projection, unit and parameters.
+	maxProjectedCSKey = 4095
 
 	modelTypeProjected  = 1
 	modelTypeGeographic = 2
@@ -21,6 +26,10 @@ const (
 	// below it is reserved, 32767 is user-defined and above it is private.
 	minGeoKeyEPSG = 1024
 	maxGeoKeyEPSG = 32766
+
+	// A directory can declare no more: a header and as many keys as a SHORT
+	// counts, of eight bytes each.
+	maxGeoKeyDirectorySize = (1 + 65535) * geoKeyEntryShorts * 2
 )
 
 // NamedEPSG returns the EPSG code of the CRS a GeoTIFF names, and false when it
@@ -31,16 +40,40 @@ const (
 // Load accepts the file: rasters were stored before anybody read these keys, and
 // they have to load as they did.
 func NamedEPSG(data []byte) (int, bool) {
-	order, entries, err := readTags(data)
+	return NamedEPSGIn(bytes.NewReader(data), int64(len(data)))
+}
+
+// NamedEPSGIn is NamedEPSG for a file of size bytes that is not in memory: a
+// survey's raster can be gigabytes. Of it, only the tags are read. A read that
+// fails names none, too.
+func NamedEPSGIn(r io.ReaderAt, size int64) (int, bool) {
+	if size < 0 {
+		return 0, false
+	}
+
+	order, entries, err := readTags(r, uint64(size))
 	if err != nil {
 		return 0, false
 	}
 
 	// The last entry of a tag counts, as it does for the raster.
 	for _, entry := range slices.Backward(entries) {
-		if entry.tag == tagGeoKeyDirectory {
-			return namedEPSG(entry, order)
+		if entry.tag != tagGeoKeyDirectory {
+			continue
 		}
+
+		if entry.data == nil {
+			if entry.size > maxGeoKeyDirectorySize {
+				return 0, false
+			}
+
+			entry.data, err = readRange(r, entry.offset, entry.size)
+			if err != nil {
+				return 0, false
+			}
+		}
+
+		return namedEPSG(entry, order)
 	}
 
 	return 0, false
@@ -65,7 +98,7 @@ func namedEPSG(directory ifdEntry, order binary.ByteOrder) (int, bool) {
 		default:
 			return 0, false
 		}
-	} else if _, ok := findGeoKey(keys, geoKeyProjectedCS); !ok {
+	} else if !slices.ContainsFunc(keys, geoKey.describesProjection) {
 		crsKey = geoKeyGeographicType
 	}
 
@@ -80,4 +113,11 @@ func namedEPSG(directory ifdEntry, order binary.ByteOrder) (int, bool) {
 	}
 
 	return int(code), true
+}
+
+// describesProjection says that a key belongs to a projected CRS, one defined by
+// its parameters included. A file with such a key is in metres even when it names
+// no more than its base CRS.
+func (k geoKey) describesProjection() bool {
+	return k.id >= geoKeyProjectedCS && k.id <= maxProjectedCSKey
 }
