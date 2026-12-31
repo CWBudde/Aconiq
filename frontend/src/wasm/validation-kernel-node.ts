@@ -8,11 +8,17 @@
 
 import type { GeoJSONFeatureCollection } from "@/model/types";
 import { getNodeKernel } from "./kernel-node";
-import type { ValidateModelResponse } from "./types";
+import type { TerrainCRS, ValidateModelResponse } from "./types";
 
 export async function validateWithKernel(
   model: GeoJSONFeatureCollection,
   crs: string,
 ): Promise<ValidateModelResponse> {
   return (await getNodeKernel()).validateModel(model, crs);
+}
+
+export async function terrainCRSWithKernel(
+  data: Uint8Array,
+): Promise<TerrainCRS> {
+  return (await getNodeKernel()).terrainCRS(data);
 }

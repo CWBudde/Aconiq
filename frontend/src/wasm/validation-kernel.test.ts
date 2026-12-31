@@ -8,11 +8,13 @@ type Listener = (event: { data?: WorkerMessage; message?: string }) => void;
 
 class FakeWorker {
   readonly sent: KernelCall[] = [];
+  readonly transferred: Transferable[][] = [];
   terminated = false;
   private readonly listeners = new Map<string, Listener[]>();
 
-  postMessage(call: KernelCall): void {
+  postMessage(call: KernelCall, transfer: Transferable[]): void {
     this.sent.push(call);
+    this.transferred.push(transfer);
   }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
@@ -89,6 +91,32 @@ describe("validateWithKernel", () => {
       crs: "EPSG:25832",
       json: JSON.stringify(model),
     });
+  });
+
+  it("asks the same Worker which CRS a terrain names, and gives it the bytes", async () => {
+    const { terrainCRSWithKernel, validateWithKernel } =
+      await import("./validation-kernel");
+    const checked = validateWithKernel(model, "EPSG:25832");
+    validationWorkers[0]?.ready();
+    await flush();
+    validationWorkers[0]?.reply(answer);
+    await checked;
+
+    const data = new Uint8Array([1, 2, 3]);
+    const pending = terrainCRSWithKernel(data);
+    await flush();
+    const crs = { named: "EPSG:3044", choices: ["EPSG:25832"] };
+    validationWorkers[0]?.reply(crs);
+    expect(await pending).toEqual(crs);
+
+    // Not the compute kernel, which answers nothing while a run computes.
+    expect(validationWorkers).toHaveLength(1);
+    expect(computeWorkers).toHaveLength(0);
+    expect(validationWorkers[0]?.sent[1]).toMatchObject({
+      method: "terrainCRS",
+      payload: data.buffer,
+    });
+    expect(validationWorkers[0]?.transferred[1]).toEqual([data.buffer]);
   });
 
   it("goes on when a run is cancelled", async () => {

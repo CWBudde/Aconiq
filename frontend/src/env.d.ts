@@ -93,6 +93,8 @@ interface Window {
     rectifyFacade: (json: string) => Promise<string>;
     /** See `ValidationKernel.validateModel`. */
     validateModel: (model: string, crs: string) => Promise<string>;
+    /** See `ValidationKernel.terrainCRS`. */
+    terrainCRS: (data: Uint8Array) => Promise<string>;
     /**
      * Two arguments, and the raster values are the first: they cross as raw
      * bytes rather than inside the JSON, because a 500x500 two-band grid is
@@ -102,10 +104,9 @@ interface Window {
     /** Throws an `Error` if the descriptor cannot be marshalled. */
     standards: () => string;
     /**
-     * The CRS is a required second argument: the Go GeoTIFF loader reads the
-     * tie point, the pixel scale and the raster type but no CRS key, so it
-     * does not learn what the raster is in, and a compute request carries bare
-     * numbers. See `AconiqKernel.loadTerrain`.
+     * The CRS is a required second argument: the file may name none, or a
+     * wrong one, and a compute request carries bare numbers. See
+     * `AconiqKernel.loadTerrain`.
      */
     loadTerrain: (data: Uint8Array, crs: string) => string;
     // Throws an `Error` on a raster Go cannot read, or a missing CRS. A

@@ -792,10 +792,9 @@ func standardsFunc(_ js.Value, _ []js.Value) any {
 // throws on failure — see syncThrowSource.
 //
 // The CRS is a second argument rather than something the kernel works out: the
-// GeoTIFF loader reads the tie point, the pixel scale and the raster type but
-// no CRS key, so it does not learn what the file is in, and the request that
-// later queries it carries coordinates that name no CRS either. The caller is
-// the only one who knows, so the caller states it.
+// file may name none, or a wrong one, and the request that later queries it
+// carries coordinates that name no CRS either. terrainCRS answers what the file
+// names; the user decides, so the caller states it.
 func loadTerrainFunc(_ js.Value, args []js.Value) any {
 	if len(args) != 2 {
 		return jsError("loadTerrain: expected 2 arguments (Uint8Array data, string crs)")
@@ -812,6 +811,39 @@ func loadTerrainFunc(_ js.Value, args []js.Value) any {
 	}
 
 	return js.ValueOf(string(info))
+}
+
+// terrainCRSFunc answers which CRS a GeoTIFF names, without loading it.
+// Signature: (data: Uint8Array) => Promise<string> (JSON {named, choices})
+//
+// A Promise like validateModel, whose Worker it is asked in: the import form
+// needs the answer while a run occupies the compute kernel.
+func terrainCRSFunc(_ js.Value, args []js.Value) any {
+	if len(args) != 1 {
+		return jsReject("terrainCRS: expected exactly 1 argument (Uint8Array data)")
+	}
+
+	data := make([]byte, args[0].Get("byteLength").Int())
+	js.CopyBytesToGo(data, args[0])
+
+	executor := js.FuncOf(func(_ js.Value, promArgs []js.Value) any {
+		resolve, reject := promArgs[0], promArgs[1]
+
+		out, err := wasmkernel.TerrainCRS(data)
+		if err != nil {
+			reject.Invoke(js.ValueOf(err.Error()))
+
+			return nil
+		}
+
+		resolve.Invoke(js.ValueOf(string(out)))
+
+		return nil
+	})
+	// Released, as in validateModelFunc: the function holds the whole file.
+	defer executor.Release()
+
+	return js.Global().Get("Promise").New(executor)
 }
 
 // clearTerrainFunc removes the currently loaded terrain model.
@@ -954,6 +986,7 @@ func main() {
 	aconiq.Set("rectifyFacade", js.FuncOf(rectifyFacadeFunc))
 	aconiq.Set("splitRoad", js.FuncOf(splitRoadFunc))
 	aconiq.Set("validateModel", js.FuncOf(validateModelFunc))
+	aconiq.Set("terrainCRS", js.FuncOf(terrainCRSFunc))
 	// The two synchronous exports that can fail go through the rethrowing
 	// wrapper; the ones below cannot fail, so they are registered bare.
 	aconiq.Set("standards", throwingSyncExport(js.FuncOf(standardsFunc)))
