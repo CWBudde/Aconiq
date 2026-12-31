@@ -188,9 +188,9 @@ func importTerrainAfterModel(
 	proj *project.Project,
 	terrainPath string,
 	modelErr error,
-) (terrainFileCRS, error) {
+) (terrain.CRSCheck, error) {
 	if terrainPath == "" || modelErr != nil && !errors.Is(modelErr, errNoTrafficMatch) {
-		return terrainFileCRS{}, modelErr
+		return terrain.CRSCheck{}, modelErr
 	}
 
 	crs, err := runTerrainImport(cmd, a, store, proj, terrainPath)
@@ -783,32 +783,32 @@ func runTerrainImport(
 	store projectfs.Store,
 	proj *project.Project,
 	terrainPath string,
-) (terrainFileCRS, error) {
+) (terrain.CRSCheck, error) {
 	absoluteTerrain := projectio.ResolvePath(store.Root(), terrainPath)
 
 	ext := strings.ToLower(filepath.Ext(absoluteTerrain))
 	if ext != ".tif" && ext != ".tiff" {
-		return terrainFileCRS{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "--terrain requires a GeoTIFF (.tif/.tiff) file", nil)
+		return terrain.CRSCheck{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "--terrain requires a GeoTIFF (.tif/.tiff) file", nil)
 	}
 
 	// Validate: load to check it's a readable elevation raster.
 	tm, err := terrain.Load(absoluteTerrain)
 	if err != nil {
-		return terrainFileCRS{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "invalid terrain GeoTIFF", err)
+		return terrain.CRSCheck{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "invalid terrain GeoTIFF", err)
 	}
 
 	bounds := tm.Bounds()
 
 	srcData, err := os.ReadFile(absoluteTerrain)
 	if err != nil {
-		return terrainFileCRS{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "read terrain file", err)
+		return terrain.CRSCheck{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "read terrain file", err)
 	}
 
 	// Held again on the bytes that are stored, which are read after the model was
 	// imported.
 	crs, err := checkTerrainCRS(absoluteTerrain, bytes.NewReader(srcData), int64(len(srcData)), proj.CRS)
 	if err != nil {
-		return terrainFileCRS{}, err
+		return terrain.CRSCheck{}, err
 	}
 
 	// The store's one terrain write, shared with POST /api/v1/import/terrain:
@@ -818,7 +818,7 @@ func runTerrainImport(
 	// unconditionally; only API clients send a precondition.
 	err = store.SaveTerrain(proj, srcData, "")
 	if err != nil {
-		return terrainFileCRS{}, fmt.Errorf("persist terrain artifact: %w", err)
+		return terrain.CRSCheck{}, fmt.Errorf("persist terrain artifact: %w", err)
 	}
 
 	a.Logger.Info(
@@ -826,16 +826,16 @@ func runTerrainImport(
 		"input", projectio.RelativePath(store.Root(), absoluteTerrain),
 		"bounds", fmt.Sprintf("[%.2f, %.2f, %.2f, %.2f]", bounds[0], bounds[1], bounds[2], bounds[3]),
 		"dest", defaultTerrainPath,
-		"crs", crs.named,
+		"crs", crs.Named,
 	)
 
-	if !crs.checked {
-		a.Logger.Warn("terrain CRS not checked", "file_crs", crs.named, "project_crs", crs.project)
+	if !crs.Checked {
+		a.Logger.Warn("terrain CRS not checked", "file_crs", crs.Named, "project_crs", crs.Project)
 	}
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported terrain DTM from %s\n", projectio.RelativePath(store.Root(), absoluteTerrain))
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Bounds: [%.2f, %.2f, %.2f, %.2f]\n", bounds[0], bounds[1], bounds[2], bounds[3])
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Terrain CRS: %s\n", crs)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Terrain CRS: %s\n", terrainCRSText(crs))
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Stored: %s\n", defaultTerrainPath)
 
 	return crs, nil
