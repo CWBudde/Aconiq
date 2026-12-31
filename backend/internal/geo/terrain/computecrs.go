@@ -25,9 +25,17 @@ type inComputeCRS struct {
 
 // InComputeCRS wraps a terrain model when the caller computes in a CRS the
 // terrain is not in. It returns the model unchanged when no transform is
-// needed — no model, or a compute CRS that resolves to the terrain's own — so
-// the ordinary case keeps querying the grid directly rather than transforming
-// a point between a CRS and itself on every lookup.
+// needed: no model, a compute CRS that resolves to the terrain's own, or one
+// with the same coordinates to within 0.1 mm (geo.SameCoordinates), as
+// EPSG:25832 has for a terrain in 32632.
+//
+// For such a pair the transform would cost a run most of its time, up to 64
+// samples per path, to move each by 0.1 mm at most, the difference between the
+// two ellipsoids. In two places it would do harm: on the raster's edge, and on
+// the line of cell centres beside a gap. There the point it asks for instead can
+// have no height, although the raster has one where the run asked.
+//
+// A pair no transform can be built for is refused, whatever its coordinates.
 //
 // The CRS the terrain is in is a fact about the stored raster, and it has to be
 // declared: a Model does not know its own. NamedEPSG reads the one its file
@@ -55,6 +63,12 @@ func InComputeCRS(model Model, nativeCRS, computeCRS string) (Model, error) {
 	toNative, err := geo.BuildTransformPipeline(native, compute)
 	if err != nil {
 		return nil, fmt.Errorf("terrain: build transform %s -> %s: %w", compute.ID, native.ID, err)
+	}
+
+	// Only now: an unsupported code is refused above, even one with the same
+	// coordinates.
+	if geo.SameCoordinates(native.EPSGCode(), compute.EPSGCode()) {
+		return model, nil
 	}
 
 	return inComputeCRS{inner: model, toNative: toNative}, nil

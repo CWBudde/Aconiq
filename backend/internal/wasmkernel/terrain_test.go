@@ -216,6 +216,77 @@ func TestTerrainInTheComputeCRSIsQueriedDirectly(t *testing.T) {
 	}
 }
 
+// EPSG:32632 has the coordinates of 25832 to within 0.1 mm, so a file declared
+// in either is the same ground to a run in 25832, to the last bit of its levels.
+func TestATerrainInTheTwinCRSGivesTheSameLevels(t *testing.T) {
+	t.Parallel()
+
+	const west, north = 566000.0, 5934400.0
+
+	// Undulating, so that a height read a few micrometres off is another number.
+	data := geoTIFFBytes(t, 100, 100, west, north, 5, func(col, row int) float64 {
+		return 30 + 4*math.Sin(float64(col)/3) + 3*math.Cos(float64(row)/4)
+	})
+
+	source := sampleSources()[0]
+	source.Centerline = []geo.Point2D{{X: west + 40, Y: north - 250}, {X: west + 440, Y: north - 230}}
+
+	request, err := json.Marshal(wasmkernel.ComputeRequest{
+		Receivers: []geo.PointReceiver{
+			{ID: "R1", Point: geo.Point2D{X: west + 120.3, Y: north - 170.7}, HeightM: 4},
+			{ID: "R2", Point: geo.Point2D{X: west + 260.9, Y: north - 330.1}, HeightM: 4},
+			{ID: "R3", Point: geo.Point2D{X: west + 390.1, Y: north - 90.4}, HeightM: 4},
+		},
+		Sources:    []road.RoadSource{source},
+		Projection: &wasmkernel.ComputeProjection{ProjectCRS: "EPSG:4326", ComputeCRS: "EPSG:25832", Applied: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	levels := func(crs string) []road.ReceiverOutput {
+		var store wasmkernel.TerrainStore
+
+		if crs != "" {
+			if _, err := store.Load(data, crs); err != nil {
+				t.Fatalf("Load in %s: %v", crs, err)
+			}
+		}
+
+		req, err := store.PrepareComputeRequest(request)
+		if err != nil {
+			t.Fatalf("a request over a terrain in %q: %v", crs, err)
+		}
+
+		outputs, err := wasmkernel.ComputeRLS19Road(req.Receivers, req.Sources, req.Barriers, req.Config, 0, nil)
+		if err != nil {
+			t.Fatalf("compute over a terrain in %q: %v", crs, err)
+		}
+
+		return outputs
+	}
+
+	flat, own, twin := levels(""), levels("EPSG:25832"), levels("EPSG:32632")
+
+	for i := range own {
+		if own[i].Indicators == flat[i].Indicators {
+			t.Errorf("%s: the terrain changes no level, so this test compares nothing", own[i].Receiver.ID)
+		}
+
+		for _, level := range []struct {
+			name      string
+			own, twin float64
+		}{
+			{"LrDay", own[i].Indicators.LrDay, twin[i].Indicators.LrDay},
+			{"LrNight", own[i].Indicators.LrNight, twin[i].Indicators.LrNight},
+		} {
+			if math.Float64bits(level.own) != math.Float64bits(level.twin) {
+				t.Errorf("%s: %s = %v over the file as EPSG:32632, %v as EPSG:25832", own[i].Receiver.ID, level.name, level.twin, level.own)
+			}
+		}
+	}
+}
+
 func TestInComputeCRSWithoutATerrainIsNotAnError(t *testing.T) {
 	t.Parallel()
 

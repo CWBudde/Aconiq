@@ -267,6 +267,16 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   other side: it may display 0.1 dB differently, and `beb-exposure`, which compares unrounded levels,
   may count a building's dwellings and persons in the next band or against a threshold differently.
   Neither happened in the measured scenes. ISO 9613 and Schall 03 are unaffected.
+- **numeric**, **breaking** Browser mode, RLS-19: a run over a terrain whose CRS has the run's
+  coordinates to within 0.1 mm under another code asks the terrain directly instead of transforming
+  every sample. That is a terrain imported as EPSG:32632 or 32633 under a run in EPSG:25832 or 25833, or
+  the other way round. Such a run is several times faster: on a small test scene, timed in Go outside
+  the browser, 14 µs per receiver instead of 170. Its levels move by at most 6.2e-6 dB in the measured
+  scenes, the largest beside a 1:1.5 embankment. Two kinds of point can move by more: one exactly on the
+  edge of the raster (1.08 dB in one case), and one exactly on the line of cell centres beside a gap in
+  it. The transform moved such a point off the terrain or into the gap, where it had no height; the new
+  level is the right one. Runs over a terrain in any other CRS, and every `aconiq run`, compute the
+  levels they did.
 - `aconiq init --crs` refuses text that is no CRS (exit code 2, nothing is created) and warns about an
   EPSG code Aconiq has no transform for. `EPSG:<code>` and `WKT:<definition>` are accepted; existing
   projects are unaffected.

@@ -268,7 +268,8 @@ worth knowing before writing browser-mode code:
   kernel as bare numbers that name no CRS either. A request computing over a loaded
   terrain must therefore also carry `projection` (`project_crs`, `compute_crs`, `applied`) — the
   same pair `modules.Projection` records — and is refused without it rather than answered from
-  a grid queried in the wrong CRS. `terrain.InComputeCRS` is the wrapper both targets use.
+  a grid queried in the wrong CRS. `terrain.InComputeCRS` is the wrapper both targets use;
+  it queries a terrain directly when `geo.SameCoordinates` holds for the two codes.
   In browser mode the imported terrain lives in IndexedDB and `browser-backend.ts` hands it to the
   kernel before a run or an estimate (`syncTerrain`). It may change the kernel's terrain only under
   the store lock, which a run holds while it computes: the Workers of one run must share one ground.

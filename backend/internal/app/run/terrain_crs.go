@@ -10,6 +10,9 @@ import (
 // newTerrainInComputeCRS wraps a terrain model when the run computes in a CRS
 // the terrain is not in. It returns the model unchanged when no transform is
 // needed, so the ordinary projected project keeps querying the grid directly.
+// terrain.InComputeCRS also skips the transform between two codes with the same
+// coordinates to within 0.1 mm, but no run here has such a pair: a model is only
+// projected out of a geographic CRS into ETRS89 / UTM.
 //
 // The wrapper itself is terrain.InComputeCRS, next to the model it adapts:
 // browser mode needs the same adaptation, and `cmd/wasm/main.go` is

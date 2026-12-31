@@ -112,7 +112,9 @@ func (s *TerrainStore) CRS() string { return s.crs }
 // It compares the two CRS rather than trusting a caller's "applied" flag: a
 // browser-mode run whose workspace was already metric reports applied=false and
 // may still hold a DTM in a different CRS, and a run that did project may have
-// landed in the CRS the DTM is already in.
+// landed in the CRS the DTM is already in, or in one with the same coordinates
+// to within 0.1 mm: a file in EPSG:32632 under a run in 25832. Both are queried
+// directly (terrain.InComputeCRS).
 func (s *TerrainStore) InComputeCRS(computeCRS string) (terrain.Model, error) {
 	if s.model == nil {
 		return nil, nil //nolint:nilnil // no terrain is not an error: the run computes without one.
