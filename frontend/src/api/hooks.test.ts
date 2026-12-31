@@ -405,6 +405,21 @@ describe("useRuns when an id comes to name another run", () => {
   });
 });
 
+it("useRuns drops the results of a run that is no longer listed", async () => {
+  queryClient.clear();
+  backendState.runsChangeExternally = false;
+  const run = runWithStatus("completed");
+  const key = queryKeys.contours.forRun(run.id, "EPSG:25832", 5);
+  queryClient.setQueryData(queryKeys.runs.list(), [run]);
+  queryClient.setQueryData(key, "held");
+  backendState.runs = [];
+
+  const { result } = renderHook(() => useRuns(), { wrapper });
+  await act(() => result.current.refetch());
+
+  expect(queryClient.getQueryData(key)).toBeUndefined();
+});
+
 describe("useRuns with the event stream", () => {
   const progress = (done: number) => ({
     done,

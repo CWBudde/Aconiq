@@ -95,27 +95,29 @@ function runsRefetchInterval(query: Query<RunSummary[]>): number {
 }
 
 /**
- * Drops what is cached of a run whose id now names another one.
+ * Drops what is cached of a run whose id now names another one, or none: it may
+ * name another by the time it is listed again.
  *
  * A finished run's results are cached for good under ids made from its own. An
  * id is normally never used twice, but in browser mode a run that could not be
  * stored exists in one tab only, and on a full disk its id cannot be reserved:
  * another tab may store a run of its own under it, and the first tab would show
- * its old levels as that run's. Reset rather than removed, so that an open map
- * fetches again.
+ * its old levels as that run's. Where there is another run the entries are reset
+ * rather than removed, so that an open map fetches again.
  */
 function forgetReplacedRuns(listed: readonly RunSummary[]) {
   const known = queryClient.getQueryData<RunSummary[]>(queryKeys.runs.list());
   const startedAt = new Map(listed.map((run) => [run.id, run.started_at]));
   for (const run of known ?? []) {
     const now = startedAt.get(run.id);
-    if (now === undefined || now === run.started_at) continue;
+    if (now === run.started_at) continue;
     for (const queryKey of [
       queryKeys.runs.log(run.id),
       queryKeys.contours.run(run.id),
       ...run.artifacts.map(({ id }) => queryKeys.artifacts.one(id)),
     ]) {
-      void queryClient.resetQueries({ queryKey });
+      if (now === undefined) queryClient.removeQueries({ queryKey });
+      else void queryClient.resetQueries({ queryKey });
     }
   }
 }
@@ -502,6 +504,7 @@ export function useDeleteRun() {
       // run is created.
       await queryClient.invalidateQueries({ queryKey: queryKeys.project.all });
     },
+    onError: relistRuns,
   });
 }
 

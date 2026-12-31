@@ -83,7 +83,7 @@ async function seedOldRuns(
       quotaSize: oldest + newest + table + OVERHEAD + ROOM,
     });
   }
-  await page.evaluate(`new Promise((resolve, reject) => {
+  const seed = `new Promise((resolve, reject) => {
     const run = (n) => {
       const id = "run-000" + n;
       const at = "2026-01-0" + n + "T10:00:00.000Z";
@@ -131,7 +131,12 @@ async function seedOldRuns(
       tx.oncomplete = () => { open.result.close(); resolve(); };
       tx.onabort = () => reject(tx.error);
     };
-  })`);
+  })`;
+  // Chromium has been seen to refuse this write for the quota though it fits. A
+  // refused one leaves nothing, so it can be made again.
+  await expect(async () => {
+    await page.evaluate(seed);
+  }).toPass({ intervals: [300], timeout: 5_000 });
 }
 
 /** What the database holds: its run ids, and the ids of runs with a raster. */

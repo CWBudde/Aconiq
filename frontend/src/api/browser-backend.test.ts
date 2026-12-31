@@ -2492,6 +2492,67 @@ describe("persisted state", () => {
       expect(bytes.byteLength).toBe(8);
     });
 
+    it("keeps an unstored run open when another one is deleted", async () => {
+      // Its error advises just that.
+      await seedTwoRuns(100_000);
+      failRunWrites(quota());
+      await browserBackend.startRun(RUN_SPEC).catch(() => undefined);
+
+      await browserBackend.deleteRun("run-0001");
+
+      await expect(listedIDs()).resolves.toEqual(["run-0003", "run-0002"]);
+      const bytes = await browserBackend.getArtifactBytes(
+        "artifact-run-0003-raster-bin",
+      );
+      expect(bytes.byteLength).toBeGreaterThan(0);
+      await expect(storedRunIDs()).resolves.toEqual(["run-0002"]);
+    });
+
+    it("deletes a run that is in memory only", async () => {
+      await seedTwoRuns(100_000);
+      failRunWrites(quota());
+      await browserBackend.startRun(RUN_SPEC).catch(() => undefined);
+
+      await browserBackend.deleteRun("run-0003");
+
+      await expect(listedIDs()).resolves.toEqual(["run-0002", "run-0001"]);
+      await expect(
+        browserBackend.getArtifactBytes("artifact-run-0003-raster-bin"),
+      ).rejects.toThrow(/not found/);
+    });
+
+    it("leaves a run another tab stored under that id alone", async () => {
+      await seedTwoRuns(100_000);
+      failRunWrites(quota());
+      await browserBackend.startRun(RUN_SPEC).catch(() => undefined);
+      await storeRunInOtherTab(runFixture(3, "2026-01-01T03:00:00.000Z"));
+
+      await browserBackend.deleteRun("run-0003");
+
+      await expect(storedRunIDs()).resolves.toContain("run-0003");
+    });
+
+    it("drops one stored run, not two, for a run after an unstored one", async () => {
+      await seedVersion1State({
+        runs: Array.from({ length: MAX_STORED_RUNS }, (_, index) =>
+          runFixture(index + 1, OLDER),
+        ),
+      });
+      await browserBackend.getRuns();
+      failRunWrites(quota());
+      await browserBackend.startRun(RUN_SPEC).catch(() => undefined);
+      const load = storage.loadContents;
+      let isAway = true;
+      vi.spyOn(storage, "loadContents").mockImplementation((known) =>
+        isAway ? Promise.reject(unavailable()) : load(known),
+      );
+
+      await browserBackend.startRun(RUN_SPEC);
+
+      isAway = false;
+      await expect(storedRunIDs()).resolves.toHaveLength(MAX_STORED_RUNS);
+    });
+
     it("evicts nothing for a run cancelled after the first attempt", async () => {
       const victimBytesID = await seedTwoRuns();
       const writes = failRunWrites(quota());
@@ -2702,6 +2763,41 @@ describe("persisted state", () => {
 
         const bytes = await browserBackend.getArtifactBytes(victimBytesID);
         expect(bytes.byteLength).toBe(300_000);
+      });
+
+      it("leave nothing of a run cancelled while they were being moved", async () => {
+        const controller = new AbortController();
+        const migrate = failMovesUntilRasterIsGone();
+        const move = migrate.getMockImplementation();
+        migrate.mockImplementation(async (convert) => {
+          if ((await storage.loadArtifactBytes(victimBytesID)) === null) {
+            controller.abort();
+            throw full();
+          }
+          await move?.(convert);
+        });
+
+        const failure = await browserBackend
+          .startRun(RUN_SPEC, { signal: controller.signal })
+          .catch((error: unknown) => error);
+
+        expect((failure as Error).name).toBe("KernelCancelled");
+        const runs = await browserBackend.getRuns();
+        expect(runs.map((run) => run.id)).toEqual(["run-0002", "run-0001"]);
+      });
+
+      it("report no raster as lost that was never removed", async () => {
+        vi.spyOn(storage, "migrateDocument").mockRejectedValue(full());
+        vi.spyOn(storage, "commitChange").mockRejectedValue(
+          new storage.BrowserStorageError("unavailable", "gone away"),
+        );
+
+        const failure = await browserBackend
+          .startRun(RUN_SPEC)
+          .catch((error: unknown) => error);
+
+        expect((failure as Error).message).toMatch(/gone away/);
+        expect((failure as Error).message).not.toMatch(/was removed/);
       });
 
       it("lose the one the user deletes though another tab moved them", async () => {

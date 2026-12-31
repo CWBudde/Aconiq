@@ -335,7 +335,8 @@ with results produced after them.
   so it always failed there. The oldest run is only removed when it is large enough to help, and put
   back if the new one still does not fit.
 - Browser mode: a run that was computed but could not be stored now shows up in the run list at once,
-  as its error message says, and not only after the list is next loaded.
+  as its error message says, and not only after the list is next loaded. Deleting another run no
+  longer discards it.
 - A browser draft from an earlier build that holds a `height_m` which is no number no longer makes
   the whole model unreadable to the validator. The height is dropped when the draft is loaded, as on
   import, so the feature that needs one gets its own finding.

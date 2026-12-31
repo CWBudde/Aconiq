@@ -509,6 +509,8 @@ let state: BrowserBackendState | null = null;
 let loadPromise: Promise<BrowserBackendState> | null = null;
 /** Rasters of runs that are in `state` and could not be stored. */
 const unstoredBytes = new Map<string, ArrayBuffer>();
+/** Runs that are in `state` in a form the store does not hold, by id. */
+const unstoredRuns = new Map<string, StoredRun>();
 /** The run records as last read or written, so a reload reads only new ones. */
 let records = new Map<string, RunRecord>();
 
@@ -539,7 +541,10 @@ async function reloadState(): Promise<BrowserBackendState> {
   const cached = await ensureLoaded();
   const loaded = await loadState(() => cached);
   // Whatever is listed now came out of the store, rasters included.
-  if (loaded !== cached) unstoredBytes.clear();
+  if (loaded !== cached) {
+    unstoredBytes.clear();
+    unstoredRuns.clear();
+  }
   return keepInMemory({
     ...loaded,
     runHighWaterMark: Math.max(
@@ -549,18 +554,53 @@ async function reloadState(): Promise<BrowserBackendState> {
   });
 }
 
-/** Makes `next` the cache, with `bytes` of a run in it the store has not. */
+/** Makes `next` the cache, with what the store has not of the runs in it. */
 function keepInMemory(
   next: BrowserBackendState,
   bytes: RunBytes = new Map(),
+  unstored: readonly StoredRun[] = [],
 ): BrowserBackendState {
   state = next;
+  for (const entry of unstored) unstoredRuns.set(entry.run.id, entry);
+  for (const [id, entry] of unstoredRuns) {
+    if (!next.runs.includes(entry)) unstoredRuns.delete(id);
+  }
   for (const [id, buffer] of bytes) unstoredBytes.set(id, buffer);
   const listed = new Set(binaryArtifactIDs(next.runs));
   for (const id of unstoredBytes.keys()) {
     if (!listed.has(id)) unstoredBytes.delete(id);
   }
   return next;
+}
+
+/**
+ * Runs `write`, which reloads the store, and lists the unstored runs again
+ * after it: deleting a run must not cost one that is open in memory only, least
+ * of all when that is what its error advised. Not one whose id another tab has
+ * given to a run of its own meanwhile.
+ */
+async function keepingUnstored<T>(
+  write: (unstored: Map<string, StoredRun>) => Promise<T>,
+): Promise<T> {
+  const runs = new Map(unstoredRuns);
+  const bytes = new Map(unstoredBytes);
+  try {
+    return await write(runs);
+  } finally {
+    let current = await ensureLoaded();
+    const stored = new Map(current.runs.map(({ run }) => [run.id, run]));
+    const kept = [...runs.values()].filter(({ run }) => {
+      const other = stored.get(run.id);
+      return other === undefined || other.started_at === run.started_at;
+    });
+    for (const entry of kept) current = listUnstored(current, entry);
+    const named = new Set(binaryArtifactIDs(kept));
+    keepInMemory(
+      current,
+      new Map([...bytes].filter(([id]) => named.has(id))),
+      kept,
+    );
+  }
 }
 
 /** The document for a write, and what the state says has to be put right. */
@@ -625,6 +665,7 @@ async function commitRun(
   );
   for (const entry of dropped) records.delete(entry.run.id);
   records.set(record.id, record);
+  unstoredRuns.delete(record.id);
   state = repaired(next);
 }
 
@@ -635,16 +676,19 @@ async function commitRun(
  * the rest, which failed for want of room before. The run's raster is given up
  * first, in a write of its own, so that they can move into its space. Should
  * they still not fit, it stays gone: the user who deletes the run wants the
- * space free for the next attempt, and `persistRun` puts it back.
+ * space free for the next attempt, and `persistRun`, told by `onRasterGone`,
+ * puts it back.
  */
 async function removeRun(
   before: BrowserBackendState,
   storedRun: StoredRun,
+  onRasterGone?: () => void,
 ): Promise<BrowserBackendState> {
   const { id } = storedRun.run;
   let current = before;
   if (current.notMoved !== undefined) {
     await commitChange({ forget: binaryArtifactIDs([storedRun]) });
+    onRasterGone?.();
     const moved = await intoFreedSpace(() => moveRuns([id]));
     current = await reloadState();
     if (moved) return current;
@@ -694,7 +738,7 @@ async function persistRun(
     return;
   } catch (error) {
     if (runAbandoned(signal)) throw cancelledBeforeSaving();
-    await reserveRunID(keepInMemory(unstored, bytes));
+    await reserveRunID(keepInMemory(unstored, bytes, [storedRun]));
     if (!isBrowserStorageError(error, "quota")) throw storeFailure(what, error);
   }
 
@@ -714,17 +758,25 @@ async function persistRun(
       throw cancelledBeforeSaving();
     }
     let left: BrowserBackendState;
+    const given = { raster: false };
     try {
-      left = await removeRun(before, victim);
+      left = await removeRun(before, victim, () => {
+        given.raster = true;
+      });
     } catch (error) {
-      // Only runs that have not moved give up their raster ahead of the rest.
-      const isBack =
-        before.notMoved === undefined || (await putBackBytes(victimBytes));
+      const isBack = !given.raster || (await putBackBytes(victimBytes));
       if (isBack) {
-        keepInMemory(unstored, bytes);
+        if (runAbandoned(signal)) {
+          keepInMemory(before);
+          throw cancelledBeforeSaving();
+        }
+        keepInMemory(unstored, bytes, [storedRun]);
         throw storeFailure(what, error);
       }
-      keepInMemory(unstored, new Map([...bytes, ...victimBytes]));
+      keepInMemory(unstored, new Map([...bytes, ...victimBytes]), [
+        storedRun,
+        victim,
+      ]);
       throw evictedForNothing(
         what,
         `The raster of run ${victim.run.id}`,
@@ -743,6 +795,7 @@ async function persistRun(
         keepInMemory(
           listUnstored(listUnstored(left, victim), storedRun),
           isBack ? bytes : new Map([...bytes, ...victimBytes]),
+          isBack ? [storedRun] : [storedRun, victim],
         ),
       );
       if (!isBack) {
@@ -898,6 +951,7 @@ export function resetBrowserBackendForTests(): void {
   loadPromise = null;
   records = new Map();
   unstoredBytes.clear();
+  unstoredRuns.clear();
   receiverTransport = "grid";
 }
 
@@ -987,7 +1041,8 @@ async function readArtifactBytes(artifactId: string): Promise<ArrayBuffer> {
 /**
  * Replaces or inserts a run and keeps the list newest first, capped at
  * `MAX_STORED_RUNS`; whatever falls off the end is the oldest. Never the run
- * itself, which a system clock set back can make look like the oldest.
+ * itself, which a system clock set back can make look like the oldest. Runs
+ * only in memory do not count: they must not push a stored one out.
  */
 function setRun(
   current: BrowserBackendState,
@@ -998,8 +1053,13 @@ function setRun(
     (entry) => entry.run.id !== storedRun.run.id,
   );
   nextRuns.sort(newestFirst);
-  const dropped = nextRuns.splice(cap - 1);
-  const kept = [...nextRuns, storedRun].sort(newestFirst);
+  const dropped = nextRuns
+    .filter((entry) => cap > MAX_STORED_RUNS || !isUnstored(entry))
+    .slice(cap - 1);
+  const kept = [
+    ...nextRuns.filter((entry) => !dropped.includes(entry)),
+    storedRun,
+  ].sort(newestFirst);
   return {
     state: {
       ...current,
@@ -1013,6 +1073,10 @@ function setRun(
     },
     dropped,
   };
+}
+
+function isUnstored(entry: StoredRun): boolean {
+  return unstoredRuns.get(entry.run.id) === entry;
 }
 
 /**
@@ -2904,9 +2968,10 @@ out geom;`;
     //
     // `runHighWaterMark` is untouched on purpose: it is the record of what has
     // been handed out, and deleting the newest run must not free its id.
-    return withStoreLock(async () => {
+    const remove = async (unstored: Map<string, StoredRun>) => {
       const current = await reloadState();
-      const storedRun = findRunByID(current, runId);
+      const own = unstored.get(runId);
+      const storedRun = own ?? findRunByID(current, runId);
       if (
         storedRun.run.status === "pending" ||
         storedRun.run.status === "running"
@@ -2916,11 +2981,27 @@ out geom;`;
         // guard rather than a case anyone reaches.
         throw new Error(`Run ${runId} is still running`);
       }
-      await removeRun(current, storedRun);
+      // A run in memory only has nothing in the store to remove, unless it is
+      // a newer form of a stored one. What another tab stored under its id is
+      // not the run the user deletes.
+      const inStore = current.runs.find(
+        ({ run }) =>
+          run.id === runId && run.started_at === storedRun.run.started_at,
+      );
+      if (inStore !== undefined && (inStore !== own || records.has(runId))) {
+        await removeRun(current, inStore);
+      } else {
+        keepInMemory({
+          ...current,
+          runs: current.runs.filter((entry) => entry !== own),
+        });
+      }
+      unstored.delete(runId);
       // No paths and no surviving bundle: the export artifacts lived inside
       // the record just removed.
       return { runId, retainedPaths: [] };
-    });
+    };
+    return withStoreLock(() => keepingUnstored(remove));
   },
 
   /**
