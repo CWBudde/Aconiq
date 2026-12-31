@@ -222,6 +222,11 @@ const READERS: {
     field: r.text("field"),
     value: r.text("value"),
   }),
+  "source.rls19.value.invalid": (r) => ({
+    field: r.text("field"),
+    value: r.text("value"),
+    expected: r.text("expected"),
+  }),
   "source.rls19.heights.partial": nothing,
   "source.rls19.heights.count": (r) => ({
     heights: r.number("heights"),

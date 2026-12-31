@@ -342,6 +342,7 @@ with results produced after them.
   - A number written with anything after it, such as `"50 km/h"`, is refused, in a feature and in a
     run parameter. The leading digits were read.
   - A barrier without a height is refused. It was computed 2 m high.
+  - A point source that is no rail source is refused. It was skipped.
   - Out-of-range values and run parameters are refused before the run starts, in the words of
     `aconiq run`.
   - The parts of a multi-part road or barrier are named `-01`, `-02`, no longer `-1`, `-2`.
@@ -350,11 +351,14 @@ with results produced after them.
   are above sea level computes too low there; the run dialog and the run log warn of it. Use
   `aconiq run` with the project's terrain. `aconiq run` writes the same warning to its log when the
   project has none.
-- The model editor reports a source's number that no run can read, such as `"50 km/h"`, and road
-  heights that do not fit the line. It read the first as 50 and said nothing of the second.
+- The model editor reports a source's number that no RLS-19 run can read, such as `"50 km/h"`, a
+  lane count, traffic share, building height or street width out of its range, and road heights that
+  do not fit the line. On a road these are warnings. It no longer checks a rail source, which an
+  RLS-19 run leaves out, for RLS-19 inputs.
 - Reshaping a road on the map keeps its heights: a dragged vertex keeps its own, and an added one
-  gets the height between its neighbours. The dragged one lost it, and an RLS-19 run then refused the
-  road.
+  gets the height between its neighbours.
+- A road with `z` values, and a feature of a model in a metric CRS, can be reshaped on the map. The
+  drawing library refused their coordinates, and selecting one showed no handles.
 - Browser mode on a full disk: storing a run now really makes room by removing the oldest one. The
   removal and the new run were one transaction, to which Chromium does not grant the space it frees,
   so it always failed there. The oldest run is only removed when it is large enough to help, and put

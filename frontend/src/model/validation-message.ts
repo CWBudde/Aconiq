@@ -117,6 +117,8 @@ export function validationIssueText(issue: IssueContent): string {
       return m.msg_validation_source_rls19_traffic_invalid(issue.params);
     case "source.rls19.number.invalid":
       return m.msg_validation_source_rls19_number_invalid(issue.params);
+    case "source.rls19.value.invalid":
+      return m.msg_validation_source_rls19_value_invalid(issue.params);
     case "source.rls19.heights.partial":
       return m.msg_validation_source_rls19_heights_partial();
     case "source.rls19.heights.count":

@@ -128,6 +128,22 @@ describe("reshapedFeature", () => {
   });
 });
 
+it("carries a list of heights written as text", () => {
+  const from = road(
+    [
+      [0, 0],
+      [100, 0],
+    ],
+    { centerline_elevations: ["1", " 3 "] },
+  );
+  const after = reshape(from, [
+    [0, 0],
+    [50, 0],
+    [100, 0],
+  ]);
+  expect(after.properties?.["centerline_elevations"]).toEqual([1, 2, 3]);
+});
+
 describe("sourcesCarryHeights", () => {
   const line: Vertex[] = [
     [0, 0],
@@ -140,6 +156,10 @@ describe("sourcesCarryHeights", () => {
     expect(
       sourcesCarryHeights([road(line, { centerline_elevations: [0, 3] })]),
     ).toBe(true);
+  });
+
+  it("leaves out what the run does", () => {
+    expect(sourcesCarryHeights([RAMP], new Set(["road"]))).toBe(false);
   });
 
   it("does not take a flat model or a barrier for one", () => {

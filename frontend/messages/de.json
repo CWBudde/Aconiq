@@ -588,6 +588,7 @@
   "msg_validation_source_rls19_speed_invalid": "RLS-19 {field} muss größer als 0 sein",
   "msg_validation_source_rls19_traffic_invalid": "RLS-19 {field} muss 0 oder größer sein",
   "msg_validation_source_rls19_number_invalid": "RLS-19 {field} muss eine Zahl sein, nicht „{value}“",
+  "msg_validation_source_rls19_value_invalid": "RLS-19 {field} hat den Wert „{value}“, erlaubt ist {expected}",
   "msg_validation_source_rls19_heights_partial": "Die Linie hat nur an einem Teil ihrer Stützpunkte eine Höhe. Eine RLS-19-Berechnung lehnt sie ab.",
   "msg_validation_source_rls19_heights_count": "centerline_elevations hat {heights} Höhen für eine Linie mit {vertices} Stützpunkten. Eine RLS-19-Berechnung lehnt sie ab.",
   "msg_heights_without_terrain": "Einige Quellen haben Höhen, im Browser gibt es aber kein Geländemodell: Alle Immissionsorte stehen auf Gelände der Höhe 0. Sind die Höhen über dem Meeresspiegel angegeben, fallen die Pegel zu niedrig aus. Rechnen Sie ein solches Modell mit aconiq run und seinem Gelände.",

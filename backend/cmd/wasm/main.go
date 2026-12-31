@@ -455,7 +455,7 @@ func rls19RoadSceneFunc(_ js.Value, args []js.Value) any {
 
 	input := args[0].String()
 
-	return js.Global().Get("Promise").New(js.FuncOf(func(_ js.Value, promArgs []js.Value) any {
+	executor := js.FuncOf(func(_ js.Value, promArgs []js.Value) any {
 		resolve, reject := promArgs[0], promArgs[1]
 
 		out, err := wasmkernel.RLS19RoadScene([]byte(input))
@@ -468,7 +468,12 @@ func rls19RoadSceneFunc(_ js.Value, args []js.Value) any {
 		resolve.Invoke(js.ValueOf(string(out)))
 
 		return nil
-	}))
+	})
+	// Released, as in validateModelFunc: every run and every estimate asks this,
+	// and the function holds the whole model.
+	defer executor.Release()
+
+	return js.Global().Get("Promise").New(executor)
 }
 
 // customReceiversFunc settles a custom run's receivers: which of the placed

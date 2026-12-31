@@ -1754,8 +1754,16 @@ function listedSummary(
 async function prepareRLS19Request(
   kernel: AconiqKernel,
   spec: RunSpec,
-  options: { maskFootprints: boolean },
+  options: { maskFootprints: boolean; signal?: AbortSignal | undefined },
 ) {
+  // The Worker answers one call at a time, so a stale estimate must not put
+  // another before the run that made it stale.
+  const stopIfStale = () => {
+    if (options.signal?.aborted === true) {
+      throw cancelledRun("The estimate is stale");
+    }
+  };
+
   // Project the whole workspace once, before anything reads a coordinate off
   // it, mirroring `modules.ResolveComputeModel`: a Parkplatz's area, the grid's
   // padding and resolution and every distance are metres by contract.
@@ -1767,6 +1775,7 @@ async function prepareRLS19Request(
     crs: store.crs,
   });
   const projection = computeModel.projection;
+  stopIfStale();
 
   // Which sources the run computes is the kernel's call —
   // `sourcereview.Review`, which `aconiq run` makes on the model it loads —
@@ -1792,6 +1801,7 @@ async function prepareRLS19Request(
   const features = computeModel.features.filter(
     (feature) => !(feature.kind === "source" && excluded.has(feature.id)),
   );
+  stopIfStale();
   // The scene is the kernel's reading of the model, by the code `aconiq run`
   // reads it with, and goes into the request as it comes. What the run refuses
   // about a feature or a parameter refuses here, before a run id is minted.
@@ -2025,6 +2035,7 @@ async function estimateRLS19Road(
 ): Promise<RunEstimate> {
   const { request } = await prepareRLS19Request(kernel, spec, {
     maskFootprints: false,
+    signal,
   });
   // Preparing awaited the kernel's projection on the same Worker; a spec the
   // dialog moved on from meanwhile is not worth a probe.

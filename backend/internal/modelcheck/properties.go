@@ -2,6 +2,7 @@ package modelcheck
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -63,6 +64,57 @@ func refusedNumber(properties map[string]any, keys ...string) (string, bool) {
 	_, ok := readNumber(value)
 
 	return key, !ok
+}
+
+// spelled is a refused value as a finding quotes it.
+func spelled(value any) string {
+	if value == nil {
+		return "null"
+	}
+
+	return fmt.Sprint(value)
+}
+
+// roadView is one road source as the RLS-19 extraction reads it from a feature.
+type roadView struct {
+	// properties are the acoustic ones, geometry those the heights are read of.
+	properties map[string]any
+	geometry   map[string]any
+	lines      [][]any
+}
+
+// roadViews are the sources the extraction makes of a line feature
+// (extractRLS19DirectionalSourceSpecs): the feature itself, or one for each entry
+// of its rls19_directional_sources, whose properties go over the feature's and
+// whose line and heights replace them. An entry that is no object has none.
+func roadViews(feature modelgeojson.Feature) []roadView {
+	stated := feature.Properties["rls19_directional_sources"]
+	if stated == nil {
+		return []roadView{{feature.Properties, feature.Properties, lineStrings(feature.GeometryType, feature.Coordinates)}}
+	}
+
+	entries, _ := stated.([]any)
+	views := make([]roadView, 0, len(entries))
+
+	for _, entry := range entries {
+		own, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		line := own["centerline"]
+		if line == nil {
+			line = own["coordinates"]
+		}
+
+		merged := make(map[string]any, len(feature.Properties)+len(own))
+		maps.Copy(merged, feature.Properties)
+		maps.Copy(merged, own)
+
+		views = append(views, roadView{merged, own, lineStrings(modelgeojson.GeometryTypeLineString, line)})
+	}
+
+	return views
 }
 
 func readNumber(value any) (float64, bool) {

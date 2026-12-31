@@ -55,9 +55,14 @@ export function reshapedFeature(
   return next;
 }
 
-/** The heights as numbers, or null unless every one is. */
+/**
+ * The heights as numbers, or null unless every one is. A number written as text
+ * is one, as it is to a run.
+ */
 function heightsOf(values: readonly unknown[]): number[] | null {
-  const heights = values.filter((v): v is number => typeof v === "number");
+  const heights = values
+    .map((v) => (typeof v === "string" && v.trim() !== "" ? Number(v) : v))
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   return heights.length > 0 && heights.length === values.length
     ? heights
     : null;
@@ -125,11 +130,13 @@ function distance(a: Vertex | undefined, b: Vertex | undefined): number {
 }
 
 /**
- * Whether any road or Parkplatz states a height other than 0. For a notice
- * only: what a run reads as a height is the kernel's.
+ * Whether any road or Parkplatz states a height other than 0, the sources
+ * `leftOut` of the run aside. For a notice only: what a run reads as a height is
+ * the kernel's.
  */
 export function sourcesCarryHeights(
   features: readonly ModelFeature[],
+  leftOut: ReadonlySet<string> | null = null,
 ): boolean {
   const isHeight = (value: unknown) => value != null && Number(value) !== 0;
   const anyZ = (tree: unknown): boolean =>
@@ -137,7 +144,7 @@ export function sourcesCarryHeights(
     (typeof tree[0] === "number" ? isHeight(tree[2]) : tree.some(anyZ));
 
   return features.some((feature) => {
-    if (feature.kind !== "source") return false;
+    if (feature.kind !== "source" || leftOut?.has(feature.id)) return false;
     const { elevation_m: elevation, [PROP_ELEVATIONS]: list } =
       feature.properties ?? {};
     return (

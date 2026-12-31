@@ -155,8 +155,8 @@ func roadCases() []checkCase {
 
 		{"a number written as text is read", roadLine(map[string]any{"road_speed_kph": " -50 "}), one("source.rls19.road_speed.invalid", nil)},
 		{"text that is no number is refused", roadLine(map[string]any{"road_speed_kph": "50 km/h", "road_gradient_percent": "NaN", "traffic_day_pkw": " "}), []finding{
-			{"error", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": "road_speed_kph", "value": "50 km/h"}},
-			{"error", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": "road_gradient_percent", "value": "NaN"}},
+			{"warning", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": "road_speed_kph", "value": "50 km/h"}},
+			{"warning", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": "road_gradient_percent", "value": "NaN"}},
 		}},
 
 		{"a height at every vertex", heights(nil, 55.0, 56.0), nil},
@@ -165,6 +165,17 @@ func roadCases() []checkCase {
 		{"a list of heights for another line", heights([]any{1.0, 2.0, 3.0}, nil, nil), []finding{
 			{"warning", "source.rls19.heights.count", modelgeojson.IssueParams{"heights": 3, "vertices": 2}},
 		}},
+
+		{"a value out of its range", roadLine(map[string]any{"lane_count": 2.5}), []finding{
+			{"warning", "source.rls19.value.invalid", modelgeojson.IssueParams{"field": "lane_count", "value": "2.5", "expected": "1, 2, 3, …"}},
+		}},
+		{"a height that is no number", heights([]any{1.0, nil}, nil, nil), []finding{
+			{"warning", "source.rls19.number.invalid", modelgeojson.IssueParams{"field": "centerline_elevations[1]", "value": "null"}},
+		}},
+		{"a finding two directional sources share is one", roadLine(map[string]any{"surface_type": "asphalt", "rls19_directional_sources": []any{
+			map[string]any{"centerline": []any{}}, map[string]any{"coordinates": []any{}}, "none",
+		}}), one("source.rls19.surface_type.invalid", value("asphalt"))},
+		{"a rail line is no road", roadLine(map[string]any{"railway": "rail", "surface_type": "asphalt"}), nil},
 
 		{"order", roadLine(map[string]any{
 			"traffic_night_pkw": -1.0, "traffic_day_lkw1": -1.0, "speed_krad_kph": 0.0, "speed_pkw_kph": 0.0,

@@ -38,6 +38,9 @@ interface KernelCall {
 
 const calls: KernelCall[] = [];
 let cancels = 0;
+/** How many scenes were asked for, and what happens during the review before. */
+let scenes = 0;
+let duringReview: () => void = () => undefined;
 
 /**
  * A kernel whose compute hangs until the test releases it.
@@ -118,18 +121,22 @@ vi.mock("@/wasm/kernel", () => ({
           rejected_count: 0,
           metadata: {},
         }),
-      rls19RoadScene: (req: RoadSceneRequest) =>
-        Promise.resolve(stubbedRoadScene(req)),
+      rls19RoadScene: (req: RoadSceneRequest) => {
+        scenes += 1;
+        return Promise.resolve(stubbedRoadScene(req));
+      },
       // Every source is kept, for the same reason.
-      reviewSources: () =>
-        Promise.resolve({
+      reviewSources: () => {
+        duringReview();
+        return Promise.resolve({
           excluded_ids: [],
           left_out_ids: [],
           proposed_count: 0,
           left_out_proposed_count: 0,
           rejected_count: 0,
           metadata: {},
-        }),
+        });
+      },
       standards: () =>
         Promise.resolve([
           {
@@ -363,5 +370,24 @@ describe("browserBackend.startRun cancellation", () => {
     expect(call.request.receivers).toHaveLength(2);
     call.finish();
     await expect(next).rejects.toThrow();
+  });
+});
+
+describe("browserBackend.estimateRun cancellation", () => {
+  it("reads no scene for an estimate that went stale during the review", async () => {
+    const controller = new AbortController();
+    scenes = 0;
+    duringReview = () => {
+      controller.abort();
+    };
+
+    try {
+      await expect(
+        browserBackend.estimateRun(RUN_SPEC, controller.signal),
+      ).rejects.toSatisfy(isRunCancelled);
+    } finally {
+      duringReview = () => undefined;
+    }
+    expect(scenes).toBe(0);
   });
 });

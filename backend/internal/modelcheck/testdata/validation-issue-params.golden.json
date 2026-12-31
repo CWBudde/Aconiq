@@ -93,5 +93,12 @@
     {
       "field": "string"
     }
+  ],
+  "source.rls19.value.invalid": [
+    {
+      "expected": "string",
+      "field": "string",
+      "value": "string"
+    }
   ]
 }

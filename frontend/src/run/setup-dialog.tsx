@@ -278,12 +278,6 @@ function RunSetupForm({
     proposedSourceCount(s.features),
   );
   const calcArea = useModelStore((s) => s.calcArea);
-  // A server run has the project's terrain, or says in its log that it has none.
-  const heightsWithoutTerrain = useModelStore(
-    (s) =>
-      !backend.capabilities.runsAgainstSavedModel &&
-      sourcesCarryHeights(s.features),
-  );
   // Where a run reads the saved model, starting one with unsaved edits would
   // silently compute the project's older copy. The same save the header
   // offers is offered here, so the user need not leave the dialog.
@@ -389,6 +383,12 @@ function RunSetupForm({
         ? new Set([...sourceReview.excludedIds, ...sourceReview.leftOutIds])
         : null,
     [sourceReview],
+  );
+  // A server run has the project's terrain, or says in its log that it has none.
+  const heightsWithoutTerrain = useModelStore(
+    (s) =>
+      !backend.capabilities.runsAgainstSavedModel &&
+      sourcesCarryHeights(s.features, reviewedOutSources),
   );
   // A custom run is refused over unconfirmed facade points too, so it offers
   // the same opt-in — where a placed receiver carries anything the gate reads.
