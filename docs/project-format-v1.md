@@ -30,6 +30,11 @@ Rationale:
   A report, not a result: nothing reads it back into the run, it is not an artifact, and only
   standards that count receivers as they go (`rls19-road`, `iso9613`) write it
 - `.noise/runs/<run-id>/provenance.json` : run provenance manifest
+- `.noise/model/terrain.tif` : the project's terrain (DTM), always read in the project's CRS. The
+  imports (`aconiq import --terrain`, `POST /api/v1/import/terrain`, the MCP tool `import_terrain`)
+  refuse a GeoTIFF that names another CRS. One that names none is stored and taken to be in the
+  project's, and so is any file when the project's CRS is no EPSG code. The file is stored as given;
+  the CRS it names decides nothing once it is stored
 - `.noise/artifacts/` : generated artifacts (reserved)
 - `.noise/logs/` : shared logs
   - `mcp-audit.jsonl` : one JSON object per state-changing `aconiq mcp` tool call (`time`, `tool`,

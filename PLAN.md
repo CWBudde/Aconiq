@@ -2263,9 +2263,9 @@ before the pages they protect are cut apart.
       `aconiq import --terrain` refuses a raster in another CRS than the project's. Two constraints
       stay live. A CRS key never decides whether a stored raster loads. Which EPSG codes have the same
       coordinates (25832, 32632, 3044) is `geo.SameCoordinates`'s to say, and nothing else's.
-- [ ] **`POST /api/v1/import/terrain` still stores a raster in another CRS**, and so does the MCP tool
-      over it. The CLI's check (`checkTerrainCRS`) has to move out of `internal/app/cli`, the refusal
-      needs an error code of its own, and a client has to learn when a file named no CRS.
+- [x] **The server's terrain upload refuses a raster in another CRS** (#196), and so does the MCP
+      tool over it: `terrain_crs_mismatch`, by the CLI's rule (`terrain.CheckCRS`). A file that names
+      no CRS, or a project with a WKT one, still passes, with `terrain_crs_checked: false`.
 - [ ] The GeoTIFF loader refuses a GeoKeyDirectory with SHORT values behind its keys unless they fill
       whole keys (`readGeoKeys`), which the standard allows. No file seen so far has any.
 - [ ] The import page's terrain tab is browser-only; `POST /api/v1/import/terrain` could serve it in

@@ -46,6 +46,10 @@ const (
 	// what is on disk is not what the client last saw. details.current_hash
 	// names what is there ("none" for nothing), and nothing was written.
 	errorCodeHashMismatch = "hash_mismatch"
+	// errorCodeTerrainCRSMismatch answers a terrain upload whose GeoTIFF names
+	// another CRS than the project's. details.terrain_crs and
+	// details.project_crs name the two, and nothing was written.
+	errorCodeTerrainCRSMismatch = "terrain_crs_mismatch"
 	// errorCodeRunHasNoRaster answers a contour request for a run that exists but
 	// recorded no result raster. It is deliberately not errorCodeNotFound, for
 	// the reason errorCodeModelNotFound is not: "no such run" and "this run was

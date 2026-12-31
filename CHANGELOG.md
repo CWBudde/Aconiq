@@ -210,6 +210,12 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   axis order only (EPSG:3044, EPSG:5677). A file that names no CRS is imported as before, with a
   note that it could not be checked. The import prints the terrain's CRS, and `--json` has it as
   `terrain_crs` and `terrain_crs_checked`. Terrains already stored load and compute as they did.
+- **breaking** `POST /api/v1/import/terrain` and the MCP tool `import_terrain` refuse a GeoTIFF that
+  names another CRS than the project's, by the rule of `aconiq import --terrain`. The answer is a 400
+  with the code `terrain_crs_mismatch`, both CRS in `details` and the two ways out in `hint`, whatever
+  `expected_hash` says, and nothing is written. The answer to a stored terrain has two more members:
+  `terrain_crs`, null when the file names none, and `terrain_crs_checked`, false when the file names
+  none or the project's CRS is no EPSG code. The server logs a warning for such a file.
 - Browser mode stores each run as a record of its own instead of all runs in one document, so saving
   or deleting one no longer rewrites the others. Runs already stored are moved on the first start;
   if there is no room to move them, they stay readable where they are. A tab still running an older

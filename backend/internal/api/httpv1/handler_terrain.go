@@ -1,14 +1,22 @@
 package httpv1
 
 import (
+	"bytes"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
 
-	"github.com/aconiq/backend/internal/domain/project"
 	"github.com/aconiq/backend/internal/geo/terrain"
+)
+
+// The two CRS of a terrain_crs_mismatch, in its details. The answer to a stored
+// terrain has terrainCRSField too.
+const (
+	terrainCRSField = "terrain_crs"
+	projectCRSField = "project_crs"
 )
 
 func (h Handler) handleImportTerrain(w http.ResponseWriter, r *http.Request) {
@@ -67,8 +75,8 @@ func (h Handler) handleImportTerrain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.storeTerrainArtifact(data, expected)
-	if writeHashMismatch(w, err) {
+	crs, err := h.storeTerrainArtifact(data, expected)
+	if writeTerrainCRSMismatch(w, err) || writeHashMismatch(w, err) {
 		return
 	}
 
@@ -77,7 +85,54 @@ func (h Handler) handleImportTerrain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, model.Info())
+	if !crs.Checked {
+		h.logger.Warn("terrain CRS not checked", "file_crs", crs.Named, projectCRSField, crs.Project)
+	}
+
+	writeJSON(w, http.StatusCreated, newImportTerrainResponse(model.Info(), crs))
+}
+
+// importTerrainResponse is the receipt of a stored terrain.
+type importTerrainResponse struct {
+	terrain.Info
+
+	// TerrainCRS is the CRS the file names, null when it names none.
+	TerrainCRS *string `json:"terrain_crs"`
+	// TerrainCRSChecked says that it was held against the project's.
+	TerrainCRSChecked bool `json:"terrain_crs_checked"`
+}
+
+func newImportTerrainResponse(info terrain.Info, crs terrain.CRSCheck) importTerrainResponse {
+	response := importTerrainResponse{Info: info, TerrainCRSChecked: crs.Checked}
+	if crs.Named != "" {
+		response.TerrainCRS = &crs.Named
+	}
+
+	return response
+}
+
+// writeTerrainCRSMismatch answers a terrain in another CRS than the project's,
+// and reports whether err was one.
+func writeTerrainCRSMismatch(w http.ResponseWriter, err error) bool {
+	var mismatch *terrain.CRSMismatchError
+	if !stderrors.As(err, &mismatch) {
+		return false
+	}
+
+	writeAPIError(w, http.StatusBadRequest, apiError{
+		Code:    errorCodeTerrainCRSMismatch,
+		Message: mismatch.Error() + "; nothing was written",
+		Details: map[string]any{
+			terrainCRSField: mismatch.Named,
+			projectCRSField: mismatch.Project,
+		},
+		Hint: fmt.Sprintf(
+			"Convert the file first, for example with gdalwarp -t_srs %s, or correct the CRS it names if that is wrong, with gdal_edit.py -a_srs %s.",
+			mismatch.Project, mismatch.Project,
+		),
+	})
+
+	return true
 }
 
 // readTerrainUpload reads the multipart `file` part of a parsed form, refusing
@@ -137,15 +192,26 @@ func readTerrainUpload(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 // write, which `aconiq import --terrain` shares. The in-process lock is the
 // handler's half; the store takes the cross-process one, under which it
 // checks expected and renames.
-func (h Handler) storeTerrainArtifact(data []byte, expected string) error {
+//
+// A terrain in another CRS than the project's is a *terrain.CRSMismatchError,
+// before expected is looked at: no hash would let it be stored.
+func (h Handler) storeTerrainArtifact(data []byte, expected string) (terrain.CRSCheck, error) {
 	defer h.lockManifest()()
 
-	proj := project.Project{}
-
-	err := h.store.SaveTerrain(&proj, data, expected)
+	proj, err := h.store.Load()
 	if err != nil {
-		return fmt.Errorf("store terrain: %w", err)
+		return terrain.CRSCheck{}, fmt.Errorf("store terrain: %w", err)
 	}
 
-	return nil
+	crs, err := terrain.CheckCRS(bytes.NewReader(data), int64(len(data)), proj.CRS)
+	if err != nil {
+		return terrain.CRSCheck{}, fmt.Errorf("store terrain: %w", err)
+	}
+
+	err = h.store.SaveTerrain(&proj, data, expected)
+	if err != nil {
+		return terrain.CRSCheck{}, fmt.Errorf("store terrain: %w", err)
+	}
+
+	return crs, nil
 }

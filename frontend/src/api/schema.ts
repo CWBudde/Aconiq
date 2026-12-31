@@ -192,7 +192,7 @@ export interface paths {
         put?: never;
         /**
          * Import a GeoTIFF terrain model
-         * @description Validates the GeoTIFF and replaces `.noise/model/terrain.tif`, registering it as the terrain artifact `aconiq run` reads — the same write `aconiq import --terrain` makes. With `expected_hash` the replace is a compare-and-write, atomic with the write.
+         * @description Validates the GeoTIFF and replaces `.noise/model/terrain.tif`, registering it as the terrain artifact `aconiq run` reads — the same write `aconiq import --terrain` makes. With `expected_hash` the replace is a compare-and-write, atomic with the write. The raster has to be in the project's CRS: a file that names another is refused, and one that names none is taken to be in it.
          */
         post: operations["importTerrain"];
         delete?: never;
@@ -1115,6 +1115,10 @@ export interface components {
             grid_size: number[];
             /** @description Pixel size [width, height] in CRS units */
             pixel_size: number[];
+            /** @description The CRS the file names, as `EPSG:<code>`; null when it names none. */
+            terrain_crs: string | null;
+            /** @description Whether the file's CRS was held against the project's. False when the file names none, or when the project's CRS is no EPSG code: the terrain is stored and taken to be in the project's CRS. */
+            terrain_crs_checked: boolean;
         };
         TransformRequest: {
             /** @description Flat and interleaved — x0, y0, x1, y1, … — not nested pairs. An odd number of values is refused. This carries a model, never a receiver grid: the model is projected first and the grid is then built in the compute CRS. */
@@ -1956,7 +1960,7 @@ export interface operations {
                     "application/json": components["schemas"]["TerrainInfo"];
                 };
             };
-            /** @description Invalid terrain import request, or a malformed `expected_hash` */
+            /** @description Invalid terrain import request, or a malformed `expected_hash`. A GeoTIFF that names another CRS than the project's is refused with `terrain_crs_mismatch`, whatever `expected_hash` says: details.terrain_crs and details.project_crs name the two. Nothing is written. */
             400: {
                 headers: {
                     [name: string]: unknown;

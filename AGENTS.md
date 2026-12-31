@@ -256,10 +256,12 @@ worth knowing before writing browser-mode code:
   `loadTerrain` can be told for such a file, the best one first and none when the kernel can transform
   none of them. The import form selects the workspace's CRS if it is among them, else the first, and
   warns when the user picks one that is not among them. It reads the tags only, loads nothing and
-  refuses nothing: a CRS key never decides whether a raster loads. The frontend asks it of the validation Worker (`@/wasm/validation-kernel`), which
-  answers while a run computes. Which codes name the same coordinates (EPSG:25832, 32632 and 3044) is
-  `geo.SameCoordinates`'s to say, for `aconiq import --terrain` too, which refuses a raster that names
-  another CRS than the project's. The frontend must neither parse a GeoTIFF nor hold such a table.
+  refuses nothing: a CRS key never decides whether a raster loads. The frontend asks it of the
+  validation Worker (`@/wasm/validation-kernel`), which answers while a run computes. Which codes name
+  the same coordinates (EPSG:25832, 32632 and 3044) is `geo.SameCoordinates`'s to say, for
+  `aconiq import --terrain` and `POST /api/v1/import/terrain` too, which refuse a raster that names
+  another CRS than the project's (`terrain.CheckCRS`). The frontend must neither parse a GeoTIFF nor
+  hold such a table.
 - **`loadTerrain(data, crs)`** takes the DTM's own CRS as a second argument, and requires it. The
   file may name none, or be labelled wrongly, so the user decides (`terrainCRS` answers what it names);
   and the browser projects the model itself, through `transform`, so a compute request reaches the
@@ -372,7 +374,7 @@ GET  /api/v1/artifacts/{id}/content
 GET  /api/v1/events                    SSE: heartbeat + project status snapshots
 POST /api/v1/import/osm
 POST /api/v1/import/lgln               LGLN LoD2 buildings for a WGS84 box (tiles cached in `.noise/cache/lgln/`)
-POST /api/v1/import/terrain            replace the DTM (`expected_hash` makes it a compare-and-write; 409 on mismatch)
+POST /api/v1/import/terrain            replace the DTM (`expected_hash` makes it a compare-and-write; 409 on mismatch); 400 for one that names another CRS than the project's
 GET  /api/v1/model                     the saved model, optionally reprojected (`?crs=`)
 POST /api/v1/model                     replace the project model (the `aconiq import` GeoJSON contract; `expected_hash` as above)
 POST /api/v1/transform                 project a coordinate batch between two CRS (`target_crs: "auto"` picks the zone `aconiq run` would)
