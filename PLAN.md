@@ -2285,7 +2285,7 @@ before the pages they protect are cut apart.
       an origin uses when a write first asks, counts what the still open transaction has written, and
       keeps that figure until something commits, so retrying a refused write is no help. A test that
       fills a quota calls `navigator.storage.estimate()` before its transaction.
-- [x] **A run that fits no longer costs the oldest one** (#200). It did wherever Chromium keeps
+- [x] **A large run that fits no longer costs the oldest one** (#200). It did wherever Chromium keeps
       IndexedDB in SQLite: in every private window, and in an ordinary profile only behind a flag or
       field trial. The suspected cause, the late measurement of #198, was not it. SQLite charges a
       write its size _before_ compression, so a large run is now stored as gzipped JSON
