@@ -1,0 +1,221 @@
+import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { appPath, message, navLink, useLocale, waitForPage } from "./app";
+
+/**
+ * Browser-mode runs in a real IndexedDB.
+ *
+ * The unit tests run against a fake one, which has no quota. Whether evicting a
+ * run makes room for another is a fact about the browser: Chromium does not
+ * give a transaction the space it frees itself, so code that evicts and stores
+ * in one passes every unit test and fails on every full disk.
+ */
+
+const SCENE = {
+  type: "FeatureCollection",
+  features: [
+    {
+      type: "Feature",
+      properties: { kind: "source", source_type: "line" },
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [10.5, 51.5],
+          [10.502, 51.5],
+        ],
+      },
+    },
+    {
+      type: "Feature",
+      properties: { kind: "calc-area" },
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [10.498, 51.4985],
+            [10.504, 51.4985],
+            [10.504, 51.5015],
+            [10.498, 51.5015],
+            [10.498, 51.4985],
+          ],
+        ],
+      },
+    },
+  ],
+};
+
+/** What the origin uses beside the rasters, once both runs have moved. */
+const OVERHEAD = 90_000;
+/** Less than the scene's run takes, which is some 180 kB. */
+const ROOM = 60_000;
+
+/**
+ * Leaves two runs in this browser the way the build before the run records did:
+ * database version 1, both in one document, their rasters beside it.
+ *
+ * Seeded from an empty page of the app's origin, because the app opens the
+ * database as soon as it loads. Scripts are source strings: the e2e tsconfig
+ * has no DOM lib.
+ *
+ * `oldest` and `newest` are the sizes of their rasters. With `full`, the origin
+ * may store hardly more than that. The limit is set before the first write:
+ * Chromium remembers for a while how much room it has seen.
+ */
+async function seedOldRuns(
+  page: Page,
+  { oldest, newest, full }: { oldest: number; newest: number; full: boolean },
+): Promise<void> {
+  const blank = appPath("/seed");
+  await page.route(`**${blank}`, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<p>seed</p>" }),
+  );
+  await page.goto(blank);
+  if (full) {
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send("Storage.overrideQuotaForOrigin", {
+      origin: new URL(page.url()).origin,
+      quotaSize: oldest + newest + OVERHEAD + ROOM,
+    });
+  }
+  await page.evaluate(`new Promise((resolve, reject) => {
+    const run = (n) => {
+      const id = "run-000" + n;
+      const at = "2026-01-0" + n + "T10:00:00.000Z";
+      const raster = "artifact-" + id + "-raster-bin";
+      return {
+        run: {
+          id, scenario_id: "default", standard_id: "rls19-road",
+          version: "2019", status: "completed", started_at: at,
+          finished_at: at, log_path: id + "/run.log",
+          artifacts: [{ id: raster, kind: "run.result.raster_binary",
+                        path: raster, created_at: at }],
+        },
+        log: { run_id: id, lines: [] },
+        artifacts: { [raster]: { kind: "run.result.raster_binary",
+          mimeType: "application/octet-stream", encoding: "binary",
+          value: null } },
+      };
+    };
+    // Random, because Chromium compresses what it stores.
+    const noise = (size) => {
+      const bytes = new Uint8Array(size);
+      for (let i = 0; i < bytes.length; i += 65536) {
+        crypto.getRandomValues(bytes.subarray(i, i + 65536));
+      }
+      return bytes.buffer;
+    };
+    const open = indexedDB.open("aconiq-browser", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("documents");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("documents", "readwrite");
+      const store = tx.objectStore("documents");
+      store.put({ version: 1, state: { runs: [run(2), run(1)],
+        runHighWaterMark: 2 } }, "backend-state");
+      store.put(noise(${String(oldest)}), "artifact-bytes:artifact-run-0001-raster-bin");
+      store.put(noise(${String(newest)}), "artifact-bytes:artifact-run-0002-raster-bin");
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+  })`);
+}
+
+/** What the database holds: its run ids, and the ids of runs with a raster. */
+async function stored(
+  page: Page,
+): Promise<{ runs: string[]; bytes: string[] }> {
+  return page.evaluate(`new Promise((resolve, reject) => {
+    const open = indexedDB.open("aconiq-browser");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction(["documents", "runs"]);
+      const runs = tx.objectStore("runs").getAllKeys();
+      const keys = tx.objectStore("documents").getAllKeys();
+      tx.oncomplete = () => {
+        open.result.close();
+        resolve({
+          runs: runs.result,
+          bytes: keys.result.flatMap((k) => /run-\\d+/.exec(k) ?? []),
+        });
+      };
+    };
+  })`);
+}
+
+async function importScene(page: Page): Promise<void> {
+  await page.goto(appPath("/import"));
+  await waitForPage(page);
+  await page.setInputFiles('input[type="file"]', {
+    name: "scene.geojson",
+    mimeType: "application/geo+json",
+    buffer: Buffer.from(JSON.stringify(SCENE)),
+  });
+  await page.getByRole("button", { name: /^Import \d+ /i }).click();
+}
+
+async function startRun(page: Page): Promise<void> {
+  await navLink(page, message("en", "nav_run")).click();
+  await waitForPage(page);
+  await page
+    .getByRole("button", { name: message("en", "action_new_run") })
+    .click();
+  const start = page.getByRole("button", {
+    name: message("en", "action_start_run"),
+  });
+  await expect(start).toBeEnabled({ timeout: 15_000 });
+  await start.click();
+}
+
+test.describe("Stored runs", () => {
+  test("runs of the previous version move to their own records", async ({
+    page,
+  }) => {
+    await useLocale(page, "en");
+    await seedOldRuns(page, { oldest: 1000, newest: 1000, full: false });
+
+    await page.goto(appPath("/run"));
+    await waitForPage(page);
+
+    for (const id of ["run-0001", "run-0002"]) {
+      await expect(page.getByText(id).first()).toBeVisible();
+    }
+    await expect
+      .poll(() => stored(page))
+      .toEqual({
+        runs: ["run-0001", "run-0002"],
+        bytes: ["run-0001", "run-0002"],
+      });
+  });
+
+  test("a full disk costs the oldest run, not the new one", async ({
+    page,
+  }) => {
+    await useLocale(page, "en");
+    await seedOldRuns(page, { oldest: 3e6, newest: 1e6, full: true });
+    await importScene(page);
+
+    await startRun(page);
+
+    await expect(page.getByRole("dialog")).toBeHidden({ timeout: 15_000 });
+    expect(await stored(page)).toEqual({
+      runs: ["run-0002", "run-0003"],
+      bytes: ["run-0002", "run-0003"],
+    });
+  });
+
+  test("a run too large for the disk costs no stored run", async ({ page }) => {
+    await useLocale(page, "en");
+    await seedOldRuns(page, { oldest: 70_000, newest: 3e6, full: true });
+    await importScene(page);
+
+    await startRun(page);
+
+    await expect(
+      page.getByText(/could not be stored: the browser's storage quota/),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(await stored(page)).toEqual({
+      runs: ["run-0001", "run-0002"],
+      bytes: ["run-0001", "run-0002"],
+    });
+  });
+});

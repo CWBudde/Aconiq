@@ -83,14 +83,16 @@ import type {
 } from "@/wasm/types";
 import {
   BrowserStorageError,
-  deleteArtifactBytes,
+  commitChange,
   isBrowserStorageError,
-  listArtifactBytesIDs,
   loadArtifactBytes,
-  loadPersistedState,
-  saveArtifactBytes,
-  savePersistedState,
-  savePersistedStateForgetting,
+  loadContents,
+  migrateDocument,
+} from "./browser-storage";
+import type {
+  DocumentMigration,
+  RunRecord,
+  StoredContents,
 } from "./browser-storage";
 
 /**
@@ -100,12 +102,13 @@ import {
  */
 const LEGACY_STORAGE_KEY = "aconiq.browser_backend.v1";
 /**
- * The shape of the persisted document is `{ version, state }`. Bump the
- * version when `BrowserBackendState` changes incompatibly, and teach
- * `decodePersisted` the old shape or let it start fresh — a document at an
- * unknown version is never guessed at.
+ * The persisted document is `{ version, state }`, where `state` describes the
+ * project; each run is a record of its own beside it. Bump the version when the
+ * document changes incompatibly — one at an unknown version is never guessed at.
  */
-export const PERSISTED_STATE_VERSION = 1;
+export const PERSISTED_STATE_VERSION = 2;
+/** The version whose document also held every run, in `state.runs`. */
+const RUNS_IN_DOCUMENT_VERSION = 1;
 /**
  * Runs kept per browser profile, newest first. Every run stores its receiver
  * table twice (JSON and CSV) plus an export bundle on request, so an unbounded
@@ -134,10 +137,8 @@ const CRS_NOT_RECORDED = "CRS not recorded";
  *
  * `encoding` says how `value` is to be read: a `json` value is the decoded
  * object, a `text` value is the string, and a `binary` value is **not here at
- * all** — the bytes live under their own IndexedDB key
- * (`browser-storage.saveArtifactBytes`) and `value` is null. The document is
- * written whole on every change, so a raster binary inside it would be
- * structured-cloned, runs and all, on every save.
+ * all** — the bytes live under their own IndexedDB key and `value` is null, so
+ * reading a run does not read its raster (see `browser-storage`).
  */
 type StoredArtifactContent = {
   mimeType: string;
@@ -162,21 +163,17 @@ type BrowserBackendState = {
    * stored. Run ids are minted from this and never from the stored list — see
    * `nextRunID`.
    *
-   * Added without bumping `PERSISTED_STATE_VERSION`, deliberately. A document
-   * written before this field existed simply lacks it, and `decodeState`
-   * derives it; a bump would instead make an older build read the new document
-   * as corrupt and throw the user's twenty runs away, which is a worse trade
-   * than the one it would be protecting against.
-   *
-   * What the missing bump does cost is named rather than hidden: an older
-   * build ignores this field, so after a newer build has deleted the
-   * highest-numbered run, that older build mints the next id from the
-   * surviving list and reuses the deleted one. It takes a stale tab against a
-   * newer document to reach — the app ships as one bundle, so "an older build"
-   * is not a supported configuration — and it costs a colliding id, where the
-   * bump costs every run in the document.
+   * A document written before this field existed lacks it, and `decodeState`
+   * derives it from the runs.
    */
   runHighWaterMark: number;
+  /**
+   * Why the runs of an older build are still where that build kept them. Set
+   * only when moving them failed; see `moveRuns`. They are listed and can be
+   * opened, but nothing can be stored until they have moved: a document written
+   * beside them would take the place of the only copy.
+   */
+  notMoved?: Error;
 };
 
 type OverpassPoint = {
@@ -277,10 +274,12 @@ function decodeState(value: unknown): BrowserBackendState {
     projectName: text("projectName", defaults.projectName),
     projectPath: text("projectPath", defaults.projectPath),
     runs,
-    runHighWaterMark:
+    runHighWaterMark: Math.max(
       typeof storedMark === "number" && Number.isInteger(storedMark)
-        ? Math.max(storedMark, highestRunIndex(runs))
-        : highestRunIndex(runs),
+        ? storedMark
+        : 0,
+      highestRunIndex(runs.map((entry) => entry.run.id)),
+    ),
   };
 }
 
@@ -289,16 +288,13 @@ function decodeState(value: unknown): BrowserBackendState {
  *
  * Browser mode used to store `run.result.raster_binary` as `text` whose value
  * was the run's SHA-256 hex string — 64 characters where a float64 array
- * belongs. Those records are still in the store and `PERSISTED_STATE_VERSION`
- * deliberately did not move for the change: a bump makes an older document
- * unreadable and throws twenty runs away, where the cost here is one raster
- * that was never really stored.
+ * belongs. Those runs are still in the store: the cost here is one raster that
+ * was never really stored, and not worth a run.
  *
- * What the missing bump would otherwise cost is the reason this exists.
  * `getArtifactContent` reads bytes only for `encoding === "binary"`, so such an
  * artifact would hand a caller asking for an `ArrayBuffer` a digest string that
  * decodes as a raster of nothing. Relabelling it puts it on the path that
- * already covers a document and a byte store that disagree, and it says so:
+ * already covers a run and a byte store that disagree, and it says so:
  * "declares binary content, but its bytes are not stored". The run's other
  * artifacts — receiver table, sidecar, summary — are untouched and still open.
  */
@@ -312,11 +308,11 @@ function markLegacyRasterBytesMissing(storedRun: StoredRun): void {
   }
 }
 
-/** The largest `run-NNNN` index among the stored runs, or 0. */
-function highestRunIndex(runs: StoredRun[]): number {
+/** The largest `run-NNNN` index among these run ids, or 0. */
+function highestRunIndex(ids: readonly string[]): number {
   let highest = 0;
-  for (const entry of runs) {
-    const match = /^run-(\d+)$/.exec(entry.run.id);
+  for (const id of ids) {
+    const match = /^run-(\d+)$/.exec(id);
     if (match?.[1] !== undefined) {
       highest = Math.max(highest, Number.parseInt(match[1], 10));
     }
@@ -324,29 +320,41 @@ function highestRunIndex(runs: StoredRun[]): number {
   return highest;
 }
 
-function decodePersisted(value: unknown): BrowserBackendState {
-  if (!isRecord(value)) {
-    throw new BrowserStorageError(
-      "corrupt",
-      "Stored browser-mode document is not an object",
-    );
-  }
-  if (value["version"] !== PERSISTED_STATE_VERSION) {
-    throw new BrowserStorageError(
-      "corrupt",
-      `Stored browser-mode document has version ${String(value["version"])}, expected ${String(PERSISTED_STATE_VERSION)}`,
-    );
-  }
-  return decodeState(value["state"]);
+function newestFirst(a: StoredRun, b: StoredRun): number {
+  return b.run.started_at.localeCompare(a.run.started_at);
 }
 
-/**
- * Copies the pre-IndexedDB localStorage document across, once. A copy that
- * cannot be written stays in localStorage and is offered again on the next
- * load; a copy that cannot be read is left alone too, so nothing is destroyed
- * on the way.
- */
-async function migrateLegacyState(): Promise<BrowserBackendState | null> {
+/** The document that goes beside the run records. */
+function documentOf(current: BrowserBackendState) {
+  const { projectId, projectName, projectPath, runHighWaterMark } = current;
+  return {
+    version: PERSISTED_STATE_VERSION,
+    state: { projectId, projectName, projectPath, runHighWaterMark },
+  };
+}
+
+function recordOf(storedRun: StoredRun): RunRecord {
+  return {
+    id: storedRun.run.id,
+    revision: crypto.randomUUID(),
+    value: storedRun,
+  };
+}
+
+/** The state in a document that still holds its runs, or `null`. */
+function readRunsInDocument(document: unknown): BrowserBackendState | null {
+  if (
+    !isRecord(document) ||
+    document["version"] !== RUNS_IN_DOCUMENT_VERSION ||
+    !isRecord(document["state"])
+  ) {
+    return null;
+  }
+  return decodeState(document["state"]);
+}
+
+/** The state left in localStorage by the first builds, or `null`. */
+function readLocalStorage(): BrowserBackendState | null {
   let raw: string | null;
   try {
     raw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
@@ -354,10 +362,8 @@ async function migrateLegacyState(): Promise<BrowserBackendState | null> {
     return null;
   }
   if (raw === null) return null;
-  let legacy: BrowserBackendState;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    legacy = decodeState(parsed);
+    return decodeState(JSON.parse(raw));
   } catch (error) {
     console.warn(
       "Ignoring unreadable browser-mode runs left in localStorage",
@@ -365,112 +371,131 @@ async function migrateLegacyState(): Promise<BrowserBackendState | null> {
     );
     return null;
   }
-  try {
-    await savePersistedState({
-      version: PERSISTED_STATE_VERSION,
-      state: legacy,
-    });
-    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
-  } catch (error) {
-    console.warn(
-      "Browser-mode runs could not be moved from localStorage to IndexedDB; keeping the localStorage copy",
-      error,
-    );
-  }
-  return legacy;
+}
+
+/** The state of an older build that `contents` still waits to have moved. */
+function readUnmoved(contents: StoredContents): BrowserBackendState | null {
+  return contents.document === null && contents.runs.length === 0
+    ? readLocalStorage()
+    : readRunsInDocument(contents.document);
 }
 
 /**
- * Where a loaded state came from.
+ * Gives every run of an older build its own record, leaving out `excluded`.
  *
- * Three of these yield a state with `runs: []` and used to be
- * indistinguishable, which was fine while every caller only wanted the state.
- * The byte sweep wants the opposite: it needs to know that the empty list is
- * the *whole truth about the store*, because it deletes every byte record the
- * list does not name. After `corrupt` or `unavailable` the list is not that —
- * the document is deliberately left in place in both cases (see `loadState`),
- * so what it names is unknown, and unknown is not "nothing".
+ * All of them move in one transaction or none does. The old copy is only
+ * removed with the new one stored, so a failure costs nothing: the runs stay
+ * where they are and the next load tries again. Two tabs may both get here; the
+ * second finds the document already converted and changes nothing.
  *
- * `empty` is swept: nothing is stored, so nothing can name a record. The
- * localStorage migration that runs on this branch cannot change that — the
- * runs it brings across never had bytes in the byte store, and
- * `markLegacyRasterBytesMissing` is the code that says so.
+ * Moving needs room for a second copy, as every save did while the runs were in
+ * the document. `excluded` is the way out when there is none: a deleted or
+ * evicted run is left behind, and its raster goes with the old document.
  */
-type StateOrigin = "stored" | "empty" | "corrupt" | "unavailable";
+async function moveRuns(excluded: readonly string[] = []): Promise<void> {
+  const local = readLocalStorage();
+  const moved = { local: false };
+  await migrateDocument((document): DocumentMigration | null => {
+    const old = document === null ? local : readRunsInDocument(document);
+    if (old === null) return null;
+    moved.local = document === null;
+    const runs = old.runs.filter((entry) => !excluded.includes(entry.run.id));
+    return {
+      document: documentOf(old),
+      runs: runs.map(recordOf),
+      named: binaryArtifactIDs(runs),
+    };
+  });
+  if (moved.local) window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+}
+
+/** Makes a state of what the store holds, and remembers the records. */
+function decodeContents(contents: StoredContents): BrowserBackendState {
+  records = new Map(contents.runs.map((record) => [record.id, record]));
+  const { document } = contents;
+  let project: Record<string, unknown> = {};
+  if (
+    isRecord(document) &&
+    document["version"] === PERSISTED_STATE_VERSION &&
+    isRecord(document["state"])
+  ) {
+    project = document["state"];
+  } else if (document !== null) {
+    console.warn(
+      "Ignoring an unreadable browser-mode project document; the next completed run replaces it",
+    );
+  }
+  const decoded = decodeState({
+    ...project,
+    runs: contents.runs.map((record) => record.value),
+  });
+  decoded.runs.sort(newestFirst);
+  // The ids of every record, not of the decoded runs: one this build cannot
+  // read stays stored, and its id must not be handed out again.
+  decoded.runHighWaterMark = Math.max(
+    decoded.runHighWaterMark,
+    highestRunIndex([...records.keys()]),
+  );
+  return decoded;
+}
 
 /**
- * A state and the fact about the store that produced it.
- *
- * Returned as a pair rather than recorded in a module-scope flag on purpose.
- * A flag is a second place the truth lives and is only right until the next
- * load: the sweep would then be reading the origin of *some* load, not of the
- * load whose run list it is about to delete against. It would also have to be
- * reset in `resetBrowserBackendForTests`, and a reset someone forgets makes
- * tests depend on their order rather than fail.
- */
-type LoadedState = {
-  state: BrowserBackendState;
-  origin: StateOrigin;
-};
-
-/**
- * A corrupt or unavailable store never blocks the UI: the backend starts
- * fresh in memory and warns. The corrupt document is left in place until the
- * next successful write replaces it, so a bug in the guard cannot erase data
- * a later build could still have read. An unavailable IndexedDB also means
- * the legacy localStorage document is not consulted: the session runs in
- * memory, and the migration waits for a browser that can hold its result.
+ * Reads the store. Nothing it finds blocks the UI: an unreadable document is
+ * left in place until the next successful write replaces it, and a store that
+ * is not available means the session runs in memory.
  *
  * `whenUnavailable` is what an unavailable store yields: a fresh state on the
  * first load, the copy already in memory on a reload.
  */
 async function loadState(
   whenUnavailable: () => BrowserBackendState = initialState,
-): Promise<LoadedState> {
-  let stored: unknown;
+): Promise<BrowserBackendState> {
+  let unmoved: BrowserBackendState | null = null;
   try {
-    stored = await loadPersistedState();
+    let contents = await loadContents(records);
+    unmoved = readUnmoved(contents);
+    if (unmoved !== null) {
+      await moveRuns();
+      contents = await loadContents(records);
+    }
+    return decodeContents(contents);
   } catch (error) {
+    if (unmoved !== null) {
+      console.warn(
+        "Browser-mode runs of an older version could not be moved to their own records; they stay where they are",
+        error,
+      );
+      return {
+        ...unmoved,
+        notMoved: error instanceof Error ? error : new Error(String(error)),
+      };
+    }
     console.warn(
       "Browser-mode runs cannot be persisted in this browser; they will be kept in memory for this session only",
       error,
     );
-    return { state: whenUnavailable(), origin: "unavailable" };
-  }
-  if (stored === null) {
-    return {
-      state: (await migrateLegacyState()) ?? initialState(),
-      origin: "empty",
-    };
-  }
-  try {
-    return { state: decodePersisted(stored), origin: "stored" };
-  } catch (error) {
-    console.warn(
-      "Ignoring unreadable stored browser-mode runs; the next completed run replaces them",
-      error,
-    );
-    return { state: initialState(), origin: "corrupt" };
+    return whenUnavailable();
   }
 }
 
 /**
  * In-memory copy of the persisted state. Reads serve this cache: every async
- * read awaits `ensureLoaded()`, and `persist()` updates the copy before the
- * store, so a read is never behind what the UI was just told. Writes do not
- * trust it: the store is shared by every tab of the origin, so a write first
- * calls `reloadState()` and merges into what the store holds now — a run
- * another tab completed since this tab loaded is kept, not overwritten.
+ * read awaits `ensureLoaded()`. Writes do not trust it: the store is shared by
+ * every tab of the origin, so a write first calls `reloadState()` and works on
+ * what the store holds now — a run another tab completed since this tab loaded
+ * is counted, not overlooked.
  */
 let state: BrowserBackendState | null = null;
 let loadPromise: Promise<BrowserBackendState> | null = null;
+/** The run records as last read or written, so a reload reads only new ones. */
+let records = new Map<string, RunRecord>();
 
 function ensureLoaded(): Promise<BrowserBackendState> {
   if (state !== null) return Promise.resolve(state);
   loadPromise ??= loadState().then(
     (loaded) => {
-      state = loaded.state;
-      return loaded.state;
+      state = loaded;
+      return loaded;
     },
     (error: unknown) => {
       loadPromise = null;
@@ -482,183 +507,147 @@ function ensureLoaded(): Promise<BrowserBackendState> {
 
 /**
  * Re-reads the store and replaces the cache with it. An unavailable store
- * keeps the in-memory copy — the session is memory-only, as `loadState`
- * documents — and an unreadable document yields a fresh state, as on first
- * load: the write that follows replaces it. A run that could not be stored
- * earlier (quota) lives only in the cache, so it stays viewable until the next
- * write reloads; the error the user saw already says it is not kept.
+ * keeps the in-memory copy, as `loadState` documents. A run that could not be
+ * stored earlier (quota) lives only in the cache, so it stays viewable until
+ * the next write reloads; the error the user saw already says it is not kept.
  */
 async function reloadState(): Promise<BrowserBackendState> {
-  return (await reloadStateWithOrigin()).state;
-}
-
-/**
- * `reloadState` for the one caller that needs to know *why* the state looks
- * the way it does — the byte sweep, which reads an empty run list as licence
- * to delete and must not read a failed load that way.
- */
-async function reloadStateWithOrigin(): Promise<LoadedState> {
   const cached = await ensureLoaded();
-  const fresh = await loadState(() => cached);
-  state = fresh.state;
-  return fresh;
+  state = await loadState(() => cached);
+  return state;
 }
 
 const STORE_LOCK_NAME = "aconiq-browser-backend";
 
 /**
- * Serialises writers across tabs. IndexedDB is shared by every tab of the
- * origin, but the document is written whole, so two tabs writing at once
- * would still race: both reload, both merge their own run, the second write
- * wins and the first run is gone. The Web Locks API is origin-wide, so a
- * request under one name queues behind every other tab's writer.
+ * Serialises writers across tabs. A run's id is minted from what the store
+ * holds before the run computes, so two tabs computing at once would mint the
+ * same one and the second would replace the first's run. The Web Locks API is
+ * origin-wide: a request under one name queues behind every other tab's writer.
  *
  * Where `navigator.locks` is missing (jsdom, older Safari) the callback runs
- * unlocked. `reloadState()` before every write still guarantees that
- * *sequential* cross-tab writes never drop each other's runs; only writes
- * that truly overlap can collide.
+ * unlocked. `reloadState()` before every write still keeps *sequential* runs
+ * apart; only runs that truly overlap can collide.
  */
 async function withStoreLock<T>(fn: () => Promise<T>): Promise<T> {
   // lib.dom declares `locks` as always present; the browsers above disagree.
   const locks = navigator.locks as LockManager | undefined;
-  // No lock, no sweep. The unlocked fallback is survivable for the writes
-  // themselves — `reloadState()` before each one keeps *sequential* cross-tab
-  // writes from dropping each other's runs — but it is not survivable for the
-  // sweep, and the difference is which way the damage runs. A lost write can
-  // be repeated; a deleted raster cannot. `sweptOrphanedBytes` is per module,
-  // so it says nothing about the other tab: without an origin-wide lock,
-  // tab B's first writer can list the bytes tab A has written but not yet
-  // named and delete them, leaving tab A's run pointing at nothing. Skipping
-  // costs an orphaned record its quota until a browser that has the API
-  // clears it, which is the cheaper of the two failures by a wide margin.
   if (locks === undefined) return fn();
-  // The sweep goes here rather than at each of the three call sites because
-  // this is the one place that already holds what it needs, and a fourth
-  // writer added later gets it without being told. It runs *before* `fn`:
-  // `startRun`'s quota retry deliberately leaves bytes under a document that
-  // does not yet name them, and a sweep after the body would reclaim the
-  // raster of the run that body just stored.
-  return locks.request(STORE_LOCK_NAME, async () => {
-    await sweepOrphanedArtifactBytes();
-    return fn();
-  });
+  return locks.request(STORE_LOCK_NAME, fn);
 }
 
-/**
- * Whether this session has already looked for byte records nothing names.
- *
- * Once per session, not once per write. Every deliberate path — the run cap,
- * eviction, `deleteRun`, `startRun` when its own persist fails — deletes the
- * records it orphaned, because each of those callers knows which ids it
- * dropped. What none of them covers is a tab closed between
- * `saveArtifactBytes` and the document write: nobody ever knew that record
- * existed, and before this only `clearPersistedState` removed it.
- */
-let sweptOrphanedBytes = false;
+/** The bytes of a run's binary artifacts, by artifact id. */
+type RunBytes = ReadonlyMap<string, ArrayBuffer>;
 
 /**
- * Deletes byte records the stored document does not name.
- *
- * Runs under `withStoreLock`, which is not decoration: `startRun` holds that
- * lock across its byte write and its document write, and in between the bytes
- * are stored under a document that has yet to name them. A sweep that did not
- * take the lock would see exactly that record and delete the raster of a run
- * another tab is halfway through storing.
- *
- * It refuses to run on a state it did not read out of the store. `corrupt`
- * and `unavailable` both leave the document in place deliberately — see
- * `loadState` — so the run list they yield is empty for want of an answer,
- * not because the store holds no runs, and deleting every record it fails to
- * name would throw away the rasters of the runs that document still holds.
- *
- * Run entries `decodeState` rejected are swept, and that is a choice rather
- * than an oversight: such an entry is absent from every decoded state and the
- * next write drops it from the document too, so nothing will ever name its
- * bytes again.
+ * Commits one run with its bytes, and the removal of the runs the cap drops for
+ * it. The cache follows only once the store has it.
  */
-async function sweepOrphanedArtifactBytes(): Promise<void> {
-  if (sweptOrphanedBytes) return;
-  // Set before the first await, not after the work: a sweep that fails is a
-  // sweep that must not be retried on every subsequent write.
-  sweptOrphanedBytes = true;
-
-  let loaded: LoadedState;
-  try {
-    loaded = await reloadStateWithOrigin();
-  } catch {
-    // `ensureLoaded` rejected; the session has no state to compare against.
-    return;
-  }
-  if (loaded.origin === "corrupt" || loaded.origin === "unavailable") return;
-
-  let storedIds: string[];
-  try {
-    storedIds = await listArtifactBytesIDs();
-  } catch {
-    // Reading the key space is the whole sweep. A store that cannot answer
-    // leaves the records where they are, which is where they already were.
-    return;
-  }
-  const named = new Set(binaryArtifactIDs(loaded.state.runs));
-  const orphans = storedIds.filter((artifactId) => !named.has(artifactId));
-  if (orphans.length === 0) return;
-  try {
-    await deleteArtifactBytes(orphans);
-  } catch {
-    // Awaited, unlike `forgetArtifactBytes`, so the delete cannot overlap the
-    // write this lock is held for — but still not worth failing that write
-    // over: an orphaned record costs quota, not correctness.
-  }
-}
-
-/**
- * Writes the document, and in the same transaction removes the byte records
- * `dropped` took with it.
- *
- * One transaction, not two, because the pair is one change. Splitting them
- * forces a choice with no good answer: delete first and a failed write leaves a
- * retained run whose raster is gone, delete second and the eviction that exists
- * to make room retries while the room is still occupied. IndexedDB commits both
- * or neither, so neither half can be observed alone.
- */
-async function persist(pending: PendingState): Promise<void> {
-  state = pending.state;
-  await savePersistedStateForgetting(
-    { version: PERSISTED_STATE_VERSION, state: pending.state },
-    binaryArtifactIDs(pending.dropped),
+async function commitRun(
+  { state: next, dropped }: PendingState,
+  storedRun: StoredRun,
+  bytes: RunBytes,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (next.notMoved !== undefined) throw next.notMoved;
+  const record = recordOf(storedRun);
+  await commitChange(
+    {
+      document: documentOf(next),
+      put: [record],
+      bytes,
+      remove: dropped.map((entry) => entry.run.id),
+      forget: binaryArtifactIDs(dropped),
+    },
+    signal,
   );
+  for (const entry of dropped) records.delete(entry.run.id);
+  records.set(record.id, record);
+  state = next;
+}
+
+/** Removes a run and its bytes from the store, and answers what is left. */
+async function removeRun(
+  current: BrowserBackendState,
+  storedRun: StoredRun,
+): Promise<BrowserBackendState> {
+  const { id } = storedRun.run;
+  if (current.notMoved !== undefined) {
+    await moveRuns([id]);
+    return reloadState();
+  }
+  // No document: the mark was stored with the run it counts, and on a full disk
+  // a delete goes through where even a small write may not.
+  await commitChange({ remove: [id], forget: binaryArtifactIDs([storedRun]) });
+  records.delete(id);
+  state = {
+    ...current,
+    runs: current.runs.filter((entry) => entry.run.id !== id),
+  };
+  return state;
 }
 
 /**
  * Stores a new or updated run, merged into what the store holds *now* — never
- * into this tab's cache, which may predate another tab's runs. On a quota
- * failure the oldest *other* run is evicted and the write retried once; if
- * that still fails the run stays in memory — its results remain viewable for
+ * into this tab's cache, which may predate another tab's runs.
+ *
+ * On a quota failure the oldest *other* run is evicted and the write retried,
+ * unless that run is too small to make the room. The eviction has to commit on
+ * its own, because a transaction is not given the space it frees itself (see
+ * `browser-storage`). If the retry fails too, the evicted run is put back into
+ * the space it left: a run that could not be stored must not cost one that was.
+ *
+ * A run that is not stored stays in memory — its results remain viewable for
  * this session — and the caller gets an error whose message says so, because
  * the computation has already succeeded and the dialogs render
- * `error.message`.
+ * `error.message`. A cancelled one leaves nothing.
  */
 async function persistRun(
   storedRun: StoredRun,
   what: "run" | "export",
+  bytes: RunBytes = new Map(),
+  signal?: AbortSignal,
 ): Promise<void> {
-  const next = setRun(await reloadState(), storedRun);
+  const before = await reloadState();
+  const next = setRun(before, storedRun);
   try {
-    await persist(next);
+    await commitRun(next, storedRun, bytes, signal);
     return;
   } catch (error) {
+    if (runAbandoned(signal)) throw cancelledBeforeSaving();
+    state = next.state;
     if (!isBrowserStorageError(error, "quota")) throw storeFailure(what, error);
   }
-  const evicted = evictOldestRun(next, storedRun.run.id);
-  if (evicted !== null) {
+
+  const victim = oldestOtherRun(before, storedRun.run.id);
+  const victimBytes =
+    victim === null
+      ? new Map<string, ArrayBuffer>()
+      : await loadRunBytes(victim);
+  if (
+    victim !== null &&
+    sizeOf(victim, victimBytes) >=
+      Math.max(MIN_EVICTED_BYTES, sizeOf(storedRun, bytes) / 2)
+  ) {
+    let left: BrowserBackendState;
     try {
-      await persist(evicted);
+      left = await removeRun(before, victim);
+    } catch (error) {
+      state = next.state;
+      throw storeFailure(what, error);
+    }
+    try {
+      await commitIntoFreedSpace(
+        setRun(left, storedRun),
+        storedRun,
+        bytes,
+        signal,
+      );
       return;
     } catch (error) {
-      // The eviction never reached the store, so it must not reach the list
-      // either — whatever the retry failed with: the user would see a run
-      // vanish alongside an error about a different one.
-      state = next.state;
+      const restored = await putBack(left, victim, victimBytes);
+      if (runAbandoned(signal)) throw cancelledBeforeSaving();
+      state = setRun(restored, storedRun).state;
       if (!isBrowserStorageError(error, "quota")) {
         throw storeFailure(what, error);
       }
@@ -668,6 +657,70 @@ async function persistRun(
     "quota",
     `The ${what} completed but could not be stored: the browser's storage quota is exhausted. Its results stay available only until the next run or export, or until this page is reloaded; older runs may need deleting to free space.`,
   );
+}
+
+/**
+ * The smallest run worth evicting. Chromium gives back the space of a small
+ * record only when it next compacts its files, which is too late for the write
+ * that needs it, and too late to put the record back.
+ */
+const MIN_EVICTED_BYTES = 256 * 1024;
+/** How long Chromium takes to give back the space of a larger one. */
+const SPACE_RETURN_MS = 300;
+
+/** Roughly what a run takes in the store. */
+function sizeOf(storedRun: StoredRun, bytes: RunBytes): number {
+  let size = 0;
+  for (const buffer of bytes.values()) size += buffer.byteLength;
+  for (const { value } of Object.values(storedRun.artifacts)) {
+    size +=
+      typeof value === "string" ? value.length : JSON.stringify(value).length;
+  }
+  return size;
+}
+
+/** `commitRun` after an eviction: tried again once the space has come back. */
+async function commitIntoFreedSpace(
+  ...args: Parameters<typeof commitRun>
+): Promise<void> {
+  try {
+    await commitRun(...args);
+  } catch (error) {
+    if (!isBrowserStorageError(error, "quota")) throw error;
+    await new Promise((resolve) => setTimeout(resolve, SPACE_RETURN_MS));
+    await commitRun(...args);
+  }
+}
+
+/** Stores an evicted run again; answers the state the store is left in. */
+async function putBack(
+  left: BrowserBackendState,
+  victim: StoredRun,
+  bytes: RunBytes,
+): Promise<BrowserBackendState> {
+  const restored = setRun(left, victim);
+  try {
+    await commitIntoFreedSpace(restored, victim, bytes);
+    return restored.state;
+  } catch (error) {
+    console.warn(
+      `Run ${victim.run.id} was removed to make room and could not be stored again`,
+      error,
+    );
+    state = left;
+    return left;
+  }
+}
+
+async function loadRunBytes(
+  storedRun: StoredRun,
+): Promise<Map<string, ArrayBuffer>> {
+  const bytes = new Map<string, ArrayBuffer>();
+  for (const artifactId of binaryArtifactIDs([storedRun])) {
+    const stored = await loadArtifactBytes(artifactId);
+    if (stored !== null) bytes.set(artifactId, stored);
+  }
+  return bytes;
 }
 
 function storeFailure(what: "run" | "export", error: unknown): Error {
@@ -681,107 +734,26 @@ function storeFailure(what: "run" | "export", error: unknown): Error {
   );
 }
 
-/**
- * Stores a run's raster bytes, evicting the oldest run once when the quota is
- * exhausted.
- *
- * The retry runs the opposite way round from `persistRun`'s, and has to.
- * Eviction frees space by *writing a document* — a shorter run list, with the
- * dropped run's bytes removed in the same transaction — and this write happens
- * before there is any document change to pair it with. So the order here is:
- * evict, then the bytes, then (back in the caller) the document naming them.
- *
- * That order puts an intermediate state on disk: bytes stored under a document
- * that does not yet name them. It is deliberate, and it is precisely what
- * `sweepOrphanedArtifactBytes` reclaims — the two were written together
- * because neither is safe alone.
- */
-async function saveRasterBytes(
-  artifactId: string,
-  bytes: ArrayBuffer,
-  keepRunId: string,
-): Promise<void> {
-  try {
-    await saveArtifactBytes(artifactId, bytes);
-    return;
-  } catch (error) {
-    if (!isBrowserStorageError(error, "quota")) {
-      throw storeFailure("run", error);
-    }
-    const current = await reloadState();
-    // The run being written is not in the stored document yet, so there is no
-    // pending change to carry: whatever eviction drops, it drops on its own.
-    const evicted = evictOldestRun({ state: current, dropped: [] }, keepRunId);
-    if (evicted === null) {
-      // Nothing to evict, so there is no space to retry into and no second
-      // attempt to make. What is left in reach is the wording: this reads like
-      // every other storage failure, and the dialogs render `error.message`.
-      throw storeFailure("run", error);
-    }
-    try {
-      await persist(evicted);
-    } catch (evictionError) {
-      // The eviction never reached the store, so it must not reach the run
-      // list either — the user would see a run vanish alongside an error about
-      // a different one. `persistRun` restores it for the same reason.
-      state = current;
-      throw storeFailure("run", evictionError);
-    }
-  }
-
-  // Into the space the eviction just freed. A failure here leaves the eviction
-  // standing: it committed, and the victim's raster went with it in the same
-  // transaction, so there is nothing left to put back.
-  try {
-    await saveArtifactBytes(artifactId, bytes);
-  } catch (error) {
-    throw storeFailure("run", error);
-  }
-}
-
-/**
- * A state the caller has yet to commit, and the runs committing it drops.
- *
- * The two travel together because the byte records are keyed outside the
- * document: deleting them is only safe once the document that stopped naming
- * those runs is on disk. A write that fails leaves the old document in place,
- * still naming them.
- */
+/** A state the caller has yet to commit, and the runs committing it drops. */
 type PendingState = {
   state: BrowserBackendState;
   dropped: StoredRun[];
 };
 
-/**
- * Drops the oldest run other than `keepId`; `null` when there is none.
- *
- * Carries the victim forward rather than deleting its bytes: eviction exists to
- * free quota, and the raster is the largest thing a run owns, so `persist`
- * removes the two together. Dropping the document entry alone would evict a run
- * and reclaim almost nothing.
- */
-function evictOldestRun(
-  current: PendingState,
+/** The oldest run other than `keepId`; `null` when there is none. */
+function oldestOtherRun(
+  current: BrowserBackendState,
   keepId: string,
-): PendingState | null {
-  // `setRun` keeps the list newest first, so the victim is the last entry
-  // that is not the run being written.
-  const runs = [...current.state.runs];
-  for (let index = runs.length - 1; index >= 0; index -= 1) {
-    const victim = runs[index];
-    if (victim === undefined || victim.run.id === keepId) continue;
-    runs.splice(index, 1);
-    return {
-      state: { ...current.state, runs },
-      // The retry writes the whole change again, so it carries what the first
-      // attempt would have dropped as well: that attempt committed nothing.
-      dropped: [...current.dropped, victim],
-    };
-  }
-  return null;
+): StoredRun | null {
+  return (
+    current.runs
+      .filter((entry) => entry.run.id !== keepId)
+      .sort(newestFirst)
+      .at(-1) ?? null
+  );
 }
 
-/** The ids of every artifact these runs keep outside the document. */
+/** The ids of every artifact these runs keep outside their records. */
 function binaryArtifactIDs(storedRuns: readonly StoredRun[]): string[] {
   return storedRuns.flatMap((storedRun) =>
     Object.entries(storedRun.artifacts)
@@ -791,37 +763,13 @@ function binaryArtifactIDs(storedRuns: readonly StoredRun[]): string[] {
 }
 
 /**
- * Deletes byte records no document will ever name.
- *
- * Only for bytes that are *already* unreachable — a run written before a
- * persist that then failed. Bytes a stored document is giving up travel with
- * that document's own write instead, through `persist`, so the two commit
- * together.
- *
- * Deliberately not awaited: nothing depends on the outcome, and a failure
- * leaves an orphan record rather than a broken run.
- */
-function forgetArtifactBytes(storedRuns: readonly StoredRun[]): void {
-  const binaryIds = binaryArtifactIDs(storedRuns);
-  if (binaryIds.length === 0) return;
-  void deleteArtifactBytes(binaryIds).catch(() => {
-    // An orphaned byte record costs quota, not correctness.
-  });
-}
-
-/**
  * Forgets the in-memory state so the next call loads from the store again.
- * The object-URL cache is deliberately kept: it is keyed by artifact id, and
- * an id never names two payloads, so a URL minted before the reset is still
- * right after it.
  */
 export function resetBrowserBackendForTests(): void {
   state = null;
   loadPromise = null;
+  records = new Map();
   receiverTransport = "grid";
-  // "Once per session" is module state like the cache above it, so a test
-  // that did not reset it would silently inherit the previous test's sweep.
-  sweptOrphanedBytes = false;
 }
 
 function nowISO(): string {
@@ -890,9 +838,8 @@ function findArtifact(
  * binary branch of `getArtifactContent` so the two cannot disagree about a
  * record that is not there.
  *
- * The bytes live beside the document, not in it. A missing record means the
- * document and the byte store disagree — a partial quota eviction, or a
- * document restored without them — and an empty buffer read as a raster is a
+ * The bytes live beside the run's record, not in it. A run without them is one
+ * from before rasters were stored as bytes, or a damaged store, and an empty buffer read as a raster is a
  * grid of zeroes, so it says so instead.
  */
 async function readArtifactBytes(artifactId: string): Promise<ArrayBuffer> {
@@ -917,7 +864,7 @@ function setRun(
     (entry) => entry.run.id !== storedRun.run.id,
   );
   nextRuns.push(storedRun);
-  nextRuns.sort((a, b) => b.run.started_at.localeCompare(a.run.started_at));
+  nextRuns.sort(newestFirst);
   const kept = nextRuns.slice(0, MAX_STORED_RUNS);
   return {
     state: {
@@ -927,13 +874,9 @@ function setRun(
       // real, and an eviction or a delete afterwards must not lower it.
       runHighWaterMark: Math.max(
         current.runHighWaterMark,
-        highestRunIndex([storedRun]),
+        highestRunIndex([storedRun.run.id]),
       ),
     },
-    // Whatever the cap drops takes its byte records with it — once this state
-    // is stored. They are keyed separately from the document, so trimming the
-    // list alone would leave the largest part of every run past the cap in the
-    // store forever.
     dropped: nextRuns.slice(MAX_STORED_RUNS),
   };
 }
@@ -1700,6 +1643,10 @@ function runAbandoned(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
+function cancelledBeforeSaving(): Error {
+  return cancelledRun("The run was cancelled before its results were saved");
+}
+
 function cancelledRun(message: string): Error {
   // Named like the kernel's own cancellation so `isRunCancelled` recognises it
   // and the UI shows the same neutral notice, whichever side noticed first.
@@ -1767,18 +1714,15 @@ async function computeRLS19Road(
     const basePath = `${DEFAULT_PROJECT_PATH}/runs/${runId}`;
 
     // The lock is held across this, and a rejection here — a cancel, most of
-    // all — releases it with nothing written: the bytes and the document both
-    // go in below, and the run id minted above is simply never used. The next
-    // run mints it again.
+    // all — releases it with nothing written, and the run id minted above is
+    // simply never used. The next run mints it again.
     const outputs = await computeOutputs(kernel, request, onProgress);
 
     // Cancelling once the compute has returned terminates a worker that is
     // already idle, so without this the run would go on to persist itself and
     // resolve successfully while the button the user just pressed still said
     // Cancel. Checked before the first write, so there is nothing to undo.
-    if (runAbandoned(signal)) {
-      throw cancelledRun("The run was cancelled before its results were saved");
-    }
+    if (runAbandoned(signal)) throw cancelledBeforeSaving();
 
     const receiverTable = buildReceiverTable(outputs, listed);
     const receiverCSV = buildReceiverTableCSV(receiverTable);
@@ -1992,33 +1936,14 @@ async function computeRLS19Road(
 
     const storedRun: StoredRun = { run, log, artifacts: artifactMap };
 
-    // The bytes go in first: a document referencing an artifact whose record
-    // is missing reads as a corrupted run, while a byte record no document
-    // names is merely orphaned.
-    await saveRasterBytes(rasterBinArtifact.id, rasterBinary, runId);
-
-    // The raster can be tens of megabytes, so the write above is wide enough
-    // to abort inside. Dropping the bytes leaves the same state the guard
-    // before them would have: no document names them, and `forgetArtifactBytes`
-    // is the path a failed persist already takes for exactly this reason.
-    if (runAbandoned(signal)) {
-      forgetArtifactBytes([storedRun]);
-
-      throw cancelledRun("The run was cancelled before its results were saved");
-    }
-
-    try {
-      await persistRun(storedRun, "run");
-    } catch (error) {
-      // Nothing else will ever find these. `forgetArtifactBytes` walks the
-      // runs the stored document holds, and a run whose persist failed is not
-      // one of them — the next `reloadState` drops it from memory too. Left
-      // behind, they would cost the origin a raster's worth of quota per
-      // failed run, permanently, and on the quota path that is the very
-      // resource that failed.
-      forgetArtifactBytes([storedRun]);
-      throw error;
-    }
+    // One transaction for the run and its raster, which can be tens of
+    // megabytes: a cancel while it is being written rolls both back.
+    await persistRun(
+      storedRun,
+      "run",
+      new Map([[rasterBinArtifact.id, rasterBinary]]),
+      signal,
+    );
 
     return run;
   });
@@ -2830,9 +2755,6 @@ out geom;`;
     // store is shared by every tab of the origin, so deleting out of this
     // tab's cache would drop whatever another tab has stored since.
     //
-    // Written through `persist`, which is what prunes the URL cache and
-    // revokes the deleted run's artifact object URLs. Bypassing it leaks them.
-    //
     // `runHighWaterMark` is untouched on purpose: it is the record of what has
     // been handed out, and deleting the newest run must not free its id.
     return withStoreLock(async () => {
@@ -2847,18 +2769,7 @@ out geom;`;
         // guard rather than a case anyone reaches.
         throw new Error(`Run ${runId} is still running`);
       }
-      await persist({
-        state: {
-          ...current,
-          runs: current.runs.filter((entry) => entry.run.id !== runId),
-        },
-        // The raster bytes are keyed outside the document, so removing the run
-        // from it reclaims nothing on its own: run, delete, repeat would fill
-        // the origin's quota with rasters no run names. In the same
-        // transaction, so a delete that does not commit still has a run with a
-        // readable raster.
-        dropped: [storedRun],
-      });
+      await removeRun(current, storedRun);
       // No paths and no surviving bundle: the export artifacts lived inside
       // the record just removed.
       return { runId, retainedPaths: [] };

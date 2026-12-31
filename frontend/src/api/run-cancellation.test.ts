@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserBackend, resetBrowserBackendForTests } from "./browser-backend";
 import { isRunCancelled } from "./backend";
 import * as storage from "./browser-storage";
+import { storedBytesIDs } from "./browser-storage-testing";
 import { useModelStore } from "@/model/model-store";
 import type { ModelFeature } from "@/model/types";
 import type {
@@ -254,14 +255,14 @@ describe("browserBackend.startRun cancellation", () => {
     // and `run_count` agrees, so the project does not report a run the list
     // cannot show.
     await expect(browserBackend.getRuns()).resolves.toEqual([]);
-    await expect(storage.listArtifactBytesIDs()).resolves.toEqual([]);
+    await expect(storedBytesIDs()).resolves.toEqual([]);
     const status = await browserBackend.getProjectStatus();
     expect(status.run_count).toBe(0);
   });
 
   it("keeps nothing when the abort lands after the compute but before the save", async () => {
     const controller = new AbortController();
-    const saving = vi.spyOn(storage, "saveArtifactBytes");
+    const saving = vi.spyOn(storage, "commitChange");
     const run = browserBackend.startRun(RUN_SPEC, {
       signal: controller.signal,
     });
@@ -277,29 +278,27 @@ describe("browserBackend.startRun cancellation", () => {
 
     await expect(run).rejects.toSatisfy(isRunCancelled);
     await expect(browserBackend.getRuns()).resolves.toEqual([]);
-    await expect(storage.listArtifactBytesIDs()).resolves.toEqual([]);
+    await expect(storedBytesIDs()).resolves.toEqual([]);
     const status = await browserBackend.getProjectStatus();
     expect(status.run_count).toBe(0);
 
-    // And the raster was never written in the first place. The guard after
-    // the save would have cleaned it up either way, so this is what makes
-    // the earlier one worth having: on a real grid that write is tens of
-    // megabytes into IndexedDB for a run the user has already abandoned.
+    // And the write was never started: on a real grid it is tens of megabytes
+    // for a run the user has already abandoned.
     expect(saving).not.toHaveBeenCalled();
   });
 
-  it("leaves no orphaned raster behind when the abort lands during the save", async () => {
+  it("rolls the write back when the abort lands during the save", async () => {
     const controller = new AbortController();
-    // The raster write is the wide one — tens of megabytes on a real grid —
-    // so it is the step most likely to be interrupted. Aborting inside it
-    // leaves bytes already in the store, which nothing would ever name again.
-    const saving = vi
-      .spyOn(storage, "saveArtifactBytes")
-      .mockImplementation(async (id, bytes) => {
+    // The run and its raster are one write, tens of megabytes on a real grid,
+    // so it is wide enough to be interrupted.
+    const commit = storage.commitChange;
+    vi.spyOn(storage, "commitChange").mockImplementation((change, signal) => {
+      const written = commit(change, signal);
+      queueMicrotask(() => {
         controller.abort();
-        saving.mockRestore();
-        await storage.saveArtifactBytes(id, bytes);
       });
+      return written;
+    });
 
     const run = browserBackend.startRun(RUN_SPEC, {
       signal: controller.signal,
@@ -308,7 +307,8 @@ describe("browserBackend.startRun cancellation", () => {
     call.succeed();
 
     await expect(run).rejects.toSatisfy(isRunCancelled);
-    await expect(storage.listArtifactBytesIDs()).resolves.toEqual([]);
+    await expect(storedBytesIDs()).resolves.toEqual([]);
+    await expect(storage.loadContents()).resolves.toMatchObject({ runs: [] });
     await expect(browserBackend.getRuns()).resolves.toEqual([]);
   });
 

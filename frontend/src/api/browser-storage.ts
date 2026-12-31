@@ -1,5 +1,5 @@
 /**
- * The one persisted document of browser mode, kept in IndexedDB.
+ * What browser mode persists, kept in IndexedDB.
  *
  * Browser-mode runs used to live in localStorage. That store is synchronous
  * and capped at a few megabytes per origin, and a run carries its whole
@@ -8,15 +8,35 @@
  * values without a string round-trip, its quota is orders of magnitude larger
  * and, being asynchronous, it never blocks the UI thread on a write.
  *
- * This wrapper knows nothing about the document's shape; it moves one value
- * under one key and classifies failures. Every function is safe to call where
+ * ## Layout
+ *
+ * - `runs` holds one record per run, so storing one clones that run and no
+ *   other. Each record carries a `revision` that changes with every write, and
+ *   an index over it lets a reload find out what changed without reading a
+ *   single run.
+ * - `documents` holds one small document about the project, and the raster bytes
+ *   of each run under a key per artifact. Bytes stay out of the run's record
+ *   because every reload that finds a new run reads its record, and only the map
+ *   and an export read its raster.
+ *
+ * Database version 1 had only `documents`, with every run inside the document;
+ * `migrateDocument` moves them. The database version is also what protects the
+ * runs from a tab still running that build: it cannot open a newer database, so
+ * it keeps its runs in memory instead of writing a document over this layout.
+ *
+ * This wrapper knows nothing about the shape of the document or of a run; it
+ * moves values and classifies failures. Every function is safe to call where
  * IndexedDB is missing — it rejects with `unavailable` rather than throwing.
  */
 
 const DB_NAME = "aconiq-browser";
-const DB_VERSION = 1;
-const STORE_NAME = "documents";
+const DB_VERSION = 2;
+const DOCUMENTS = "documents";
+const RUNS = "runs";
+const REVISION_INDEX = "revision";
 const STATE_KEY = "backend-state";
+/** How long an upgrade waits for another tab to finish what it is doing. */
+const BLOCKED_TIMEOUT_MS = 5000;
 
 export type BrowserStorageReason = "quota" | "unavailable" | "corrupt";
 
@@ -89,13 +109,22 @@ function openDatabase(): Promise<IDBDatabase> {
       return;
     }
     let settled = false;
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE_NAME);
+    let blocked: ReturnType<typeof setTimeout> | undefined;
+    request.onupgradeneeded = ({ oldVersion }) => {
+      const db = request.result;
+      if (oldVersion < 1) db.createObjectStore(DOCUMENTS);
+      if (oldVersion < 2) {
+        db.createObjectStore(RUNS, { keyPath: "id" }).createIndex(
+          REVISION_INDEX,
+          "revision",
+        );
+      }
     };
     request.onsuccess = () => {
-      // `onblocked` may already have rejected; the open still completes once
-      // the other tab closes. A connection nobody holds would sit open with
-      // no `onversionchange` handler and block every future upgrade itself.
+      clearTimeout(blocked);
+      // The wait below may already have given up; the open still completes once
+      // the other tab closes. A connection nobody holds would sit open and
+      // block every future upgrade itself.
       if (settled) {
         request.result.close();
         return;
@@ -104,6 +133,7 @@ function openDatabase(): Promise<IDBDatabase> {
       resolve(request.result);
     };
     request.onerror = () => {
+      clearTimeout(blocked);
       settled = true;
       reject(
         toStorageError(
@@ -113,279 +143,236 @@ function openDatabase(): Promise<IDBDatabase> {
         ),
       );
     };
-    // Only fires when another tab holds an older schema open. The schema has
-    // one version, so in practice it never does; surfacing it is cheaper than
-    // hanging.
+    // Another tab holds the old version open. Every connection here lives for
+    // one transaction, so that tab lets go in a moment and the open goes on by
+    // itself; giving up at once would show an empty run list for the session.
     request.onblocked = () => {
-      settled = true;
-      reject(
-        new BrowserStorageError(
-          "unavailable",
-          "IndexedDB is blocked by another open tab",
-        ),
-      );
+      blocked = setTimeout(() => {
+        settled = true;
+        reject(
+          new BrowserStorageError(
+            "unavailable",
+            "IndexedDB is blocked by another open tab",
+          ),
+        );
+      }, BLOCKED_TIMEOUT_MS);
     };
   });
 }
 
 /**
- * Runs one request inside its own transaction and closes the connection
- * afterwards. A read settles as soon as its request does; a write waits for
- * the transaction to commit, because a quota failure can surface at commit
- * time after every `put` has already reported success.
+ * Runs `operations` in one transaction and resolves when it commits, so what it
+ * writes is stored as a whole or not at all.
+ *
+ * Only the end of the transaction is listened to. A request that fails aborts
+ * its transaction and becomes `tx.error`, and a quota failure can also surface
+ * at commit, after every `put` has reported success. An exception out of
+ * `operations`, or an aborted `signal`, aborts it here: the requests already
+ * made would otherwise commit half a change.
+ *
+ * Within one transaction, deleting does not make room for a write: Chromium
+ * charges the write against the space that was free before. Something deleted
+ * *in order to* store something else has to commit on its own first.
  */
-async function withStore<T>(
+async function transact(
   mode: IDBTransactionMode,
   context: string,
-  operation: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
+  operations: (tx: IDBTransaction) => void,
+  signal?: AbortSignal,
+): Promise<void> {
   const db = await openDatabase();
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    const settle = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      fn();
-    };
-    let tx: IDBTransaction;
-    try {
-      tx = db.transaction(STORE_NAME, mode);
-    } catch (error) {
-      db.close();
-      reject(toStorageError(error, "unavailable", context));
-      return;
-    }
-    const fail = (error: unknown) => {
-      settle(() => {
-        reject(toStorageError(error, "unavailable", context));
-      });
-    };
-    tx.onabort = () => {
-      db.close();
-      fail(tx.error);
-    };
-    tx.onerror = () => {
-      fail(tx.error);
-    };
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([DOCUMENTS, RUNS], mode);
+      let cause: unknown = null;
+      const abort = (error: unknown) => {
+        cause ??= error;
+        try {
+          tx.abort();
+        } catch {
+          // Already finished; its own event has settled the promise.
+        }
+      };
+      const onSignal = () => {
+        abort(new Error("the write was cancelled"));
+      };
+      tx.oncomplete = () => {
+        signal?.removeEventListener("abort", onSignal);
+        resolve();
+      };
+      tx.onabort = () => {
+        signal?.removeEventListener("abort", onSignal);
+        reject(toStorageError(cause ?? tx.error, "unavailable", context));
+      };
+      signal?.addEventListener("abort", onSignal);
+      if (signal?.aborted) {
+        onSignal();
+        return;
+      }
+      try {
+        operations(tx);
+      } catch (error) {
+        abort(error);
+      }
+    });
+  } catch (error) {
+    throw toStorageError(error, "unavailable", context);
+  } finally {
+    db.close();
+  }
+}
 
-    let request: IDBRequest<T>;
-    try {
-      request = operation(tx.objectStore(STORE_NAME));
-    } catch (error) {
-      fail(error);
-      return;
-    }
-    const succeed = () => {
-      settle(() => {
-        resolve(request.result);
-      });
-    };
-    request.onerror = () => {
-      fail(request.error);
-    };
-    if (mode === "readonly") request.onsuccess = succeed;
-    tx.oncomplete = () => {
-      db.close();
-      if (mode !== "readonly") succeed();
-    };
-  });
+/** A run as stored. `value` is the caller's; this module never looks inside. */
+export interface RunRecord {
+  id: string;
+  /** Changes with every write of this record. */
+  revision: string;
+  value: unknown;
+}
+
+export interface StoredContents {
+  /** The project document, or `null` when none is stored. */
+  document: unknown;
+  /** Every stored run, in no particular order. */
+  runs: RunRecord[];
 }
 
 /**
- * Runs several writes inside one transaction and resolves when it commits.
+ * Reads the document and every run.
  *
- * IndexedDB transactions are all-or-nothing, which is the only way two records
- * that describe one change can stay consistent: the document naming a run and
- * the bytes keyed beside it. Split across two transactions there is no safe
- * order — delete first and a failed document write leaves a run whose raster is
- * gone, delete second and the write that was supposed to make room runs while
- * the space it needs is still occupied.
- *
- * Resolves on `oncomplete` rather than on the last request, because a quota
- * failure can surface at commit time after every `put` has already reported
- * success — and still listens on each request, because it can also surface
- * there, on the one write that did not fit.
- *
- * `operations` hands each request it makes to `watch`, which is generic so a
- * `put` and a `delete` — `IDBRequest<IDBValidKey>` and `IDBRequest<undefined>`
- * — can both be listened to. Collecting them into one array cannot: `onerror`
- * carries a `this` of the request's own type, which makes `IDBRequest<T>`
- * invariant, so there is no element type the two share.
+ * `known` holds the records of an earlier read by id. One whose revision still
+ * matches is handed back as it is instead of being read again, so a reload
+ * costs what other tabs have written since, not what the store holds.
  */
-async function withWriteTransaction(
-  context: string,
-  operations: (
-    store: IDBObjectStore,
-    watch: <T>(request: IDBRequest<T>) => void,
-  ) => void,
-): Promise<void> {
-  const db = await openDatabase();
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const settle = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      fn();
-    };
-    const fail = (error: unknown) => {
-      settle(() => {
-        reject(toStorageError(error, "unavailable", context));
-      });
-    };
-
-    let tx: IDBTransaction;
-    try {
-      tx = db.transaction(STORE_NAME, "readwrite");
-    } catch (error) {
-      db.close();
-      reject(toStorageError(error, "unavailable", context));
-      return;
-    }
-
-    tx.onabort = () => {
-      db.close();
-      fail(tx.error);
-    };
-    tx.onerror = () => {
-      fail(tx.error);
-    };
-    tx.oncomplete = () => {
-      db.close();
-      settle(resolve);
-    };
-
-    const watch = <T>(request: IDBRequest<T>): void => {
-      request.onerror = () => {
-        fail(request.error);
-      };
-    };
-
-    try {
-      operations(tx.objectStore(STORE_NAME), watch);
-    } catch (error) {
-      fail(error);
-    }
-  });
-}
-
-/** Resolves with the stored document, or `null` when nothing is stored. */
-export async function loadPersistedState(): Promise<unknown> {
-  const value: unknown = await withStore(
+export async function loadContents(
+  known: ReadonlyMap<string, RunRecord> = new Map(),
+): Promise<StoredContents> {
+  const contents: StoredContents = { document: null, runs: [] };
+  await transact(
     "readonly",
     "Stored browser-mode runs cannot be read",
-    (store) => store.get(STATE_KEY),
-  );
-  return value ?? null;
-}
-
-/**
- * Stores the document alone. Kept separate from the pair below rather than
- * delegating to it: the callers that give nothing up — the localStorage
- * migration, and every test that seeds a store — should not be reaching
- * through a function whose subject is what a write removes.
- */
-export async function savePersistedState(value: unknown): Promise<void> {
-  await withWriteTransaction(
-    "Browser-mode runs cannot be stored",
-    (store, watch) => {
-      watch(store.put(value, STATE_KEY));
+    (tx) => {
+      const document = tx.objectStore(DOCUMENTS).get(STATE_KEY);
+      document.onsuccess = () => {
+        contents.document = document.result ?? null;
+      };
+      const runs = tx.objectStore(RUNS);
+      const cursors = runs.index(REVISION_INDEX).openKeyCursor();
+      cursors.onsuccess = () => {
+        const cursor = cursors.result;
+        if (cursor === null) return;
+        const unchanged = known.get(cursor.primaryKey as string);
+        if (unchanged?.revision === cursor.key) {
+          contents.runs.push(unchanged);
+        } else {
+          const record = runs.get(cursor.primaryKey);
+          record.onsuccess = () => {
+            contents.runs.push(record.result as RunRecord);
+          };
+        }
+        cursor.continue();
+      };
     },
   );
+  return contents;
 }
 
-/**
- * Stores the document and removes the byte records it stopped naming, as one
- * change.
- *
- * Every caller that drops a run — the run cap, quota eviction, `deleteRun` —
- * has exactly this pair to write, and the eviction case is why they must
- * commit together: it writes a smaller document *in order to* free space, and
- * doing so while the evicted run's raster still occupies the quota is the one
- * situation eviction exists for and the one where it would achieve nothing.
- */
-export async function savePersistedStateForgetting(
-  value: unknown,
-  artifactIds: readonly string[],
+/** One change to the store. Everything in it commits together. */
+export interface StoreChange {
+  /** The new project document; left as it is when omitted. */
+  document?: unknown;
+  /** Runs to insert or replace. */
+  put?: readonly RunRecord[];
+  /** Raster bytes to store, by artifact id. */
+  bytes?: ReadonlyMap<string, ArrayBuffer>;
+  /** Ids of runs to remove. */
+  remove?: readonly string[];
+  /** Ids of artifacts whose bytes go with the removed runs. */
+  forget?: readonly string[];
+}
+
+/** Commits `change`; an aborted `signal` leaves the store as it was. */
+export async function commitChange(
+  change: StoreChange,
+  signal?: AbortSignal,
 ): Promise<void> {
-  await withWriteTransaction(
+  await transact(
+    "readwrite",
     "Browser-mode runs cannot be stored",
-    (store, watch) => {
-      // Deletes before the put: within one transaction that is the order that
-      // gives the document the space the eviction just freed.
-      for (const artifactId of artifactIds) {
-        watch(store.delete(artifactBytesKey(artifactId)));
+    (tx) => {
+      const documents = tx.objectStore(DOCUMENTS);
+      const runs = tx.objectStore(RUNS);
+      for (const id of change.remove ?? []) runs.delete(id);
+      for (const id of change.forget ?? []) {
+        documents.delete(artifactBytesKey(id));
       }
-      watch(store.put(value, STATE_KEY));
+      for (const [id, bytes] of change.bytes ?? []) {
+        documents.put(bytes, artifactBytesKey(id));
+      }
+      for (const record of change.put ?? []) runs.put(record);
+      if (change.document !== undefined) {
+        documents.put(change.document, STATE_KEY);
+      }
+    },
+    signal,
+  );
+}
+
+/** A version 1 document taken apart. */
+export interface DocumentMigration {
+  document: unknown;
+  runs: readonly RunRecord[];
+  /** Artifacts the runs name; bytes of any other are deleted. */
+  named: readonly string[];
+}
+
+/**
+ * Replaces the stored document by what `convert` makes of it, in the
+ * transaction that reads it. `convert` answers `null` to leave it alone, which
+ * is how a second tab finds that the first has already done the work.
+ *
+ * Bytes no run names are deleted on the way. Version 1 wrote a raster before the
+ * document naming it, so a tab closed in between left bytes behind; now both
+ * commit together and nothing can.
+ */
+export async function migrateDocument(
+  convert: (document: unknown) => DocumentMigration | null,
+): Promise<void> {
+  await transact(
+    "readwrite",
+    "Stored browser-mode runs cannot be moved to their own records",
+    (tx) => {
+      const documents = tx.objectStore(DOCUMENTS);
+      const stored = documents.get(STATE_KEY);
+      stored.onsuccess = () => {
+        const migration = convert(stored.result ?? null);
+        if (migration === null) return;
+        for (const record of migration.runs) tx.objectStore(RUNS).put(record);
+        documents.put(migration.document, STATE_KEY);
+
+        const named = new Set(migration.named.map(artifactBytesKey));
+        const keys = documents.getAllKeys(artifactBytesRange());
+        keys.onsuccess = () => {
+          for (const key of keys.result) {
+            if (!named.has(key as string)) documents.delete(key);
+          }
+        };
+      };
     },
   );
 }
 
-/**
- * Artifact bytes live under their own key, one record per artifact, rather than
- * inside the state document.
- *
- * The document is written *whole* on every change — `persist` structured-clones
- * it, runs and all — so a raster binary stored inside it would be re-cloned on
- * every save. A 250 000-cell grid over two bands is 4 MB, and the store keeps
- * twenty runs. Keeping the bytes beside the document costs one extra request on
- * the rare path that reads them and nothing at all on the common path that does
- * not.
- *
- * This is not the per-run record split PLAN.md's Phase F describes; it is one
- * key space for the one thing that is actually large.
- */
 const ARTIFACT_BYTES_PREFIX = "artifact-bytes:";
 
 function artifactBytesKey(artifactId: string): string {
   return ARTIFACT_BYTES_PREFIX + artifactId;
 }
 
-/**
- * Every key in the byte space and nothing else.
- *
- * Shared by the listing and by `clearPersistedState`'s range delete so the two
- * cannot disagree: a listing narrower than the delete would report a store as
- * empty that clearing still had work in, and a listing wider than it would
- * hand a sweep the document's own key to delete.
- */
+/** Every key of raster bytes, and not the document's. */
 function artifactBytesRange(): IDBKeyRange {
   return IDBKeyRange.bound(
     ARTIFACT_BYTES_PREFIX,
     ARTIFACT_BYTES_PREFIX + "\uffff",
-  );
-}
-
-/**
- * The artifact ids the byte store holds, whether or not a document names them.
- *
- * The one query a sweep needs, and the reason the key prefix is worth having:
- * the records are keyed *beside* the document rather than inside it, so a tab
- * that dies between `saveArtifactBytes` and the document write leaves a record
- * no caller ever knew about. Every caller that orphans a record deliberately
- * deletes it; only listing finds the ones nobody meant to leave.
- *
- * Returns ids, not keys. The prefix is this module's private business — a
- * caller comparing a key against an artifact id would silently match nothing.
- */
-export async function listArtifactBytesIDs(): Promise<string[]> {
-  const keys = await withStore<IDBValidKey[]>(
-    "readonly",
-    "Browser-mode raster data cannot be listed",
-    (store) => store.getAllKeys(artifactBytesRange()),
-  );
-  return keys
-    .filter((key): key is string => typeof key === "string")
-    .map((key) => key.slice(ARTIFACT_BYTES_PREFIX.length));
-}
-
-export async function saveArtifactBytes(
-  artifactId: string,
-  bytes: ArrayBuffer,
-): Promise<void> {
-  await withStore(
-    "readwrite",
-    "Browser-mode raster data cannot be stored",
-    (store) => store.put(bytes, artifactBytesKey(artifactId)),
   );
 }
 
@@ -406,14 +393,22 @@ function isArrayBuffer(value: unknown): value is ArrayBuffer {
 export async function loadArtifactBytes(
   artifactId: string,
 ): Promise<ArrayBuffer | null> {
-  const value: unknown = await withStore(
+  let value: unknown = null;
+  await transact(
     "readonly",
     "Browser-mode raster data cannot be read",
-    (store) => store.get(artifactBytesKey(artifactId)),
+    (tx) => {
+      const request: IDBRequest<unknown> = tx
+        .objectStore(DOCUMENTS)
+        .get(artifactBytesKey(artifactId));
+      request.onsuccess = () => {
+        value = request.result;
+      };
+    },
   );
   if (isArrayBuffer(value)) return value;
-  // A view is not what saveArtifactBytes stores, but a store that normalises
-  // buffers to typed arrays would otherwise silently read as "nothing stored".
+  // A view is not what is stored here, but a store that normalises buffers to
+  // typed arrays would otherwise silently read as "nothing stored".
   if (ArrayBuffer.isView(value)) {
     return value.buffer.slice(
       value.byteOffset,
@@ -423,36 +418,14 @@ export async function loadArtifactBytes(
   return null;
 }
 
-/**
- * Removes the bytes of artifacts whose run is gone. A failure here is not worth
- * failing the caller over — the record is orphaned, not corrupting — so it is
- * reported through the returned promise and callers may ignore it.
- */
-export async function deleteArtifactBytes(
-  artifactIds: readonly string[],
-): Promise<void> {
-  await withWriteTransaction(
-    "Browser-mode raster data cannot be removed",
-    (store, watch) => {
-      for (const artifactId of artifactIds) {
-        watch(store.delete(artifactBytesKey(artifactId)));
-      }
-    },
-  );
-}
-
+/** Removes everything browser mode has stored. */
 export async function clearPersistedState(): Promise<void> {
-  await withStore(
+  await transact(
     "readwrite",
     "Stored browser-mode runs cannot be removed",
-    (store) => store.delete(STATE_KEY),
-  );
-  // The artifact byte records outlive the document that referenced them, so
-  // clearing only STATE_KEY would leave every raster this origin ever stored
-  // occupying quota with nothing able to name it again.
-  await withStore(
-    "readwrite",
-    "Stored browser-mode raster data cannot be removed",
-    (store) => store.delete(artifactBytesRange()),
+    (tx) => {
+      tx.objectStore(DOCUMENTS).clear();
+      tx.objectStore(RUNS).clear();
+    },
   );
 }
