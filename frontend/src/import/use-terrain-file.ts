@@ -74,8 +74,8 @@ function selectedCRS(
   const preset = pick?.crs ?? presetCRS;
   if (named?.status === "read" && named.named !== "") {
     // The same coordinates under another number, EPSG:32632 for 25832, do not
-    // move the choice off the workspace's CRS: a run would then transform every
-    // height it asks for, to the same place.
+    // move the choice off the workspace's CRS: the file is in that one as well,
+    // to within 0.1 mm.
     return named.choices.includes(preset) ? preset : (named.choices[0] ?? "");
   }
   return preset;

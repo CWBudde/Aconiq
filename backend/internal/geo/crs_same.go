@@ -3,10 +3,15 @@ package geo
 import "slices"
 
 // sameCoordinates groups the EPSG codes under which a place has the same easting
-// and northing here, or the same longitude and latitude. It is the one place
-// that says so. Two differences between codes are none in this project:
+// and northing here, or the same longitude and latitude, to within 0.1 mm. It is
+// the one place that says so. Two differences between codes are none in this
+// project:
 //
-//   - The datum, between ETRS89 and WGS84, which the transforms treat as one.
+//   - The datum, between ETRS89 and WGS84. The transforms take the two for one
+//     datum on two ellipsoids, GRS80 and WGS84, whose semi-minor axes differ by
+//     0.1 mm. That moves a latitude by up to 0.1 mm. In UTM it moves a northing
+//     by up to 0.026 mm between 47 and 55.5 degrees north, and an easting by up
+//     to 0.0025 mm.
 //   - The axis order, because coordinates are stored easting first, in a GeoTIFF
 //     as in GeoJSON, whatever order the code is defined with. EPSG:3043-3046 are
 //     25831-25834 with the northing first, EPSG:5676-5679 are 31466-31469 with
@@ -31,8 +36,8 @@ var sameCoordinates = [][]int{
 }
 
 // SameCoordinates reports whether two EPSG codes give every place the same
-// coordinates here, so that data in the one is data in the other. 0, which is no
-// EPSG code, is the same as nothing.
+// coordinates here to within 0.1 mm, so that data in the one is data in the
+// other. 0, which is no EPSG code, is the same as nothing.
 func SameCoordinates(a, b int) bool {
 	if a == b {
 		return a != 0

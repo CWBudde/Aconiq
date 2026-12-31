@@ -74,11 +74,13 @@ func largestShiftM(t *testing.T, from, to int) float64 {
 }
 
 // The table is held to the transforms: two codes this build can transform have
-// the same coordinates exactly when the transform between them moves nothing.
+// the same coordinates exactly when the transform between them moves no point by
+// more than 0.1 mm, rounded: the two ellipsoids' semi-minor axes differ by
+// 0.105 mm.
 func TestSameCoordinatesIsWhatTheTransformsSay(t *testing.T) {
 	t.Parallel()
 
-	const toleranceM = 0.001
+	const toleranceM = 0.00011
 
 	pairs := 0
 
@@ -100,7 +102,7 @@ func TestSameCoordinatesIsWhatTheTransformsSay(t *testing.T) {
 	}
 
 	if pairs != 6 { // 25832/32632, 25833/32633 and 4258/4326, both ways
-		t.Errorf("%d of the transforms are identities, want 6", pairs)
+		t.Errorf("%d of the transforms keep the coordinates, want 6", pairs)
 	}
 }
 

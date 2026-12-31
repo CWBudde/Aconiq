@@ -874,7 +874,7 @@
   "label_terrain_file": "GeoTIFF file",
   "label_terrain_crs": "Coordinate system of the file",
   "placeholder_terrain_crs": "Choose a coordinate system",
-  "msg_terrain_crs_help": "If the file names a coordinate system from this list, it is selected for you. A wrong choice moves the terrain away from the model. Runs are many times faster when the file is in the model's own coordinate system or, for a model in degrees, in the site's UTM zone (ETRS89).",
+  "msg_terrain_crs_help": "If the file names a coordinate system from this list, it is selected for you. A wrong choice moves the terrain away from the model. Runs are many times faster when the file is in the model's own coordinate system or, for a model in degrees, in the site's UTM zone (ETRS89 or WGS84).",
   "status_terrain_crs_reading": "Reading the file's coordinate system…",
   "msg_terrain_crs_named": "The file names {crs}.",
   "msg_terrain_crs_same": "The file names {named}. The coordinates are the same as in {crs}.",

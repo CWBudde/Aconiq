@@ -2257,13 +2257,11 @@ before the pages they protect are cut apart.
       the `road_terrain` scene). `terrain.InComputeCRS` transforms every sample, up to 64 per path. It
       hits `aconiq run` on every project in degrees with a DTM too. Any cure (a transform per grid
       cell, a raster resampled once) moves levels in the last digits, so it needs a declared error bound.
-- [ ] **Decide: query a terrain directly when `geo.SameCoordinates` holds** (EPSG:32632 under a run in
-      25832). Only browser mode has such a pair. Measured for #198, not built: 170 µs per receiver fall
-      to 14 on the `road_terrain` scene, but the transform is not pure rounding. GRS80 and WGS84 differ
-      by 0.1 mm in the semi-minor axis, which moves a northing by up to 26 µm: up to 5.3e-7 dB on
-      that scene and 6.2e-6 dB beside a 1:1.5 embankment, the largest seen, not a bound. A
-      receiver exactly on the raster's northern edge moved by 1.08 dB, because the transform puts it
-      outside; there the direct query is the right one.
+- [x] **A terrain with the run's coordinates under another code is queried directly** (#199): EPSG:32632
+      under a run in 25832, in browser mode only. 171 µs per receiver fell to 13 on the `road_terrain`
+      scene. The skipped transform was not pure rounding: levels moved by up to 6.2e-6 dB in the
+      measured scenes, and by up to 1.08 dB for a point exactly on the raster's edge or beside a gap,
+      which the transform put off the terrain.
 - [x] **A terrain's CRS is read from its GeoTIFF** (#195): the import form preselects it, and
       `aconiq import --terrain` refuses a raster in another CRS than the project's. Two constraints
       stay live. A CRS key never decides whether a stored raster loads. Which EPSG codes have the same
@@ -2289,6 +2287,8 @@ before the pages they protect are cut apart.
       fills a quota calls `navigator.storage.estimate()` before its transaction.
 - [ ] By the same behaviour the app may evict the oldest run although the new one fits, when the room
       left is between one and two times the new run's size. Concluded from the cause, not observed.
+- [ ] `e2e/validation.spec.ts` ("an edit is checked while a run computes") failed once on a machine under
+      heavy load (2026-12-31): the run had ended before the edit was checked. Alone it passed 20 of 20.
 - [ ] **Browser mode refuses `rls19_directional_sources` in every CRS**, although its message says a
       metric project CRS helps. The scene export can read them since #193; what is missing is
       projecting their coordinates (`compute-crs.ts`) and a grid extent that covers them.
