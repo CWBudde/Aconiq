@@ -156,7 +156,7 @@ export interface BackendCapabilities {
 /** The terrain runs compute over, as the UI shows it. */
 export interface Terrain {
   fileName: string;
-  /** The CRS the raster is in, as the user declared it: the file is not asked. */
+  /** The CRS the raster is in, as the user declared it. The file only proposes one. */
   crs: string;
   /** SHA-256 of the file, as lowercase hex. */
   sha256: string;

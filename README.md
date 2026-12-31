@@ -80,8 +80,9 @@ one JSON document. `--help` and `--version` are the exceptions: they print text 
   ([guide](docs/guides/facade-immissionsorte.md), [Anleitung](docs/guides/facade-immissionsorte.de.md))
 - **GeoTIFF** digital terrain models via `--terrain`, queried with bilinear interpolation between the
   cell centres. The file's `GTRasterTypeGeoKey` says whether its tie point is a cell's corner
-  (`PixelIsArea`, also assumed when the key is missing) or its centre (`PixelIsPoint`). Its CRS is
-  not read: the elevations must be in the project CRS
+  (`PixelIsArea`, also assumed when the key is missing) or its centre (`PixelIsPoint`). The file must
+  be in the project CRS: one that names another is refused, and one that names none is taken to be in
+  it, with a note
 
 The official **LGLN LoD2 buildings** for a box in Lower Saxony load through `aconiq import
 --from-lgln` or the web UI's Import page (against `aconiq serve`). Both find the 1 km CityGML

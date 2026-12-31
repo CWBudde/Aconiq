@@ -1,9 +1,12 @@
 package terrain_test
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/terrain"
 	exportfmt "github.com/aconiq/backend/internal/report/export"
 	"github.com/aconiq/backend/internal/results"
@@ -68,6 +71,46 @@ func TestExportedRastersLoadBackWhereTheyWereWritten(t *testing.T) {
 				}
 
 				assertRasterPlaced(t, model, raster, testCase.gt, testCase.width, testCase.height)
+			})
+		}
+	}
+}
+
+// A raster Aconiq exported names the CRS it was exported in, for every CRS a
+// project's terrain can be transformed from, and names none when it had none.
+func TestExportedRastersNameTheirCRS(t *testing.T) {
+	t.Parallel()
+
+	writers := map[string]func(string, *results.Raster, exportfmt.GeoTransform, string) ([]string, error){
+		"GeoTIFF": exportfmt.ExportGeoTIFF,
+		"COG":     exportfmt.ExportCOG,
+	}
+	gt := exportfmt.GeoTransform{OriginX: 7, OriginY: 52, PixelSizeX: 0.001, PixelSizeY: -0.001}
+
+	for name, write := range writers {
+		for _, code := range append(geo.SupportedEPSGCodes(), 0) {
+			crs := ""
+			if code != 0 {
+				crs = fmt.Sprintf("EPSG:%d", code)
+			}
+
+			t.Run(name+"/"+crs, func(t *testing.T) {
+				t.Parallel()
+
+				paths, err := write(filepath.Join(t.TempDir(), "dtm"), indexRaster(t, 4, 3), gt, crs)
+				if err != nil {
+					t.Fatalf("write: %v", err)
+				}
+
+				data, err := os.ReadFile(paths[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				got, named := terrain.NamedEPSG(data)
+				if got != code || named != (code != 0) {
+					t.Errorf("NamedEPSG() = %d, %v, want %d", got, named, code)
+				}
 			})
 		}
 	}

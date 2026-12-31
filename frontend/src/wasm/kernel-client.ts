@@ -52,6 +52,7 @@ import {
   type ReceiverGround,
   type ReceiverIndicators,
   type ReceiverOutput,
+  type TerrainCRS,
   type TerrainInfo,
   type TransformRequest,
   type TransformResponse,
@@ -590,6 +591,15 @@ export class KernelClient implements AconiqKernel, ValidationKernel {
     return JSON.parse(
       KernelClient.json(value, "validateModel"),
     ) as ValidateModelResponse;
+  }
+
+  async terrainCRS(data: Uint8Array): Promise<TerrainCRS> {
+    const buffer = bufferOf(data);
+    const value = await this.call(
+      (id) => ({ id, method: "terrainCRS", payload: buffer }),
+      [buffer],
+    );
+    return JSON.parse(KernelClient.json(value, "terrainCRS")) as TerrainCRS;
   }
 
   async contours(

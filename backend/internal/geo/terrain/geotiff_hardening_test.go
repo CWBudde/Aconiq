@@ -317,16 +317,38 @@ func FuzzParseGeoTIFF(f *testing.F) {
 	binary.LittleEndian.PutUint16(manyKeys[len(manyKeys)-10:], 0xFFFF)
 	f.Add(manyKeys)
 
-	f.Fuzz(func(_ *testing.T, data []byte) {
+	// Directories that name a CRS, in both byte orders and as a BigTIFF.
+	f.Add(buildGeoTIFF(f, crsSpec(crsKeys(1024, 1, 2048, 4258, 3072, 25832))))
+
+	bigEndian := crsSpec(crsKeys(1024, 2, 2048, 4326))
+	bigEndian.bigEndian, bigEndian.bigTIFF = true, true
+	f.Add(buildGeoTIFF(f, bigEndian))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
 		// Only panics and runaway allocations are failures here; any error is
 		// an acceptable outcome for arbitrary bytes.
 		_, _ = parseGeoTIFF(data)
+
+		// The CRS reader answers for the same bytes, and has no error to give.
+		assertEPSGOrNone(t, data)
 	})
+}
+
+// assertEPSGOrNone holds the CRS reader to its two answers: an EPSG code of the
+// range GeoTIFF has for them, or none.
+func assertEPSGOrNone(t *testing.T, data []byte) {
+	t.Helper()
+
+	code, named := NamedEPSG(data)
+	if named != (code != 0) || named && (code < 1024 || code > 32766) {
+		t.Fatalf("NamedEPSG() = %d, %v", code, named)
+	}
 }
 
 // The whole-file fuzzer reaches the GeoKeyDirectory only through a file that
 // is valid up to its geotransform, so the directory is fuzzed on its own too:
-// whatever its bytes, it is refused or names one of the two raster types.
+// whatever its bytes, it is refused or names one of the two raster types, and it
+// names an EPSG code or none.
 func FuzzReadRasterType(f *testing.F) {
 	f.Add([]byte{}, uint16(tiffTypeShort), false)
 	f.Add([]byte{1, 0, 1, 0, 0, 0, 0}, uint16(tiffTypeShort), false)
@@ -335,6 +357,8 @@ func FuzzReadRasterType(f *testing.F) {
 	f.Add([]byte{0, 1, 0, 1, 0, 0, 0, 1, 0x04, 0x01, 0, 0, 0, 1, 0, 2}, uint16(tiffTypeShort), true)
 	f.Add([]byte{1, 0, 1, 0, 0, 0, 1, 0, 0x01, 0x04, 0, 0, 1, 0, 2}, uint16(tiffTypeShort), false)
 	f.Add([]byte{1, 0, 1, 0, 0, 0, 0, 0}, uint16(tiffTypeLong), false)
+	// GTModelType projected, ProjectedCSType 25832.
+	f.Add([]byte{1, 0, 1, 0, 0, 0, 2, 0, 0, 4, 0, 0, 1, 0, 1, 0, 0, 12, 0, 0, 1, 0, 0xE8, 0x64}, uint16(tiffTypeShort), false)
 
 	f.Fuzz(func(t *testing.T, data []byte, dataType uint16, bigEndian bool) {
 		order := binary.ByteOrder(binary.LittleEndian)
@@ -342,11 +366,16 @@ func FuzzReadRasterType(f *testing.F) {
 			order = binary.BigEndian
 		}
 
-		rasterType, err := readRasterType(map[uint16]ifdEntry{
-			tagGeoKeyDirectory: {tag: tagGeoKeyDirectory, dataType: dataType, data: data},
-		}, order)
+		directory := ifdEntry{tag: tagGeoKeyDirectory, dataType: dataType, data: data}
+
+		rasterType, err := readRasterType(map[uint16]ifdEntry{tagGeoKeyDirectory: directory}, order)
 		if err == nil && rasterType != rasterPixelIsArea && rasterType != rasterPixelIsPoint {
 			t.Fatalf("raster type %d without an error", rasterType)
+		}
+
+		code, named := namedEPSG(directory, order)
+		if named != (code != 0) || named && (code < 1024 || code > 32766) {
+			t.Fatalf("namedEPSG() = %d, %v", code, named)
 		}
 	})
 }

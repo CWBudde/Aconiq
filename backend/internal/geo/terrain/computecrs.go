@@ -30,9 +30,9 @@ type inComputeCRS struct {
 // a point between a CRS and itself on every lookup.
 //
 // The CRS the terrain is in is a fact about the stored raster, and it has to be
-// declared: the GeoTIFF loader in this package reads the tie point, the pixel
-// scale and the raster type, not the CRS keys of the GeoKeyDirectory, so a
-// Model does not know its own CRS and cannot be asked.
+// declared: a Model does not know its own. NamedEPSG reads the one its file
+// names, for the imports to check or to propose, but a file may name none, and a
+// stored raster has always been in the CRS it was imported under.
 func InComputeCRS(model Model, nativeCRS, computeCRS string) (Model, error) {
 	if model == nil {
 		return model, nil

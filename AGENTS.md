@@ -120,7 +120,7 @@ PLAN.md           Roadmap and the single status source
 `window.aconiq` exposes `rls19Road`, `rls19RoadShard`, `rls19RoadGrid`, `estimate`, `transform`,
 `maskFootprints`, `facadeReceivers`, `customReceivers`, `rls19RoadScene`, `receiverGround`, `reviewSources`,
 `facadeElevation`, `placeWindow`, `rectifyFacade`, `splitRoad`, `validateModel`, `standards`, `contours`, `loadTerrain`,
-`clearTerrain`, `defaultConfig`, `health` and `projectStatus`. Seventeen of those carry contracts
+`clearTerrain`, `terrainCRS`, `defaultConfig`, `health` and `projectStatus`. Eighteen of those carry contracts
 worth knowing before writing browser-mode code:
 
 - **`rls19RoadGrid`** is the export an automatic-grid run uses. The request names its receivers as
@@ -251,11 +251,19 @@ worth knowing before writing browser-mode code:
   the loaded terrain, with the lines a run's log owes about it (`modules.RLS19ReceiverGround`, the
   rule `aconiq run` applies). The compute answers levels only, so a browser run asks this first; it
   refuses a terrain that covers no receiver.
+- **`terrainCRS(data)`** answers which CRS a GeoTIFF names, through `terrain.NamedEPSG`, as
+  `{named, choices}`: `named` is `""` when the file names none, and `choices` are the CRS
+  `loadTerrain` can be told for such a file, the best one first and none when the kernel can transform
+  none of them. The import form selects the workspace's CRS if it is among them, else the first, and
+  warns when the user picks one that is not among them. It reads the tags only, loads nothing and
+  refuses nothing: a CRS key never decides whether a raster loads. The frontend asks it of the validation Worker (`@/wasm/validation-kernel`), which
+  answers while a run computes. Which codes name the same coordinates (EPSG:25832, 32632 and 3044) is
+  `geo.SameCoordinates`'s to say, for `aconiq import --terrain` too, which refuses a raster that names
+  another CRS than the project's. The frontend must neither parse a GeoTIFF nor hold such a table.
 - **`loadTerrain(data, crs)`** takes the DTM's own CRS as a second argument, and requires it. The
-  GeoTIFF loader in `internal/geo/terrain` reads the tie point (33922), the pixel scale (33550) and
-  the raster type but no CRS key, so the raster does not say what it is in; and the browser projects the
-  model itself, through `transform`, so a compute request reaches the kernel as bare numbers that
-  name no CRS either. The caller is the only one who knows. A request computing over a loaded
+  file may name none, or be labelled wrongly, so the user decides (`terrainCRS` answers what it names);
+  and the browser projects the model itself, through `transform`, so a compute request reaches the
+  kernel as bare numbers that name no CRS either. A request computing over a loaded
   terrain must therefore also carry `projection` (`project_crs`, `compute_crs`, `applied`) — the
   same pair `modules.Projection` records — and is refused without it rather than answered from
   a grid queried in the wrong CRS. `terrain.InComputeCRS` is the wrapper both targets use.
@@ -285,7 +293,7 @@ host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and h
 | `facadeset/`                | Facade receivers of a run: building selection by id or address, generation per rule, the unconfirmed gate            |
 | `geo/`                      | CRS model and transforms, geometry primitives, spatial index, receiver sets                                          |
 | `geo/modelgeojson/`         | GeoJSON model normalization and validation                                                                           |
-| `geo/terrain/`              | Terrain model interface plus GeoTIFF DTM loading and bilinear elevation queries                                      |
+| `geo/terrain/`              | Terrain model interface, GeoTIFF DTM loading, elevation queries, the CRS a file names                                |
 | `geo/tin/`                  | Terrain surface from elevation points and lines: constrained Delaunay triangulation, sampled to a raster             |
 | `io/citygmlimport/`         | CityGML building import                                                                                              |
 | `io/csvimport/`             | CSV attribute/traffic tables merged into model features                                                              |

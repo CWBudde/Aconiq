@@ -29,6 +29,7 @@ export type KernelMethod =
   | "splitRoad"
   | "rectifyFacade"
   | "validateModel"
+  | "terrainCRS"
   | "contours"
   | "loadTerrain"
   | "clearTerrain";
@@ -96,6 +97,8 @@ export type KernelCall =
   | { id: number; method: "rectifyFacade"; json: string }
   /** `json` is the GeoJSON model itself, with the CRS beside it. */
   | { id: number; method: "validateModel"; json: string; crs: string }
+  /** A GeoTIFF, **transferred**: the import form reads it for this call. */
+  | { id: number; method: "terrainCRS"; payload: ArrayBuffer }
   | {
       id: number;
       method: "contours";

@@ -36,11 +36,10 @@ type ComputeProjection struct {
 // TerrainStore holds the DTM the kernel computes over, together with the CRS it
 // was declared in.
 //
-// The CRS is stored beside the model because nothing else knows it. The GeoTIFF
-// loader in internal/geo/terrain reads the tie point (33922), the pixel scale
-// (33550) and, of the GeoKeyDirectory (34735), only the raster type, so a
-// raster's own file does not tell this kernel what it is in — the caller does,
-// once, at load.
+// The CRS is stored beside the model because the model does not know it, and it
+// is the one the caller declares, once, at load. What the file itself names is
+// TerrainCRS's answer: a file may name none, or be labelled wrongly, so the store
+// neither reads it nor holds the caller to it.
 type TerrainStore struct {
 	model terrain.Model
 	crs   string
@@ -61,7 +60,7 @@ var kernelTerrain TerrainStore
 func (s *TerrainStore) Load(data []byte, crs string) ([]byte, error) {
 	if crs == "" {
 		return nil, errors.New(
-			"the DTM's CRS must be given: this loader reads no CRS from the GeoTIFF, " +
+			"the DTM's CRS must be given: a GeoTIFF may name none, or a wrong one, " +
 				"so the caller has to declare what the raster is in (e.g. \"EPSG:25832\")",
 		)
 	}

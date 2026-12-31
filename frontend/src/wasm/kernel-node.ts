@@ -51,6 +51,7 @@ import type {
   ReceiverGround,
   ReceiverIndicators,
   ReceiverOutput,
+  TerrainCRS,
   TerrainInfo,
   TransformRequest,
   TransformResponse,
@@ -102,6 +103,7 @@ interface GoRuntimeGlobal {
     splitRoad: (json: string) => Promise<string>;
     rectifyFacade: (json: string) => Promise<string>;
     validateModel: (model: string, crs: string) => Promise<string>;
+    terrainCRS: (data: Uint8Array) => Promise<string>;
     contours: (payload: Uint8Array, json: string) => Promise<string>;
     standards: () => string;
     loadTerrain: (data: Uint8Array, crs: string) => string;
@@ -314,6 +316,10 @@ async function loadNodeKernel(): Promise<NodeKernel> {
         exports.validateModel(JSON.stringify(model), crs),
       );
       return JSON.parse(json) as ValidateModelResponse;
+    },
+    async terrainCRS(data: Uint8Array): Promise<TerrainCRS> {
+      const json = await withKernelErrors(exports.terrainCRS(data));
+      return JSON.parse(json) as TerrainCRS;
     },
     async contours(
       payload: Uint8Array,

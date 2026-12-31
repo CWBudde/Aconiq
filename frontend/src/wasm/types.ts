@@ -275,6 +275,18 @@ export interface TerrainInfo {
   grid_size: [number, number];
 }
 
+/** `wasmkernel.TerrainCRSResponse`: what a terrain file says it is in. */
+export interface TerrainCRS {
+  /** The CRS the file names, or "" when it names none. */
+  named: string;
+  /**
+   * The CRS `loadTerrain` can be told for the file, the best one first: those
+   * whose coordinates are the same as the named one's. Empty when the kernel
+   * can transform none of them.
+   */
+  choices: string[];
+}
+
 /** `wasmkernel.ReceiverGroundResponse`. */
 export interface ReceiverGround {
   /** The height every receiver of the run stands on; 0 without a terrain. */

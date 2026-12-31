@@ -706,8 +706,8 @@ parse and discarding a user's model and runs over a row order is the larger harm
 **The kernel is told which CRS a run computes in; it cannot resolve one itself.** `aconiq run`
 reads the project CRS off the manifest and projects the model. Browser mode projects the model in
 TypeScript, through `aconiq.transform`, and hands the kernel coordinates that are already metric —
-so a compute request arrives as bare numbers naming no CRS, and the GeoTIFF loader reads the tie
-point, the pixel scale and the raster type but no CRS key, so the raster names none either. `loadTerrain`
+so a compute request arrives as bare numbers naming no CRS, and a GeoTIFF may name none, or a wrong
+one (`terrainCRS` answers what it names, for the import form to propose). `loadTerrain`
 therefore takes the DTM's CRS as a required second argument, and a request computing over a loaded
 terrain must carry `projection` (`project_crs`, `compute_crs`, `applied`) or it is refused. Anything
 new that crosses into the kernel and needs to know where the model sits has to be handed the same
@@ -2257,9 +2257,17 @@ before the pages they protect are cut apart.
       the `road_terrain` scene). `terrain.InComputeCRS` transforms every sample, up to 64 per path. It
       hits `aconiq run` on every project in degrees with a DTM too. Any cure (a transform per grid
       cell, a raster resampled once) moves levels in the last digits, so it needs a declared error bound.
-- [ ] **The terrain's CRS is asked, not read.** The GeoTIFF names it in GeoKeyDirectory key 3072 or
-      2048, which `internal/geo/terrain` skips. Reading it could preselect the import form's choice and
-      let `aconiq import --terrain` refuse a raster that is not in the project's CRS.
+      A file in EPSG:32632 under a run in 25832 pays it too, for the same coordinates:
+      `terrain.InComputeCRS` could skip that transform (`geo.SameCoordinates`).
+- [x] **A terrain's CRS is read from its GeoTIFF** (#195): the import form preselects it, and
+      `aconiq import --terrain` refuses a raster in another CRS than the project's. Two constraints
+      stay live. A CRS key never decides whether a stored raster loads. Which EPSG codes have the same
+      coordinates (25832, 32632, 3044) is `geo.SameCoordinates`'s to say, and nothing else's.
+- [ ] **`POST /api/v1/import/terrain` still stores a raster in another CRS**, and so does the MCP tool
+      over it. The CLI's check (`checkTerrainCRS`) has to move out of `internal/app/cli`, the refusal
+      needs an error code of its own, and a client has to learn when a file named no CRS.
+- [ ] The GeoTIFF loader refuses a GeoKeyDirectory with SHORT values behind its keys unless they fill
+      whole keys (`readGeoKeys`), which the standard allows. No file seen so far has any.
 - [ ] The import page's terrain tab is browser-only; `POST /api/v1/import/terrain` could serve it in
       API mode, where the raster has to be in the project's CRS.
 - [ ] Move browser mode's OSM mapping (`overpassWayToFeature`) onto `internal/io/osmimport`, the

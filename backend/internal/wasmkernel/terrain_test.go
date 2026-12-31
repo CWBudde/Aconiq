@@ -43,9 +43,9 @@ func slopedDegreeDTM(t *testing.T) []byte {
 		func(col, _ int) float64 { return 30 + float64(col) })
 }
 
-// Loading declares the CRS because nothing else can: the GeoTIFF loader reads
-// the tie point, the pixel scale and the raster type, not the CRS keys, and the
-// compute request carries bare coordinates. The info that comes back is the
+// Loading declares the CRS although the file may name one: that name can be
+// wrong or missing, so the caller decides, and the compute request carries bare
+// coordinates. The info that comes back is the
 // browser's only description of the grid it just handed over.
 func TestLoadTerrainAnswersWithTheGridsOwnExtent(t *testing.T) {
 	t.Parallel()
@@ -515,6 +515,18 @@ func TestKernelTerrainLoadsAndClears(t *testing.T) {
 		t.Error("ApplyTerrain attached no terrain model")
 	}
 
+	// Asking which CRS another file names loads nothing and drops nothing.
+	_, err = wasmkernel.TerrainCRS(terrainNaming(t, "EPSG:25832"))
+	if err != nil {
+		t.Fatalf("TerrainCRS: %v", err)
+	}
+
+	after, err := wasmkernel.ApplyTerrain(road.PropagationConfig{}, hamburgReceivers(),
+		&wasmkernel.ComputeProjection{ProjectCRS: "EPSG:4326", ComputeCRS: "EPSG:25832", Applied: true})
+	if err != nil || after.ReceiverTerrainZ != cfg.ReceiverTerrainZ {
+		t.Errorf("TerrainCRS changed the ground from %v to %v (%v)", cfg.ReceiverTerrainZ, after.ReceiverTerrainZ, err)
+	}
+
 	wasmkernel.ClearTerrain()
 
 	if wasmkernel.TerrainLoaded() {
@@ -551,8 +563,10 @@ func TestTerrainEntryPointsDelegateToTheKernel(t *testing.T) {
 	for _, want := range []string{
 		`aconiq.Set("loadTerrain"`,
 		`aconiq.Set("clearTerrain"`,
+		`aconiq.Set("terrainCRS"`,
 		"wasmkernel.LoadTerrain(",
 		"wasmkernel.ClearTerrain()",
+		"wasmkernel.TerrainCRS(",
 		// Applies the kernel's terrain to every compute request; see
 		// PrepareComputeRequest, which a host test can reach.
 		"wasmkernel.PrepareComputeRequest(",

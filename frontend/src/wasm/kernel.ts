@@ -55,6 +55,7 @@ import {
   type ReceiverGround,
   type ReceiverIndicators,
   type ReceiverOutput,
+  type TerrainCRS,
   type TerrainInfo,
   type TransformRequest,
   type TransformResponse,
@@ -252,8 +253,8 @@ export interface AconiqKernel {
    * Load a GeoTIFF DTM into the kernel, replacing whatever was loaded before.
    *
    * `crs` names the CRS the raster's own coordinates are in, and it is
-   * required. The Go loader reads the tie point, the pixel scale and the
-   * raster type but no CRS key, so it does not learn it from the file; and a
+   * required. The file may name none, or a wrong one, so the user decides
+   * ({@link ValidationKernel.terrainCRS} answers what it names); and a
    * {@link ComputeRequest} carries bare numbers, so the request does not say
    * either. Without it every
    * elevation query would be a query into an unknown CRS — which is how a DTM
@@ -275,9 +276,9 @@ export interface AconiqKernel {
 }
 
 /**
- * The one call that is not the compute kernel's. It is the same WASM module,
- * but `validation-kernel.ts` runs it in a Worker of its own: this one is busy
- * for as long as a run computes and is terminated when one is cancelled.
+ * The calls that are not the compute kernel's. They are the same WASM module's,
+ * but `validation-kernel.ts` makes them in a Worker of its own: the compute one
+ * is busy for as long as a run computes and is terminated when one is cancelled.
  */
 export interface ValidationKernel {
   /**
@@ -290,6 +291,14 @@ export interface ValidationKernel {
     model: GeoJSONFeatureCollection,
     crs: string,
   ): Promise<ValidateModelResponse>;
+  /**
+   * Which CRS a GeoTIFF names, from its tags alone. It loads nothing, and a file
+   * that is no GeoTIFF names none; {@link AconiqKernel.loadTerrain} refuses it.
+   *
+   * `data` is **transferred**, so the caller must own the bytes and must not
+   * read them again.
+   */
+  terrainCRS(data: Uint8Array): Promise<TerrainCRS>;
 }
 
 // Singleton promise — the kernel is only loaded once.
