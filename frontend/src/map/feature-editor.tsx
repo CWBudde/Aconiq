@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { AlertTriangle, Trash2, XCircle } from "lucide-react";
 import { Link } from "react-router";
@@ -21,7 +22,6 @@ import { focusMainContent } from "@/ui/main-content";
 import { Label } from "@/ui/components/label";
 import { UnitInput } from "@/ui/components/unit-input";
 import {
-  UNIT_DECIBEL,
   UNIT_KILOMETERS_PER_HOUR,
   UNIT_METER,
   UNIT_PERCENT,
@@ -52,6 +52,7 @@ import {
   getInferredFlag,
   getReceiverString,
   getAcousticsReviewed,
+  getStoredProperty,
   getRLS19ReviewRequired,
   markAcousticsReviewed,
   needsAcousticsReview,
@@ -589,7 +590,7 @@ function FeatureIssues({ featureId }: { featureId: string }) {
           )}
           <div className="min-w-0">
             <FindingBody className="text-2xs leading-relaxed" finding={issue} />
-            <p className="font-mono text-2xs text-muted-foreground">
+            <p className="break-all font-mono text-2xs text-muted-foreground">
               {issue.code}
             </p>
           </div>
@@ -825,24 +826,45 @@ const ROAD_GRADIENT_FIELD: NumberFieldSpec = {
   step: 0.1,
 };
 
-const ROAD_JUNCTION_FIELDS: NumberFieldSpec[] = [
+const ROAD_JUNCTION_DISTANCE_FIELD: NumberFieldSpec = {
+  propertyKey: "junction_distance_m",
+  aliases: ["road_junction_distance_m"],
+  label: m.label_junction_distance_m,
+  unit: UNIT_METER,
+  min: 0,
+  step: 1,
+};
+
+// What `road.MultipleReflectionSurcharge` reads. No run has a default for
+// either: a road without both has no surcharge.
+const ROAD_REFLECTION_FIELDS: NumberFieldSpec[] = [
   {
-    propertyKey: "junction_distance_m",
-    aliases: ["road_junction_distance_m"],
-    label: m.label_junction_distance_m,
+    propertyKey: "building_height_m",
+    label: m.label_road_building_height_m,
     unit: UNIT_METER,
     min: 0,
-    step: 1,
+    step: 0.1,
+    defaultable: false,
+    helper: m.msg_road_building_height_helper,
   },
   {
-    // A dB correction, which may go either way — hence no `min`, unlike every
-    // count and speed above.
-    propertyKey: "reflection_surcharge_db",
-    label: m.label_reflection_surcharge_db,
-    unit: UNIT_DECIBEL,
+    propertyKey: "street_width_m",
+    label: m.label_street_width_m,
+    unit: UNIT_METER,
+    min: 0,
     step: 0.1,
+    defaultable: false,
+    helper: m.msg_street_width_helper,
   },
 ];
+
+/**
+ * The surcharge in dB this editor used to offer. No run has read it since the
+ * surcharge is computed from the two lengths above, so it has no field any more;
+ * a model that carries it keeps it until the reader removes it, which is what
+ * answers `source.rls19.reflection_surcharge.unread`.
+ */
+const PROP_UNREAD_REFLECTION_SURCHARGE = "reflection_surcharge_db";
 
 const ROAD_SURFACE_FIELD: SelectFieldSpec = {
   propertyKey: "surface_type",
@@ -1039,11 +1061,11 @@ function RLS19RoadFields({ feature, onSelect }: FeatureFieldsProps) {
       <NumberFieldGrid feature={feature} fields={SPEED_FIELDS} columns={2} />
       <PropertyNumberField feature={feature} spec={ROAD_GRADIENT_FIELD} />
       <FeatureSelectField feature={feature} spec={ROAD_JUNCTION_TYPE_FIELD} />
-      <NumberFieldGrid
+      <PropertyNumberField
         feature={feature}
-        fields={ROAD_JUNCTION_FIELDS}
-        columns={2}
+        spec={ROAD_JUNCTION_DISTANCE_FIELD}
       />
+      <RoadReflectionFields feature={feature} />
       <FieldGroup label={m.param_group_traffic_day()}>
         <NumberFieldGrid
           feature={feature}
@@ -1059,6 +1081,97 @@ function RLS19RoadFields({ feature, onSelect }: FeatureFieldsProps) {
         />
       </FieldGroup>
     </FieldSection>
+  );
+}
+
+/**
+ * The inputs of the Mehrfachreflexionszuschlag.
+ *
+ * A rail line has none, and `street_width_m` written on one makes an RLS-19 run
+ * refuse it as both road and rail. So a rail line is offered no field, except
+ * for a value it already carries: clearing that one is the repair.
+ */
+function RoadReflectionFields({ feature }: { feature: ModelFeature }) {
+  const updateFeature = useModelStore((s) => s.updateFeature);
+  const titleId = useId();
+  const ruleId = useId();
+  const unreadId = useId();
+
+  const fields = isRailSource(feature)
+    ? ROAD_REFLECTION_FIELDS.filter(
+        ({ propertyKey }) =>
+          getStoredProperty(feature, propertyKey) !== undefined,
+      )
+    : ROAD_REFLECTION_FIELDS;
+  const unread = getStoredProperty(feature, PROP_UNREAD_REFLECTION_SURCHARGE);
+
+  const removeUnread = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      // The button goes with the value. Focus left on it would fall to
+      // `<body>`, out of reach of the panel's Escape and Tab trap.
+      event.currentTarget
+        .closest<HTMLElement>('[role="dialog"]')
+        ?.focus({ preventScroll: true });
+      updateFeature(
+        setFeatureProperty(
+          feature,
+          PROP_UNREAD_REFLECTION_SURCHARGE,
+          undefined,
+        ),
+      );
+    },
+    [feature, updateFeature],
+  );
+
+  if (fields.length === 0 && unread === undefined) return null;
+
+  return (
+    <div
+      role="group"
+      aria-labelledby={titleId}
+      aria-describedby={fields.length > 0 ? ruleId : undefined}
+      className="space-y-2"
+    >
+      <p
+        id={titleId}
+        className="text-2xs font-medium uppercase tracking-wide text-muted-foreground"
+      >
+        {m.label_group_reflection_surcharge()}
+      </p>
+      {fields.length > 0 ? (
+        <>
+          <p
+            id={ruleId}
+            className="text-2xs leading-relaxed text-muted-foreground"
+          >
+            {m.msg_reflection_surcharge_rule()}
+          </p>
+          <NumberFieldGrid feature={feature} fields={fields} columns={2} />
+        </>
+      ) : null}
+      {unread !== undefined ? (
+        <div className="space-y-1">
+          <p
+            id={unreadId}
+            className="break-words text-2xs leading-relaxed text-warning"
+          >
+            {m.msg_reflection_surcharge_db_stored({
+              value:
+                typeof unread === "string" ? unread : JSON.stringify(unread),
+            })}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-2xs"
+            aria-describedby={unreadId}
+            onClick={removeUnread}
+          >
+            {m.action_remove_reflection_surcharge_db()}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -1445,7 +1558,13 @@ function NumberFieldGrid({
   columns?: 1 | 2;
 }) {
   return (
-    <div className={columns === 2 ? "grid grid-cols-2 gap-2" : "grid gap-2"}>
+    // `items-start`: a cell stretched to a neighbour with a longer note spreads
+    // its own rows, and the two inputs no longer line up.
+    <div
+      className={
+        columns === 2 ? "grid grid-cols-2 items-start gap-2" : "grid gap-2"
+      }
+    >
       {fields.map((spec) => (
         <PropertyNumberField
           key={spec.propertyKey}

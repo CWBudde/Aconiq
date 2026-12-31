@@ -202,6 +202,13 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- The road editor offers `building_height_m` and `street_width_m`, from which RLS-19 computes the
+  Mehrfachreflexionszuschlag, instead of a surcharge in dB. That field wrote
+  `reflection_surcharge_db`, which no run has read since the surcharge is computed from the two
+  lengths (March 2026), so this changes no level of an existing model. A stored value stays in the
+  model; the editor warns that it has no effect (`source.rls19.reflection_surcharge.unread`) and has
+  a button that removes it. A rail line is offered neither field, but one it already carries is
+  shown, so that it can be cleared.
 - **breaking** `aconiq import --terrain` refuses a GeoTIFF that names another CRS than the
   project's, with exit code 2 and before anything is imported. It used to store any raster, and a
   mismatch only showed in a later run. Convert the file, for example with `gdalwarp -t_srs

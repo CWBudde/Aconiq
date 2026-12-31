@@ -120,6 +120,16 @@ export function getFeatureBoolean(
 }
 
 /**
+ * The value a key holds, whatever its type, or undefined where it is unset: as
+ * the Go readers of a marker or a leftover see it, `null` and the empty string
+ * are unset, and 0 is a value.
+ */
+export function getStoredProperty(feature: ModelFeature, key: string): unknown {
+  const value = getFeatureProperties(feature)[key];
+  return value === null || value === "" ? undefined : value;
+}
+
+/**
  * The property bag a write leaves behind, or undefined once it holds nothing.
  *
  * An empty string and `undefined` both remove the key: an emptied field means
