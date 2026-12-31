@@ -2361,6 +2361,28 @@ describe("persisted state", () => {
       expect(bytes.byteLength).toBe(VICTIM_BYTES);
     });
 
+    it("keeps the evicted run open though the list is at its cap", async () => {
+      const victim = runFixtureWithRaster(1, OLDER, VICTIM_BYTES);
+      const others = Array.from({ length: MAX_STORED_RUNS - 1 }, (_, index) =>
+        runFixture(index + 2, NEWER),
+      );
+      await seedVersion1State({ runs: [...others, victim] });
+      await browserBackend.getRuns();
+      failRunWrites(quota(), quota(), quota(), quota(), quota());
+
+      await expect(browserBackend.startRun(RUN_SPEC)).rejects.toThrow(
+        /run-0001 was removed to make room/,
+      );
+
+      const listed = await listedIDs();
+      expect(listed).toHaveLength(MAX_STORED_RUNS + 1);
+      expect(listed).toContain("run-0001");
+      const bytes = await browserBackend.getArtifactBytes(
+        victim.run.artifacts[0]?.id ?? "",
+      );
+      expect(bytes.byteLength).toBe(VICTIM_BYTES);
+    });
+
     it("does not call a run cancelled that cost a stored one", async () => {
       await seedTwoRuns();
       const controller = new AbortController();
@@ -2662,6 +2684,24 @@ describe("persisted state", () => {
           version: 1,
           state: old,
         });
+      });
+
+      it("say so when an evicted raster cannot be put back, and keep it open", async () => {
+        failMovesUntilRasterIsGone(full(), full());
+        const commit = storage.commitChange;
+        vi.spyOn(storage, "commitChange").mockImplementation(
+          async (change, signal) => {
+            if (change.bytes?.has(victimBytesID) === true) throw full();
+            await commit(change, signal);
+          },
+        );
+
+        await expect(browserBackend.startRun(RUN_SPEC)).rejects.toThrow(
+          /could not be stored.*raster of run run-0001 was removed to make room/,
+        );
+
+        const bytes = await browserBackend.getArtifactBytes(victimBytesID);
+        expect(bytes.byteLength).toBe(300_000);
       });
 
       it("lose the one the user deletes though another tab moved them", async () => {

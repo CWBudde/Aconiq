@@ -633,28 +633,19 @@ async function commitRun(
  *
  * While the runs of an older build have not moved, removing one means moving
  * the rest, which failed for want of room before. The run's raster is given up
- * first, in a write of its own, so that they can move into its space. `bytes`
- * puts it back should they still not fit; without it, as when the user deletes
- * the run, the space stays free for the next attempt.
+ * first, in a write of its own, so that they can move into its space. Should
+ * they still not fit, it stays gone: the user who deletes the run wants the
+ * space free for the next attempt, and `persistRun` puts it back.
  */
 async function removeRun(
   before: BrowserBackendState,
   storedRun: StoredRun,
-  bytes: RunBytes = new Map(),
 ): Promise<BrowserBackendState> {
   const { id } = storedRun.run;
   let current = before;
   if (current.notMoved !== undefined) {
-    let moved: boolean;
-    try {
-      await commitChange({ forget: binaryArtifactIDs([storedRun]) });
-      moved = await intoFreedSpace(() => moveRuns([id]));
-    } catch (error) {
-      await intoFreedSpace(() => commitChange({ bytes })).catch(() => {
-        console.warn(`The raster of run ${id} could not be stored again`);
-      });
-      throw error;
-    }
+    await commitChange({ forget: binaryArtifactIDs([storedRun]) });
+    const moved = await intoFreedSpace(() => moveRuns([id]));
     current = await reloadState();
     if (moved) return current;
   }
@@ -697,13 +688,13 @@ async function persistRun(
 ): Promise<void> {
   const before = await reloadState();
   const next = setRun(before, storedRun);
+  const unstored = listUnstored(before, storedRun);
   try {
     await commitRun(next, storedRun, bytes, signal);
     return;
   } catch (error) {
     if (runAbandoned(signal)) throw cancelledBeforeSaving();
-    keepInMemory(next.state, bytes);
-    await reserveRunID(next.state);
+    await reserveRunID(keepInMemory(unstored, bytes));
     if (!isBrowserStorageError(error, "quota")) throw storeFailure(what, error);
   }
 
@@ -724,10 +715,21 @@ async function persistRun(
     }
     let left: BrowserBackendState;
     try {
-      left = await removeRun(before, victim, victimBytes);
+      left = await removeRun(before, victim);
     } catch (error) {
-      keepInMemory(next.state, bytes);
-      throw storeFailure(what, error);
+      // Only runs that have not moved give up their raster ahead of the rest.
+      const isBack =
+        before.notMoved === undefined || (await putBackBytes(victimBytes));
+      if (isBack) {
+        keepInMemory(unstored, bytes);
+        throw storeFailure(what, error);
+      }
+      keepInMemory(unstored, new Map([...bytes, ...victimBytes]));
+      throw evictedForNothing(
+        what,
+        `The raster of run ${victim.run.id}`,
+        error,
+      );
     }
     try {
       await intoFreedSpace(() =>
@@ -737,17 +739,14 @@ async function persistRun(
     } catch (error) {
       const isBack = await putBack(left, victim, victimBytes);
       if (isBack && runAbandoned(signal)) throw cancelledBeforeSaving();
-      keepInMemory(
-        setRun(setRun(left, victim).state, storedRun).state,
-        isBack ? bytes : new Map([...bytes, ...victimBytes]),
+      await reserveRunID(
+        keepInMemory(
+          listUnstored(listUnstored(left, victim), storedRun),
+          isBack ? bytes : new Map([...bytes, ...victimBytes]),
+        ),
       );
-      await reserveRunID(next.state);
       if (!isBack) {
-        throw new BrowserStorageError(
-          "quota",
-          `The ${what} could not be stored: the browser's storage quota is exhausted. Run ${victim.run.id} was removed to make room and could not be stored again. Both stay available only until the next run or export, or until this page is reloaded; download what you need first.`,
-          { cause: error },
-        );
+        throw evictedForNothing(what, `Run ${victim.run.id}`, error);
       }
       if (!isBrowserStorageError(error, "quota")) {
         throw storeFailure(what, error);
@@ -818,6 +817,16 @@ async function putBack(
   }
 }
 
+/** Stores an evicted raster again; answers whether that worked. */
+async function putBackBytes(bytes: RunBytes): Promise<boolean> {
+  try {
+    await intoFreedSpace(() => commitChange({ bytes }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function loadRunBytes(
   storedRun: StoredRun,
 ): Promise<Map<string, ArrayBuffer>> {
@@ -837,6 +846,19 @@ function storeFailure(what: "run" | "export", error: unknown): Error {
     error.reason,
     `The ${what} completed but could not be stored (${error.message}). Its results stay available only until the next run or export, or until this page is reloaded.`,
     { cause: error },
+  );
+}
+
+/** `lost` names what was given up for the run and could not be put back. */
+function evictedForNothing(
+  what: "run" | "export",
+  lost: string,
+  cause: unknown,
+): BrowserStorageError {
+  return new BrowserStorageError(
+    "quota",
+    `The ${what} could not be stored: the browser's storage quota is exhausted. ${lost} was removed to make room and could not be stored again. Both stay available only until the next run or export, or until this page is reloaded; download what you need first.`,
+    { cause },
   );
 }
 
@@ -970,12 +992,13 @@ async function readArtifactBytes(artifactId: string): Promise<ArrayBuffer> {
 function setRun(
   current: BrowserBackendState,
   storedRun: StoredRun,
+  cap = MAX_STORED_RUNS,
 ): PendingState {
   const nextRuns = current.runs.filter(
     (entry) => entry.run.id !== storedRun.run.id,
   );
   nextRuns.sort(newestFirst);
-  const dropped = nextRuns.splice(MAX_STORED_RUNS - 1);
+  const dropped = nextRuns.splice(cap - 1);
   const kept = [...nextRuns, storedRun].sort(newestFirst);
   return {
     state: {
@@ -990,6 +1013,19 @@ function setRun(
     },
     dropped,
   };
+}
+
+/**
+ * Lists a run the store does not hold beside those it does. One more than the
+ * cap, which is the store's: a full list must not hide its oldest run, stored
+ * or just evicted, for one that is only in memory. Still bounded, because
+ * without a store every run of the session is listed this way.
+ */
+function listUnstored(
+  current: BrowserBackendState,
+  storedRun: StoredRun,
+): BrowserBackendState {
+  return setRun(current, storedRun, MAX_STORED_RUNS + 1).state;
 }
 
 /**
