@@ -256,10 +256,12 @@ worth knowing before writing browser-mode code:
   `loadTerrain` can be told for such a file, the best one first and none when the kernel can transform
   none of them. The import form selects the workspace's CRS if it is among them, else the first, and
   warns when the user picks one that is not among them. It reads the tags only, loads nothing and
-  refuses nothing: a CRS key never decides whether a raster loads. The frontend asks it of the validation Worker (`@/wasm/validation-kernel`), which
-  answers while a run computes. Which codes name the same coordinates (EPSG:25832, 32632 and 3044) is
-  `geo.SameCoordinates`'s to say, for `aconiq import --terrain` and `POST /api/v1/import/terrain` too,
-  which refuse a raster that names another CRS than the project's (`terrain.CheckCRS`). The frontend must neither parse a GeoTIFF nor hold such a table.
+  refuses nothing: a CRS key never decides whether a raster loads. The frontend asks it of the
+  validation Worker (`@/wasm/validation-kernel`), which answers while a run computes. Which codes name
+  the same coordinates (EPSG:25832, 32632 and 3044) is `geo.SameCoordinates`'s to say, for
+  `aconiq import --terrain` and `POST /api/v1/import/terrain` too, which refuse a raster that names
+  another CRS than the project's (`terrain.CheckCRS`). The frontend must neither parse a GeoTIFF nor
+  hold such a table.
 - **`loadTerrain(data, crs)`** takes the DTM's own CRS as a second argument, and requires it. The
   file may name none, or be labelled wrongly, so the user decides (`terrainCRS` answers what it names);
   and the browser projects the model itself, through `transform`, so a compute request reaches the
