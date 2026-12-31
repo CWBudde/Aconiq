@@ -23,7 +23,8 @@ type apiFailure struct {
 	path    string
 	body    string
 	// terrain is uploaded as the multipart form's file: terrainValid is a
-	// readable GeoTIFF, anything else is sent as it is.
+	// readable GeoTIFF, terrainInAnotherCRS one in another CRS than the
+	// project's, anything else is sent as it is.
 	terrain string
 
 	status int
@@ -31,7 +32,10 @@ type apiFailure struct {
 	response string
 }
 
-const terrainValid = "valid"
+const (
+	terrainValid        = "valid"
+	terrainInAnotherCRS = "in another CRS"
+)
 
 func uninitialisedStore(t *testing.T) projectfs.Store {
 	t.Helper()
@@ -132,8 +136,12 @@ func (f apiFailure) request(t *testing.T) *http.Request {
 
 	if f.terrain != "" {
 		upload := f.terrain
-		if upload == terrainValid {
+
+		switch upload {
+		case terrainValid:
 			upload = string(buildTestGeoTIFF(t))
+		case terrainInAnotherCRS:
+			upload = string(terrainNaming(t, "EPSG:31467"))
 		}
 
 		contentType = "multipart/form-data; boundary=b"

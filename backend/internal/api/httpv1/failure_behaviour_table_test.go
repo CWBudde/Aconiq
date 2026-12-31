@@ -175,6 +175,62 @@ var apiFailures = []apiFailure{
 }`,
 	},
 	{
+		name:    "manifest is not JSON: import terrain",
+		project: storeWithDamagedManifest,
+		method:  http.MethodPost,
+		path:    "/api/v1/import/terrain",
+		terrain: terrainInAnotherCRS,
+		status:  500,
+		response: `{
+  "error": {
+    "code": "manifest_damaged",
+    "message": "the project manifest .noise/project.json is damaged: decode project manifest",
+    "details": {
+      "kind": "validation",
+      "operation": "projectfs.Load"
+    },
+    "hint": "Restore .noise/project.json from a backup."
+  }
+}`,
+	},
+	{
+		name:    "manifest has no version: import terrain",
+		project: storeWithoutManifestVersion,
+		method:  http.MethodPost,
+		path:    "/api/v1/import/terrain",
+		terrain: terrainInAnotherCRS,
+		status:  500,
+		response: `{
+  "error": {
+    "code": "manifest_damaged",
+    "message": "the project manifest .noise/project.json is damaged: manifest version must be set",
+    "details": {
+      "kind": "validation",
+      "operation": "projectfs.Load"
+    },
+    "hint": "Restore .noise/project.json from a backup."
+  }
+}`,
+	},
+	{
+		name:    "manifest cannot be read: import terrain",
+		project: storeWithUnreadableManifest,
+		method:  http.MethodPost,
+		path:    "/api/v1/import/terrain",
+		terrain: terrainInAnotherCRS,
+		status:  500,
+		response: `{
+  "error": {
+    "code": "internal_error",
+    "message": "read project manifest",
+    "details": {
+      "kind": "internal",
+      "operation": "projectfs.Load"
+    }
+  }
+}`,
+	},
+	{
 		name:    "not in the project: run",
 		project: initialisedStore,
 		method:  http.MethodGet,
@@ -623,6 +679,25 @@ var apiFailures = []apiFailure{
   "error": {
     "code": "bad_request",
     "message": "invalid GeoTIFF terrain file: terrain: parse: file too short for TIFF header"
+  }
+}`,
+	},
+	{
+		name:    "terrain in another CRS than the project's",
+		project: initialisedStore,
+		method:  http.MethodPost,
+		path:    "/api/v1/import/terrain",
+		terrain: terrainInAnotherCRS,
+		status:  400,
+		response: `{
+  "error": {
+    "code": "terrain_crs_mismatch",
+    "message": "the terrain is in EPSG:31467, but the project is in EPSG:25832; nothing was written",
+    "details": {
+      "project_crs": "EPSG:25832",
+      "terrain_crs": "EPSG:31467"
+    },
+    "hint": "Convert the file first, for example with gdalwarp -t_srs EPSG:25832, or correct the CRS it names if that is wrong, with gdal_edit.py -a_srs EPSG:25832."
   }
 }`,
 	},

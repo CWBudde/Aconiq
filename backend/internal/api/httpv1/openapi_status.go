@@ -155,7 +155,7 @@ func openapiProjectSchemas() map[string]any {
 		"TerrainInfo": map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
-			"required":             []string{"bounds", "pixel_size", "grid_size"},
+			"required":             []string{"bounds", "pixel_size", "grid_size", terrainCRSField, "terrain_crs_checked"},
 			"properties": map[string]any{
 				"bounds": map[string]any{
 					"type":        "array",
@@ -177,6 +177,15 @@ func openapiProjectSchemas() map[string]any {
 					"maxItems":    2,
 					"description": "Raster dimensions [width, height]",
 					"items":       map[string]any{"type": "integer"},
+				},
+				terrainCRSField: map[string]any{
+					"type":        []string{"string", "null"},
+					"description": "The CRS the file names, as `EPSG:<code>`; null when it names none.",
+				},
+				"terrain_crs_checked": map[string]any{
+					"type": "boolean",
+					"description": "Whether the file's CRS was held against the project's. False when the file names none, or when " +
+						"the project's CRS is no EPSG code: the terrain is stored and taken to be in the project's CRS.",
 				},
 			},
 		},

@@ -40,7 +40,9 @@ func openapiImportPathItems() map[string]any {
 				"operationId": "importTerrain",
 				"description": "Validates the GeoTIFF and replaces `.noise/model/terrain.tif`, registering it as the " +
 					"terrain artifact `aconiq run` reads — the same write `aconiq import --terrain` makes. With " +
-					"`expected_hash` the replace is a compare-and-write, atomic with the write.",
+					"`expected_hash` the replace is a compare-and-write, atomic with the write. The raster has to be " +
+					"in the project's CRS: a file that names another is refused, and one that names none is taken to " +
+					"be in it.",
 				"requestBody": map[string]any{
 					"required": true,
 					"content": map[string]any{
@@ -70,7 +72,11 @@ func openapiImportPathItems() map[string]any {
 							},
 						},
 					},
-					"400": openapiErrorResponse("Invalid terrain import request, or a malformed `expected_hash`"),
+					"400": openapiErrorResponse(
+						"Invalid terrain import request, or a malformed `expected_hash`. A GeoTIFF that names another CRS than " +
+							"the project's is refused with `" + errorCodeTerrainCRSMismatch + "`, whatever `expected_hash` says: " +
+							"details.terrain_crs and details.project_crs name the two. Nothing is written.",
+					),
 					"404": openapiErrorResponse("Project not initialized"),
 					"405": methodNotAllowedResponse(),
 					"409": openapiErrorResponse(
