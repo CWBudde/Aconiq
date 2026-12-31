@@ -2275,7 +2275,8 @@ before the pages they protect are cut apart.
 - [x] **The road editor offers building height and street width** (#197), from which RLS-19 computes
       the Mehrfachreflexionszuschlag, instead of `reflection_surcharge_db`, which no run reads. A
       stored value stays and is warned about. One constraint stays live: `street_width_m` is road
-      data to `roadrail`, so the editor never offers it on a rail line. A field no run reads now fails
+      data to `roadrail`, so the editor offers no empty field for it on a rail line, but shows one
+      stored there, because clearing it is the repair. A field no run reads now fails
       `feature-editor.parity.test.tsx`.
 - [ ] `e2e/stored-runs.spec.ts` ("old runs without room to move…") sometimes fails in its own seeding:
       Chromium refuses the write for the quota for longer than the 5 s the spec retries. Seen twice
