@@ -145,6 +145,12 @@ export function parseProjectStatusEvent(
   return null;
 }
 
+function terrainUnavailable(): Error {
+  return new Error(
+    "The terrain of a project is imported with `aconiq import --terrain`",
+  );
+}
+
 export const httpBackend: Backend = {
   capabilities: {
     kind: "http",
@@ -166,6 +172,8 @@ export const httpBackend: Backend = {
     canCancelRunningRun: true,
     // `POST /api/v1/import/lgln` downloads, parses and caches the tiles.
     canImportLGLN: true,
+    // `POST /api/v1/import/terrain` could, and no page asks it yet.
+    canImportTerrain: false,
     // `GET /api/v1/events`, read with `fetch` so the token header goes with it.
     streamsProjectEvents: true,
   },
@@ -267,6 +275,18 @@ export const httpBackend: Backend = {
 
   importFromOSM(req: OsmImportRequest) {
     return postJSON<GeoJSONFeatureCollection>("/api/v1/import/osm", req);
+  },
+
+  getTerrain() {
+    return Promise.reject(terrainUnavailable());
+  },
+
+  importTerrain() {
+    return Promise.reject(terrainUnavailable());
+  },
+
+  removeTerrain() {
+    return Promise.reject(terrainUnavailable());
   },
 
   importFromLGLN(req: LglnImportRequest) {

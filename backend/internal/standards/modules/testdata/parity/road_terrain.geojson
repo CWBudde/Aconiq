@@ -1,0 +1,104 @@
+{
+  "features": [
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            9.732275597,
+            52.348024429,
+            52
+          ],
+          [
+            9.73403713,
+            52.348013499,
+            56
+          ],
+          [
+            9.735800155,
+            52.34809244,
+            60
+          ]
+        ],
+        "type": "LineString"
+      },
+      "id": "road",
+      "properties": {
+        "id": "road",
+        "kind": "source",
+        "source_type": "line"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            9.733451738,
+            52.348125022
+          ],
+          [
+            9.734479301,
+            52.348118639
+          ]
+        ],
+        "type": "LineString"
+      },
+      "id": "wall",
+      "properties": {
+        "height_m": 5,
+        "id": "wall",
+        "kind": "barrier"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          9.734041597,
+          52.34828319
+        ],
+        "type": "Point"
+      },
+      "id": "rec-wall",
+      "properties": {
+        "height_m": 4,
+        "id": "rec-wall",
+        "kind": "receiver"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          9.734468574,
+          52.347471382
+        ],
+        "type": "Point"
+      },
+      "id": "rec-hill",
+      "properties": {
+        "height_m": 4,
+        "id": "rec-hill",
+        "kind": "receiver"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          9.733150415,
+          52.34765938
+        ],
+        "type": "Point"
+      },
+      "id": "rec-open",
+      "properties": {
+        "height_m": 4,
+        "id": "rec-open",
+        "kind": "receiver"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

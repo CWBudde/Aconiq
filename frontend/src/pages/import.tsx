@@ -9,6 +9,7 @@ import { FileImport } from "@/import/file-import";
 import { OsmImport } from "@/import/osm-import";
 import type { OsmQuery } from "@/import/osm-import";
 import { LglnImport } from "@/import/lgln-import";
+import { TerrainImport } from "@/import/terrain-import";
 import { backend } from "@/api/backend";
 import type { LglnImportResponse } from "@/api/client";
 import type { LonLatBBox } from "@/model/footprint";
@@ -37,9 +38,14 @@ import { CheckCircle2 } from "lucide-react";
 import { m } from "@/i18n/messages";
 
 type ImportStep = "upload" | "preview" | "done";
-type ImportSource = "file" | "osm" | "lgln";
+type ImportSource = "file" | "osm" | "lgln" | "terrain";
 
-const IMPORT_SOURCES: readonly ImportSource[] = ["file", "osm", "lgln"];
+const IMPORT_SOURCES: readonly ImportSource[] = [
+  "file",
+  "osm",
+  "lgln",
+  "terrain",
+];
 
 /**
  * What an LGLN load brought besides its features: the box it was asked for,
@@ -102,6 +108,7 @@ export default function ImportPage() {
   const workspaceCalcArea = useModelStore((s) => s.calcArea);
   const navigate = useNavigate();
   const lglnAvailable = backend.capabilities.canImportLGLN;
+  const terrainAvailable = backend.capabilities.canImportTerrain;
 
   /** Everything the import brings, receivers and calculation area included. */
   const importedCount = countModelObjects({ features, receivers, calcArea });
@@ -340,12 +347,20 @@ export default function ImportPage() {
                 <TabsTrigger value="lgln" disabled={!lglnAvailable}>
                   {m.action_import_from_lgln()}
                 </TabsTrigger>
+                <TabsTrigger value="terrain" disabled={!terrainAvailable}>
+                  {m.label_terrain_current()}
+                </TabsTrigger>
               </TabsList>
               {/* A disabled tab cannot be opened to read why, so the reason
                   stands under the tab strip instead. */}
-              {lglnAvailable ? null : (
+              {lglnAvailable || source === "terrain" ? null : (
                 <p className="mt-2 text-xs text-muted-foreground">
                   {m.msg_lgln_needs_server()}
+                </p>
+              )}
+              {terrainAvailable ? null : (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {m.msg_terrain_needs_cli()}
                 </p>
               )}
 
@@ -372,6 +387,10 @@ export default function ImportPage() {
                   onCollection={handleLglnCollection}
                   onError={setError}
                 />
+              </TabsContent>
+
+              <TabsContent value="terrain">
+                <TerrainImport onError={setError} />
               </TabsContent>
             </Tabs>
 

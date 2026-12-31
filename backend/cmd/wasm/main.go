@@ -476,6 +476,37 @@ func rls19RoadSceneFunc(_ js.Value, args []js.Value) any {
 	return js.Global().Get("Promise").New(executor)
 }
 
+// receiverGroundFunc answers the ground a compute request's receivers stand on.
+// Signature: (json: string) => Promise<string> (JSON)
+//
+// A Promise like rls19RoadScene: it reads the whole request.
+func receiverGroundFunc(_ js.Value, args []js.Value) any {
+	if len(args) != 1 {
+		return jsReject("receiverGround: expected exactly 1 JSON string argument")
+	}
+
+	input := args[0].String()
+
+	executor := js.FuncOf(func(_ js.Value, promArgs []js.Value) any {
+		resolve, reject := promArgs[0], promArgs[1]
+
+		out, err := wasmkernel.ReceiverGround([]byte(input))
+		if err != nil {
+			reject.Invoke(js.ValueOf(err.Error()))
+
+			return nil
+		}
+
+		resolve.Invoke(js.ValueOf(string(out)))
+
+		return nil
+	})
+	// Released, as in validateModelFunc: the function holds the whole request.
+	defer executor.Release()
+
+	return js.Global().Get("Promise").New(executor)
+}
+
 // customReceiversFunc settles a custom run's receivers: which of the placed
 // points a run keeps, and whether it may run at all.
 // Signature: (json: string) => Promise<string> (JSON)
@@ -916,6 +947,7 @@ func main() {
 	aconiq.Set("facadeReceivers", js.FuncOf(facadeReceiversFunc))
 	aconiq.Set("customReceivers", js.FuncOf(customReceiversFunc))
 	aconiq.Set("rls19RoadScene", js.FuncOf(rls19RoadSceneFunc))
+	aconiq.Set("receiverGround", js.FuncOf(receiverGroundFunc))
 	aconiq.Set("reviewSources", js.FuncOf(reviewSourcesFunc))
 	aconiq.Set("facadeElevation", js.FuncOf(facadeElevationFunc))
 	aconiq.Set("placeWindow", js.FuncOf(placeWindowFunc))

@@ -52,6 +52,7 @@ import {
   type FootprintMaskResponse,
   type GridComputeRequest,
   type PropagationConfig,
+  type ReceiverGround,
   type ReceiverIndicators,
   type ReceiverOutput,
   type TerrainInfo,
@@ -167,6 +168,12 @@ export interface AconiqKernel {
    * acoustic property of a run itself.
    */
   rls19RoadScene(req: RoadSceneRequest): Promise<RoadScene>;
+  /**
+   * The ground a request's receivers stand on over the loaded terrain, and what
+   * the run's log has to say about it (`modules.RLS19ReceiverGround`). Refuses a
+   * terrain that covers none of them, as the compute would.
+   */
+  receiverGround(req: AnyComputeRequest): Promise<ReceiverGround>;
   /**
    * One building unfolded into its facades, storeys and windows, by
    * `facadeset.Elevation` — the code `POST /api/v1/facades/elevation`
@@ -436,6 +443,7 @@ function retainingTerrain(client: KernelClient): AconiqKernel {
     facadeReceivers: (req) => client.facadeReceivers(req),
     customReceivers: (req) => client.customReceivers(req),
     rls19RoadScene: (req) => client.rls19RoadScene(req),
+    receiverGround: (req) => client.receiverGround(req),
     reviewSources: (req) => client.reviewSources(req),
     facadeElevation: (req) => client.facadeElevation(req),
     placeWindow: (req) => client.placeWindow(req),

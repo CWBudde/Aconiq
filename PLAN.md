@@ -813,12 +813,10 @@ byte at both refusal sites. Four things it leaves live:
       obstacle, the sides being the two shortest joint classes; what "two sides" means for vector
       classes, a direction-free reference and the cost are open.
       Owner decision (2026-12-20): ship the single-obstacle rule, declare the shares, file this.
-- [ ] **Terrain, explicit reflectors and per-direction sources are still CLI-only.** Browser mode
-      builds road sources, barriers, buildings and Parkplätze, and `wasm/types.ts` now mirrors the
-      terrain and reflector types because the kernel accepts them — but no model can express them
-      in the browser, so the parity fixtures cannot cover them. Since #193 this bites: a road's heights
-      count in browser mode, while its receivers stay at height 0 for want of a DTM. The run dialog
-      and log warn (`RLS19HeightsWithoutTerrain`); a terrain upload onto `loadTerrain` closes it.
+- [ ] **Explicit reflectors and per-direction sources are still CLI-only.** Browser mode builds road
+      sources, barriers, buildings and Parkplätze, and `wasm/types.ts` mirrors the reflector and slope
+      types because the kernel accepts them — but no model can express them in the browser, so the
+      parity fixtures cannot cover them. The DTM came with #194.
 
 ## Priority 3 — Establish real validation evidence
 
@@ -2250,6 +2248,20 @@ before the pages they protect are cut apart.
       `rls19RoadScene` calls `modules.ExtractRLS19RoadScene`, as `aconiq run` and its estimate do.
       `testdata/parity/road_elevated` holds the two to one level. The frontend must not read an
       acoustic property for a run again; what it reads for the editor is display only.
+- [x] **Browser mode computes over an imported DTM** (#194), held to the CLI by
+      `testdata/parity/road_terrain`: a model in degrees over a raster in Gauss-Krüger. Live
+      constraint: the kernel's terrain changes only under the store lock a run holds, because each
+      Worker of its pool loads the file itself.
+- [ ] **A terrain in another CRS than the run's makes RLS-19 about 12 times slower** (18 µs per
+      receiver without a terrain, 20 µs over one in the compute CRS, 240 µs over one in another, on
+      the `road_terrain` scene). `terrain.InComputeCRS` transforms every sample, up to 64 per path. It
+      hits `aconiq run` on every project in degrees with a DTM too. Any cure (a transform per grid
+      cell, a raster resampled once) moves levels in the last digits, so it needs a declared error bound.
+- [ ] **The terrain's CRS is asked, not read.** The GeoTIFF names it in GeoKeyDirectory key 3072 or
+      2048, which `internal/geo/terrain` skips. Reading it could preselect the import form's choice and
+      let `aconiq import --terrain` refuse a raster that is not in the project's CRS.
+- [ ] The import page's terrain tab is browser-only; `POST /api/v1/import/terrain` could serve it in
+      API mode, where the raster has to be in the project's CRS.
 - [ ] Move browser mode's OSM mapping (`overpassWayToFeature`) onto `internal/io/osmimport`, the
       importer the API uses, so `browser-backend.ts` shrinks to run bookkeeping + storage.
 - [ ] **The editor's `reflection_surcharge_db` field does nothing.** No Go code reads the property,

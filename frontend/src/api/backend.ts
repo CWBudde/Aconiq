@@ -39,6 +39,7 @@ import type {
   SplitRoadResponse,
   PhotoTransform,
   Rectification,
+  TerrainInfo,
   TransformRequest,
   TransformResponse,
 } from "@/wasm/types";
@@ -143,6 +144,31 @@ export interface BackendCapabilities {
    * changes behind the tab's back, so there is nothing to be told.
    */
   readonly streamsProjectEvents: boolean;
+  /**
+   * The UI can import a terrain model, which every later run and estimate then
+   * computes over. When not set, the import page's terrain tab is disabled and
+   * names `aconiq import --terrain`, and the terrain a run reads is the
+   * project's.
+   */
+  readonly canImportTerrain: boolean;
+}
+
+/** The terrain runs compute over, as the UI shows it. */
+export interface Terrain {
+  fileName: string;
+  /** The CRS the raster is in, as the user declared it: the file is not asked. */
+  crs: string;
+  /** SHA-256 of the file, as lowercase hex. */
+  sha256: string;
+  importedAt: string;
+  info: TerrainInfo;
+}
+
+/** A GeoTIFF to import; its bytes stay the caller's. */
+export interface TerrainFile {
+  fileName: string;
+  crs: string;
+  data: Uint8Array;
 }
 
 /** What a caller of {@link Backend.subscribeProjectEvents} is told. */
@@ -369,6 +395,17 @@ export interface Backend {
    * first time a tile is touched: the server downloads it before it answers.
    */
   importFromLGLN(req: LglnImportRequest): Promise<LglnImportResponse>;
+  /**
+   * The imported terrain, or `null` without one. Like the two below it rejects
+   * unless `capabilities.canImportTerrain`.
+   */
+  getTerrain(): Promise<Terrain | null>;
+  /**
+   * Import a terrain in place of the one before. Rejects a file the GeoTIFF
+   * reader or a CRS the projection does not take, and leaves the old one then.
+   */
+  importTerrain(file: TerrainFile): Promise<Terrain>;
+  removeTerrain(): Promise<void>;
   /**
    * Start a run and resolve with it — once it has finished where the run
    * lives in this tab (browser mode), and once it has *started* where a

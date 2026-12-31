@@ -88,6 +88,7 @@ describe("httpBackend capabilities", () => {
       canCancelRunningRun: true,
       // The server downloads, parses and caches the LoD2 tiles.
       canImportLGLN: true,
+      canImportTerrain: false,
       // `GET /api/v1/events`, read with fetch so the token header goes too.
       streamsProjectEvents: true,
     });

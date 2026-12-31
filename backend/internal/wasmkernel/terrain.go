@@ -8,7 +8,7 @@ import (
 
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/terrain"
-	"github.com/aconiq/backend/internal/numeric"
+	"github.com/aconiq/backend/internal/standards/modules"
 	"github.com/aconiq/backend/internal/standards/rls19/road"
 )
 
@@ -69,6 +69,12 @@ func (s *TerrainStore) Load(data []byte, crs string) ([]byte, error) {
 	parsed, err := geo.ParseCRS(crs)
 	if err != nil {
 		return nil, fmt.Errorf("terrain CRS %q: %w", crs, err)
+	}
+
+	// A CRS that parses need not be one this build can transform. Refused here,
+	// where the user has just named it, rather than by the first run.
+	if !geo.IsSupportedEPSG(parsed.EPSGCode()) {
+		return nil, fmt.Errorf("terrain CRS %q cannot be transformed; supported are EPSG codes %v", crs, geo.SupportedEPSGCodes())
 	}
 
 	model, err := terrain.LoadFromBytes(data)
@@ -189,65 +195,62 @@ func ApplyTerrain(
 	return kernelTerrain.Apply(cfg, receivers, projection)
 }
 
-// TerrainAtGridCenter returns the single ReceiverTerrainZ an RLS-19 request
-// carries: the ground every receiver's height is stacked on.
-//
-// It is the terrain elevation at the centroid of the receivers where the DTM
-// has a height there, which keeps every run whose centre is covered on the
-// bits it always had. Where it has none — a receiver set reaching past the
-// DTM's edge, or a gap in it — the receivers stand on the mean of those the
-// DTM does have a height at, summed in receiver order. A DTM with a height
-// under neither the centre nor any receiver is refused: reading that miss as
-// 0 would stand a site 400 m up on sea level without a word.
-//
-// `cli.rls19ReceiverGround` applies the same rules and refuses in the same
-// words, so the browser and `aconiq run` stand the same model on the same
-// ground. The CLI also logs how many receivers a fallback mean rests on; the
-// kernel has no run log to write it to.
-func TerrainAtGridCenter(model terrain.Model, receivers []geo.PointReceiver) (float64, error) {
-	if model == nil || len(receivers) == 0 {
-		return 0, nil
-	}
-
-	var sumX, sumY float64
-
-	for _, r := range receivers {
-		sumX += r.Point.X
-		sumY += r.Point.Y
-	}
-
-	n := float64(len(receivers))
-
-	elevation, ok := model.ElevationAt(sumX/n, sumY/n)
-	// A NaN or an infinity some DTMs answer as a height is no height.
-	if ok && !math.IsNaN(elevation) && !math.IsInf(elevation, 0) {
-		return elevation, nil
-	}
-
-	var hits numeric.CompensatedSum
-
-	sampled := 0
-
-	for _, r := range receivers {
-		z, ok := model.ElevationAt(r.Point.X, r.Point.Y)
-		if !ok || math.IsNaN(z) || math.IsInf(z, 0) {
-			continue
-		}
-
-		hits.Add(z)
-
-		sampled++
-	}
-
-	if sampled == 0 {
-		return 0, terrainCoversNoReceiverError(model, receivers)
-	}
-
-	return hits.Sum() / float64(sampled), nil
+// ReceiverGroundResponse is what `aconiq.receiverGround` answers: the height
+// the run's receivers stand on, and the lines its log owes about it.
+type ReceiverGroundResponse struct {
+	ElevationM float64  `json:"elevation_m"`
+	Log        []string `json:"log"`
 }
 
-// terrainCoversNoReceiverError is `cli.rls19TerrainCoversNoReceiverError` up to
-// the remedy: browser mode loads its DTM through loadTerrain, not through
+// ReceiverGround answers the ground a request's receivers stand on, for the
+// run's log. The compute answers levels only, so a ground that is a mean over
+// some of the receivers would otherwise go unsaid; `aconiq run` logs it.
+func ReceiverGround(input []byte) ([]byte, error) { return kernelTerrain.ReceiverGround(input) }
+
+// ReceiverGround is the function of that name, over this store.
+func (s *TerrainStore) ReceiverGround(input []byte) ([]byte, error) {
+	req, err := s.PrepareComputeRequest(input)
+	if err != nil {
+		return nil, err
+	}
+
+	ground, err := receiverGround(req.Config.TerrainModel, req.Receivers)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := json.Marshal(ReceiverGroundResponse{
+		ElevationM: ground.Z,
+		Log:        append([]string{}, ground.LogLines(len(req.Receivers))...),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("marshal response: %w", err)
+	}
+
+	return out, nil
+}
+
+// TerrainAtGridCenter returns the single ReceiverTerrainZ an RLS-19 request
+// carries: the ground every receiver's height is stacked on, by the rule
+// `aconiq run` applies (modules.RLS19ReceiverGround).
+func TerrainAtGridCenter(model terrain.Model, receivers []geo.PointReceiver) (float64, error) {
+	ground, err := receiverGround(model, receivers)
+
+	return ground.Z, err
+}
+
+func receiverGround(model terrain.Model, receivers []geo.PointReceiver) (modules.RLS19Ground, error) {
+	ground, err := modules.RLS19ReceiverGround(receivers, model)
+	if err != nil {
+		// Its one refusal, with this target's remedy.
+		return modules.RLS19Ground{}, terrainCoversNoReceiverError(model, receivers)
+	}
+
+	return ground, nil
+}
+
+// terrainCoversNoReceiverError is modules' rls19TerrainCoversNoReceiverError up
+// to the remedy: browser mode imports its DTM on the import page, not through
 // `aconiq import --terrain`.
 func terrainCoversNoReceiverError(model terrain.Model, receivers []geo.PointReceiver) error {
 	bounds := model.Bounds()
@@ -265,8 +268,8 @@ func terrainCoversNoReceiverError(model terrain.Model, receivers []geo.PointRece
 	return fmt.Errorf(
 		"the terrain DTM covers none of the %d receivers, nor the centre of their set, so RLS-19 has no ground elevation to stand them on. "+
 			"Terrain bounds are [%.2f, %.2f, %.2f, %.2f]; the receivers span [%.2f, %.2f, %.2f, %.2f]. "+
-			"Check that the CRS the DTM was loaded with is the one it is in — a CRS mismatch is the usual cause of two extents this far apart — "+
-			"and that its extent reaches the site; then load it again with loadTerrain",
+			"Check that the CRS the DTM was imported with is the one it is in — a CRS mismatch is the usual cause of two extents this far apart — "+
+			"and that its extent reaches the site; then import it again, or remove it to compute without a terrain",
 		len(receivers),
 		bounds[0], bounds[1], bounds[2], bounds[3],
 		minX, minY, maxX, maxY,

@@ -17,7 +17,8 @@
  * - `documents` holds one small document about the project, and the raster bytes
  *   of each run under a key per artifact. Bytes stay out of the run's record
  *   because every reload that finds a new run reads its record, and only the map
- *   and an export read its raster.
+ *   and an export read its raster. The terrain is here too, its bytes under a
+ *   key beside its description for the same reason.
  *
  * Database version 1 had only `documents`, with every run inside the document;
  * `migrateDocument` moves them. The database version is also what protects the
@@ -35,6 +36,8 @@ const DOCUMENTS = "documents";
 const RUNS = "runs";
 const REVISION_INDEX = "revision";
 const STATE_KEY = "backend-state";
+const TERRAIN_KEY = "terrain";
+const TERRAIN_BYTES_KEY = "terrain-bytes";
 /** How long an open may take, another tab getting out of its way included. */
 export const OPEN_TIMEOUT_MS = 5000;
 
@@ -410,22 +413,26 @@ function isArrayBuffer(value: unknown): value is ArrayBuffer {
 }
 
 /** Resolves with the stored bytes, or `null` when nothing is stored. */
-export async function loadArtifactBytes(
+export function loadArtifactBytes(
   artifactId: string,
 ): Promise<ArrayBuffer | null> {
-  let value: unknown = null;
-  await transact(
-    "readonly",
+  return loadBytes(
+    artifactBytesKey(artifactId),
     "Browser-mode raster data cannot be read",
-    (tx) => {
-      const request: IDBRequest<unknown> = tx
-        .objectStore(DOCUMENTS)
-        .get(artifactBytesKey(artifactId));
-      request.onsuccess = () => {
-        value = request.result;
-      };
-    },
   );
+}
+
+async function loadBytes(
+  key: string,
+  context: string,
+): Promise<ArrayBuffer | null> {
+  let value: unknown = null;
+  await transact("readonly", context, (tx) => {
+    const request: IDBRequest<unknown> = tx.objectStore(DOCUMENTS).get(key);
+    request.onsuccess = () => {
+      value = request.result;
+    };
+  });
   if (isArrayBuffer(value)) return value;
   // A view is not what is stored here, but a store that normalises buffers to
   // typed arrays would otherwise silently read as "nothing stored".
@@ -436,6 +443,50 @@ export async function loadArtifactBytes(
     ) as ArrayBuffer;
   }
   return null;
+}
+
+/**
+ * Stores a terrain in place of the one before; `null` removes it. `value` is
+ * the caller's, like a run's.
+ */
+export async function storeTerrain(
+  terrain: { value: unknown; bytes: ArrayBuffer } | null,
+): Promise<void> {
+  await transact(
+    "readwrite",
+    terrain === null
+      ? "The terrain cannot be removed"
+      : "The terrain cannot be stored",
+    (tx) => {
+      const documents = tx.objectStore(DOCUMENTS);
+      if (terrain === null) {
+        documents.delete(TERRAIN_KEY);
+        documents.delete(TERRAIN_BYTES_KEY);
+        return;
+      }
+      documents.put(terrain.value, TERRAIN_KEY);
+      documents.put(terrain.bytes, TERRAIN_BYTES_KEY);
+    },
+  );
+}
+
+/** The stored terrain's description, or `null`. Does not read its bytes. */
+export async function loadTerrain(): Promise<unknown> {
+  let value: unknown = null;
+  await transact("readonly", "The stored terrain cannot be read", (tx) => {
+    const request: IDBRequest<unknown> = tx
+      .objectStore(DOCUMENTS)
+      .get(TERRAIN_KEY);
+    request.onsuccess = () => {
+      value = request.result ?? null;
+    };
+  });
+  return value;
+}
+
+/** The stored terrain's file, or `null` when nothing readable is stored. */
+export function loadTerrainBytes(): Promise<ArrayBuffer | null> {
+  return loadBytes(TERRAIN_BYTES_KEY, "The stored terrain cannot be read");
 }
 
 /** Removes everything browser mode has stored. */

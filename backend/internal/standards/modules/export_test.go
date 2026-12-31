@@ -8,11 +8,11 @@ import (
 // What rls19_receiver_terrain_kernel_test.go compares with the WASM kernel. It
 // is an external test, because the kernel imports this package.
 
-// RLS19ReceiverGroundZ is the elevation rls19ReceiverGround answers.
+// RLS19ReceiverGroundZ is the elevation RLS19ReceiverGround answers.
 func RLS19ReceiverGroundZ(receivers []geo.PointReceiver, model terrain.Model) (float64, error) {
-	ground, err := rls19ReceiverGround(receivers, model)
+	ground, err := RLS19ReceiverGround(receivers, model)
 
-	return ground.z, err
+	return ground.Z, err
 }
 
 // RLS19TerrainReceivers are the receivers the terrains below are built around.

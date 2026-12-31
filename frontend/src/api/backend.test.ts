@@ -50,6 +50,14 @@ describe("backend capabilities", () => {
     close();
   });
 
+  it("only browser mode imports a terrain, and the API says how to", async () => {
+    expect(browserBackend.capabilities.canImportTerrain).toBe(true);
+    expect(httpBackend.capabilities.canImportTerrain).toBe(false);
+    await expect(httpBackend.getTerrain()).rejects.toThrow(
+      /aconiq import --terrain/,
+    );
+  });
+
   it("only the API can load LGLN buildings, and browser mode says why", async () => {
     expect(httpBackend.capabilities.canImportLGLN).toBe(true);
     expect(browserBackend.capabilities.canImportLGLN).toBe(false);

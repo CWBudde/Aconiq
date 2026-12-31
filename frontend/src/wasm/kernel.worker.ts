@@ -65,6 +65,7 @@ interface AconiqExports {
   facadeReceivers(json: string): Promise<string>;
   customReceivers(json: string): Promise<string>;
   rls19RoadScene(json: string): Promise<string>;
+  receiverGround(json: string): Promise<string>;
   reviewSources(json: string): Promise<string>;
   facadeElevation(json: string): Promise<string>;
   placeWindow(json: string): Promise<string>;
@@ -246,6 +247,8 @@ async function dispatch(call: KernelCall): Promise<string | null> {
       return exports.customReceivers(call.json);
     case "rls19RoadScene":
       return exports.rls19RoadScene(call.json);
+    case "receiverGround":
+      return exports.receiverGround(call.json);
     case "reviewSources":
       return exports.reviewSources(call.json);
     case "facadeElevation":

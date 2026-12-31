@@ -275,6 +275,14 @@ export interface TerrainInfo {
   grid_size: [number, number];
 }
 
+/** `wasmkernel.ReceiverGroundResponse`. */
+export interface ReceiverGround {
+  /** The height every receiver of the run stands on; 0 without a terrain. */
+  elevation_m: number;
+  /** Lines for the run's log, in the words `aconiq run` writes there. */
+  log: string[];
+}
+
 /**
  * Asks the kernel to make the same CRS decision `aconiq run` makes: project a
  * geographic model into the ETRS89 / UTM zone its centre falls in, and leave a

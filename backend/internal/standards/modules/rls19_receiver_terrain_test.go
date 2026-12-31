@@ -55,17 +55,17 @@ func TestRLS19ReceiverGroundKeepsTheCentreWhereItHasAHeight(t *testing.T) {
 	model := bowlTerrain{hole: geo.Point2D{X: 900, Y: 900}, holeRadius: 1}
 	receivers := rls19TerrainReceivers()
 
-	ground, err := rls19ReceiverGround(receivers, model)
+	ground, err := RLS19ReceiverGround(receivers, model)
 	if err != nil {
-		t.Fatalf("rls19ReceiverGround: %v", err)
+		t.Fatalf("RLS19ReceiverGround: %v", err)
 	}
 
 	want, _ := model.ElevationAt(100, 100)
-	if math.Float64bits(ground.z) != math.Float64bits(want) {
-		t.Errorf("ground = %v, want the centre's %v", ground.z, want)
+	if math.Float64bits(ground.Z) != math.Float64bits(want) {
+		t.Errorf("ground = %v, want the centre's %v", ground.Z, want)
 	}
 
-	if !ground.atCentre {
+	if !ground.AtCentre {
 		t.Error("the ground was not read at the centre although the centre has a height")
 	}
 }
@@ -80,9 +80,9 @@ func TestRLS19ReceiverGroundFallsBackToTheMeanOfTheReceiversWithAHeight(t *testi
 	model := bowlTerrain{hole: geo.Point2D{X: 60, Y: 60}, holeRadius: 120}
 	receivers := rls19TerrainReceivers()
 
-	ground, err := rls19ReceiverGround(receivers, model)
+	ground, err := RLS19ReceiverGround(receivers, model)
 	if err != nil {
-		t.Fatalf("rls19ReceiverGround: %v", err)
+		t.Fatalf("RLS19ReceiverGround: %v", err)
 	}
 
 	var sum numeric.CompensatedSum
@@ -98,20 +98,20 @@ func TestRLS19ReceiverGroundFallsBackToTheMeanOfTheReceiversWithAHeight(t *testi
 
 	want := sum.Sum() / 2
 
-	if math.Float64bits(ground.z) != math.Float64bits(want) {
-		t.Errorf("ground = %v, want the mean of the two receivers with a height, %v", ground.z, want)
+	if math.Float64bits(ground.Z) != math.Float64bits(want) {
+		t.Errorf("ground = %v, want the mean of the two receivers with a height, %v", ground.Z, want)
 	}
 
-	if ground.atCentre {
+	if ground.AtCentre {
 		t.Error("the ground claims the centre although the centre has no height")
 	}
 
-	if ground.sampled != 2 {
-		t.Errorf("sampled = %d, want 2", ground.sampled)
+	if ground.Sampled != 2 {
+		t.Errorf("sampled = %d, want 2", ground.Sampled)
 	}
 
-	if ground.z < 400 {
-		t.Errorf("ground = %v, below the site; the miss was read as sea level", ground.z)
+	if ground.Z < 400 {
+		t.Errorf("ground = %v, below the site; the miss was read as sea level", ground.Z)
 	}
 }
 
@@ -123,7 +123,7 @@ func TestRLS19ReceiverGroundRefusesATerrainThatCoversNoReceiver(t *testing.T) {
 
 	model := bowlTerrain{hole: geo.Point2D{X: 100, Y: 100}, holeRadius: 1000}
 
-	_, err := rls19ReceiverGround(rls19TerrainReceivers(), model)
+	_, err := RLS19ReceiverGround(rls19TerrainReceivers(), model)
 	if err == nil {
 		t.Fatal("a DTM covering neither the centre nor any receiver was accepted")
 	}
@@ -148,17 +148,17 @@ func TestRLS19ReceiverGroundRefusesATerrainThatCoversNoReceiver(t *testing.T) {
 func TestRLS19ReceiverGroundWithoutTerrainOrReceiversIsZero(t *testing.T) {
 	t.Parallel()
 
-	for name, ground := range map[string]func() (rls19ReceiverGroundZ, error){
-		"no terrain":   func() (rls19ReceiverGroundZ, error) { return rls19ReceiverGround(rls19TerrainReceivers(), nil) },
-		"no receivers": func() (rls19ReceiverGroundZ, error) { return rls19ReceiverGround(nil, bowlTerrain{}) },
+	for name, ground := range map[string]func() (RLS19Ground, error){
+		"no terrain":   func() (RLS19Ground, error) { return RLS19ReceiverGround(rls19TerrainReceivers(), nil) },
+		"no receivers": func() (RLS19Ground, error) { return RLS19ReceiverGround(nil, bowlTerrain{}) },
 	} {
 		got, err := ground()
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 
-		if got.z != 0 {
-			t.Errorf("%s: ground = %v, want 0", name, got.z)
+		if got.Z != 0 {
+			t.Errorf("%s: ground = %v, want 0", name, got.Z)
 		}
 	}
 }
@@ -207,16 +207,16 @@ func TestRLS19ReceiverGroundLeavesANaNHeightOut(t *testing.T) {
 	receivers := rls19TerrainReceivers()
 
 	for name, model := range nanTerrains() {
-		ground, err := rls19ReceiverGround(receivers, model)
+		ground, err := RLS19ReceiverGround(receivers, model)
 		if err != nil {
-			t.Fatalf("%s: rls19ReceiverGround: %v", name, err)
+			t.Fatalf("%s: RLS19ReceiverGround: %v", name, err)
 		}
 
-		if math.IsNaN(ground.z) || math.IsInf(ground.z, 0) || ground.z < 400 {
-			t.Errorf("%s: ground = %v, want a finite height on the site", name, ground.z)
+		if math.IsNaN(ground.Z) || math.IsInf(ground.Z, 0) || ground.Z < 400 {
+			t.Errorf("%s: ground = %v, want a finite height on the site", name, ground.Z)
 		}
 
-		if ground.atCentre {
+		if ground.AtCentre {
 			t.Errorf("%s: the ground claims a centre that has no finite height", name)
 		}
 	}

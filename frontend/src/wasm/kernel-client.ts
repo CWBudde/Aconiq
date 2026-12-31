@@ -49,6 +49,7 @@ import {
   type FootprintMaskResponse,
   type GridComputeRequest,
   type PropagationConfig,
+  type ReceiverGround,
   type ReceiverIndicators,
   type ReceiverOutput,
   type TerrainInfo,
@@ -507,6 +508,16 @@ export class KernelClient implements AconiqKernel, ValidationKernel {
       [],
     );
     return JSON.parse(KernelClient.json(value, "rls19RoadScene")) as RoadScene;
+  }
+
+  async receiverGround(req: AnyComputeRequest): Promise<ReceiverGround> {
+    const value = await this.call(
+      (id) => ({ id, method: "receiverGround", json: JSON.stringify(req) }),
+      [],
+    );
+    return JSON.parse(
+      KernelClient.json(value, "receiverGround"),
+    ) as ReceiverGround;
   }
 
   async reviewSources(
