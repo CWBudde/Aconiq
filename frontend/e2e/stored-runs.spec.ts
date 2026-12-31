@@ -113,7 +113,9 @@ async function seedOldRuns(
     const open = indexedDB.open("aconiq-browser", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("documents");
     open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
+    const write = async () => {
+      // Makes Chromium measure the database while it is empty; see below.
+      await navigator.storage.estimate();
       const tx = open.result.transaction("documents", "readwrite");
       const store = tx.objectStore("documents");
       const second = run(2);
@@ -131,12 +133,15 @@ async function seedOldRuns(
       tx.oncomplete = () => { open.result.close(); resolve(); };
       tx.onabort = () => reject(tx.error);
     };
+    open.onsuccess = () => { write().catch(reject); };
   })`;
-  // Chromium has been seen to refuse this write for the quota though it fits. A
-  // refused one leaves nothing, so it can be made again.
-  await expect(async () => {
-    await page.evaluate(seed);
-  }).toPass({ intervals: [300], timeout: 5_000 });
+  // Chromium holds the size of a whole transaction against the quota less what
+  // the origin uses. Unless it has a figure for that use, it measures it when the
+  // first write asks, while the writes go on, and counts what the still open
+  // transaction has written. Measured that late, `table` counted twice and a seed
+  // that fits was refused. The estimate above gives it a figure, which it keeps
+  // until something commits; that is also why repeating a refused seed is no help.
+  await page.evaluate(seed);
 }
 
 /** What the database holds: its run ids, and the ids of runs with a raster. */
