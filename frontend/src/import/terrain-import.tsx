@@ -18,7 +18,12 @@ import { PageHeader } from "@/ui/page-header";
 import { backend, type Terrain } from "@/api/backend";
 import { useImportTerrain, useRemoveTerrain, useTerrain } from "@/api/hooks";
 import { useModelStore } from "@/model/model-store";
-import { TERRAIN_CRS, terrainCoverage, terrainExtent } from "@/model/terrain";
+import {
+  TERRAIN_CRS,
+  isDegrees,
+  terrainCoverage,
+  terrainExtent,
+} from "@/model/terrain";
 import { m } from "@/i18n/messages";
 import {
   isTerrainTooLarge,
@@ -223,10 +228,6 @@ function TerrainFacts({ terrain }: { terrain: Terrain }) {
       />
     </div>
   );
-}
-
-function isDegrees(crs: string): boolean {
-  return crs === "EPSG:4326" || crs === "EPSG:4258";
 }
 
 /** Four digits: a cell in degrees has as many zeros first. */

@@ -41,6 +41,21 @@ export function terrainExtent(model: {
   return { minX: least(xs), minY: least(ys), maxX: most(xs), maxY: most(ys) };
 }
 
+/** Whether a terrain's CRS counts in degrees rather than metres. */
+export function isDegrees(crs: string): boolean {
+  return crs === "EPSG:4326" || crs === "EPSG:4258";
+}
+
+/**
+ * How far outside a terrain's bounds still counts as on its edge: 0.2 mm, in the
+ * unit of its CRS. Between two codes with the same coordinates, EPSG:25832 and
+ * 32632, the transform moves a point by up to 0.1 mm, while a run asks the
+ * terrain directly and finds the edge covered (`geo.SameCoordinates`).
+ */
+function edgeTolerance(crs: string): number {
+  return isDegrees(crs) ? 2e-9 : 2e-4;
+}
+
 /** How much of a model's extent a terrain reaches. */
 export type TerrainCoverage = "all" | "part" | "none";
 
@@ -69,7 +84,11 @@ export async function terrainCoverage(
   if (west > right || east < left || south > top || north < bottom) {
     return "none";
   }
-  return west >= left && east <= right && south >= bottom && north <= top
+  const slack = edgeTolerance(terrain.crs);
+  return west >= left - slack &&
+    east <= right + slack &&
+    south >= bottom - slack &&
+    north <= top + slack
     ? "all"
     : "part";
 }
