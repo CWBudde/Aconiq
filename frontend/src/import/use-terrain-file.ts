@@ -41,8 +41,9 @@ export function useTerrainFile(presetCRS: string) {
     setNamed(readable ? { status: "reading" } : null);
     setPick((before) => (before?.forFile ? null : before));
     if (!readable) return;
-    void readNamedCRS(next).then((answer) => {
-      if (chosen.current === turn) setNamed(answer);
+    const isLast = () => chosen.current === turn;
+    void readNamedCRS(next, isLast).then((answer) => {
+      if (answer !== null && isLast()) setNamed(answer);
     });
   }, []);
 
@@ -80,9 +81,14 @@ function selectedCRS(
   return preset;
 }
 
-async function readNamedCRS(file: File): Promise<NamedCRS> {
+/** Null for a file that another replaced before it was read: nobody is asked. */
+async function readNamedCRS(
+  file: File,
+  isLast: () => boolean,
+): Promise<NamedCRS | null> {
   try {
     const data = new Uint8Array(await file.arrayBuffer());
+    if (!isLast()) return null;
     return { status: "read", ...(await terrainCRSWithKernel(data)) };
   } catch {
     // The import says what is wrong with the file, or with the kernel.

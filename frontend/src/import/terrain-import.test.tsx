@@ -447,6 +447,28 @@ describe("the CRS a terrain file names", () => {
     expect(importButton()).toBeDisabled();
   });
 
+  it("is not asked of a file that was replaced before it was read", async () => {
+    const user = userEvent.setup();
+    renderTab();
+    const first = tiff("first.tif");
+    let finish: (bytes: ArrayBuffer) => void = () => undefined;
+    first.arrayBuffer = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    await user.upload(fileInput(), first);
+    state.names = GK3;
+    await user.upload(fileInput(), tiff("second.tif"));
+    await screen.findByText(m.msg_terrain_crs_named({ crs: "EPSG:31467" }));
+
+    await act(async () => {
+      finish(new ArrayBuffer(8));
+      await Promise.resolve();
+    });
+
+    expect(state.asked).toHaveLength(1);
+  });
+
   it("does not overwrite a choice made while it was read", async () => {
     state.names = null;
     const user = userEvent.setup();
