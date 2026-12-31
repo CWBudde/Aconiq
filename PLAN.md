@@ -2257,8 +2257,13 @@ before the pages they protect are cut apart.
       the `road_terrain` scene). `terrain.InComputeCRS` transforms every sample, up to 64 per path. It
       hits `aconiq run` on every project in degrees with a DTM too. Any cure (a transform per grid
       cell, a raster resampled once) moves levels in the last digits, so it needs a declared error bound.
-      A file in EPSG:32632 under a run in 25832 pays it too, for the same coordinates:
-      `terrain.InComputeCRS` could skip that transform (`geo.SameCoordinates`).
+- [ ] **Decide: query a terrain directly when `geo.SameCoordinates` holds** (EPSG:32632 under a run in
+      25832). Only browser mode has such a pair. Measured for #198, not built: 170 µs per receiver fall
+      to 14 on the `road_terrain` scene, but the transform is not pure rounding. GRS80 and WGS84 differ
+      by 0.1 mm in the semi-minor axis, which moves a northing by up to 26 µm: up to 5.3e-7 dB on
+      that scene and 6.2e-6 dB beside a 1:1.5 embankment, the largest seen, not a bound. A
+      receiver exactly on the raster's northern edge moved by 1.08 dB, because the transform puts it
+      outside; there the direct query is the right one.
 - [x] **A terrain's CRS is read from its GeoTIFF** (#195): the import form preselects it, and
       `aconiq import --terrain` refuses a raster in another CRS than the project's. Two constraints
       stay live. A CRS key never decides whether a stored raster loads. Which EPSG codes have the same
@@ -2278,9 +2283,12 @@ before the pages they protect are cut apart.
       data to `roadrail`, so the editor offers no empty field for it on a rail line, but shows one
       stored there, because clearing it is the repair. A field no run reads now fails
       `feature-editor.parity.test.tsx`.
-- [ ] `e2e/stored-runs.spec.ts` ("old runs without room to move…") sometimes fails in its own seeding:
-      Chromium refuses the write for the quota for longer than the 5 s the spec retries. Seen twice
-      on 2026-12-31, not in six full repeats; CI retries hide it.
+- [x] **`e2e/stored-runs.spec.ts` no longer fails in its own seeding** (#198). Chromium measures what
+      an origin uses when a write first asks, counts what the still open transaction has written, and
+      keeps that figure until something commits, so retrying a refused write is no help. A test that
+      fills a quota calls `navigator.storage.estimate()` before its transaction.
+- [ ] By the same behaviour the app may evict the oldest run although the new one fits, when the room
+      left is between one and two times the new run's size. Concluded from the cause, not observed.
 - [ ] **Browser mode refuses `rls19_directional_sources` in every CRS**, although its message says a
       metric project CRS helps. The scene export can read them since #193; what is missing is
       projecting their coordinates (`compute-crs.ts`) and a grid extent that covers them.
