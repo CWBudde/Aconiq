@@ -23,6 +23,8 @@ export const queryKeys = {
   },
   artifacts: {
     all: ["artifacts"] as const,
+    /** Everything held of one artifact, for clearing it. */
+    one: (id: string) => [...queryKeys.artifacts.all, id] as const,
     content: (id: string) =>
       [...queryKeys.artifacts.all, id, "content"] as const,
     // Keyed apart from `content`, not alongside it: the bytes of one artifact
@@ -33,6 +35,8 @@ export const queryKeys = {
   },
   contours: {
     all: ["contours"] as const,
+    /** Every interval and CRS of one run, for clearing them. */
+    run: (runId: string) => ["contours", runId] as const,
     // Keyed on the options as well as the run: a different interval or a
     // different CRS is a different answer, not a stale one, so they must not
     // share a cache entry.

@@ -1,143 +1,349 @@
-import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BrowserStorageError,
   clearPersistedState,
-  deleteArtifactBytes,
+  commitChange,
   isBrowserStorageError,
-  listArtifactBytesIDs,
   loadArtifactBytes,
-  loadPersistedState,
-  saveArtifactBytes,
-  savePersistedState,
+  loadContents,
+  migrateDocument,
+  OPEN_TIMEOUT_MS,
 } from "./browser-storage";
+import {
+  freshIndexedDB,
+  openAsVersion1,
+  seedVersion1Store,
+  storedBytesIDs,
+} from "./browser-storage-testing";
+
+const record = (id: string, revision = "1", value: unknown = { id }) => ({
+  id,
+  revision,
+  value,
+});
+const bytes = (n: number) => new Uint8Array([n]).buffer;
+const quota = () => new DOMException("quota", "QuotaExceededError");
+
+async function runIDs(): Promise<string[]> {
+  return (await loadContents()).runs.map((run) => run.id).sort();
+}
 
 describe("browser storage", () => {
-  beforeEach(() => {
-    // A fresh factory per test: the fake database is process-wide state, and
-    // a document left behind by one test must not become another's fixture.
-    vi.stubGlobal("indexedDB", new IDBFactory());
-  });
+  beforeEach(freshIndexedDB);
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
-  it("resolves null when nothing has been stored", async () => {
-    await expect(loadPersistedState()).resolves.toBeNull();
+  it("holds nothing at first", async () => {
+    await expect(loadContents()).resolves.toEqual({ document: null, runs: [] });
   });
 
-  it("round-trips a structured value", async () => {
-    const value = { version: 1, state: { runs: [{ id: "run-0001" }] } };
-    await savePersistedState(value);
-    await expect(loadPersistedState()).resolves.toEqual(value);
+  it("stores the document, runs and bytes of one change", async () => {
+    await commitChange({
+      document: { n: 1 },
+      put: [record("a"), record("b")],
+      bytes: new Map([["raster-a", bytes(7)]]),
+    });
+
+    const contents = await loadContents();
+    expect(contents.document).toEqual({ n: 1 });
+    expect(contents.runs).toHaveLength(2);
+    expect(contents.runs).toContainEqual(record("a"));
+    const read = await loadArtifactBytes("raster-a");
+    expect(new Uint8Array(read as ArrayBuffer)).toEqual(new Uint8Array([7]));
+    await expect(loadArtifactBytes("absent")).resolves.toBeNull();
   });
 
-  it("overwrites the previous document", async () => {
-    await savePersistedState({ n: 1 });
-    await savePersistedState({ n: 2 });
-    await expect(loadPersistedState()).resolves.toEqual({ n: 2 });
+  it("writes the one run it is given and leaves the others alone", async () => {
+    await commitChange({ document: { n: 1 }, put: [record("a"), record("b")] });
+    const put = vi.spyOn(IDBObjectStore.prototype, "put");
+
+    await commitChange({ put: [record("b", "2")] });
+
+    expect(put.mock.calls).toEqual([[record("b", "2")]]);
+    const contents = await loadContents();
+    expect(contents.document).toEqual({ n: 1 });
+    expect(contents.runs).toContainEqual(record("a"));
+    expect(contents.runs).toContainEqual(record("b", "2"));
   });
 
-  it("clears the document", async () => {
-    await savePersistedState({ n: 1 });
+  it("reads only the runs that changed since the records it is given", async () => {
+    await commitChange({ put: [record("a"), record("b"), record("c")] });
+    const known = new Map(
+      (await loadContents()).runs.map((run) => [run.id, run]),
+    );
+    await commitChange({
+      put: [record("b", "2"), record("d")],
+      remove: ["c"],
+    });
+    const get = vi.spyOn(IDBObjectStore.prototype, "get");
+
+    const { runs } = await loadContents(known);
+
+    expect(runs.map((run) => run.id).sort()).toEqual(["a", "b", "d"]);
+    expect(runs).toContainEqual(record("b", "2"));
+    // The very object, not a copy read again.
+    expect(runs).toContain(known.get("a"));
+    expect(get.mock.calls.map(([key]) => key).sort()).toEqual([
+      "b",
+      "backend-state",
+      "d",
+    ]);
+  });
+
+  it("removes runs and the bytes given up with them", async () => {
+    await commitChange({
+      put: [record("a"), record("b")],
+      bytes: new Map([
+        ["raster-a", bytes(1)],
+        ["raster-b", bytes(2)],
+      ]),
+    });
+
+    await commitChange({ remove: ["a"], forget: ["raster-a", "never-stored"] });
+
+    await expect(runIDs()).resolves.toEqual(["b"]);
+    await expect(storedBytesIDs()).resolves.toEqual(["raster-b"]);
+  });
+
+  it("clears runs, document and bytes", async () => {
+    await commitChange({
+      document: {},
+      put: [record("a")],
+      bytes: new Map([["raster-a", bytes(1)]]),
+    });
     await clearPersistedState();
-    await expect(loadPersistedState()).resolves.toBeNull();
+    await expect(loadContents()).resolves.toEqual({ document: null, runs: [] });
+    await expect(storedBytesIDs()).resolves.toEqual([]);
   });
 
-  it("clearing an empty store is not an error", async () => {
-    await expect(clearPersistedState()).resolves.toBeUndefined();
+  it("reads back a stored typed-array view as a buffer", async () => {
+    const view = new Uint8Array([1, 2, 3, 4]);
+    await commitChange({
+      bytes: new Map([["view", view as unknown as ArrayBuffer]]),
+    });
+    const read = await loadArtifactBytes("view");
+    expect(new Uint8Array(read as ArrayBuffer)).toEqual(view);
   });
 
-  it("reports a quota failure as such", async () => {
-    // fake-indexeddb has no quota, so the put request is made to fail the way
-    // a real one does: with a DOMException named QuotaExceededError.
-    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function () {
-      const request = {
-        error: new DOMException("quota", "QuotaExceededError"),
-        onerror: null as (() => void) | null,
-        onsuccess: null as (() => void) | null,
-        result: undefined,
+  describe("a change that fails", () => {
+    /** One stored run, and a change that would replace everything. */
+    async function seedAndChange() {
+      await commitChange({ document: { n: 1 }, put: [record("a")] });
+      return {
+        document: { n: 2 },
+        put: [record("b")],
+        bytes: new Map([["raster-b", bytes(1)]]),
+        remove: ["a"],
       };
-      queueMicrotask(() => request.onerror?.());
-      return request as unknown as IDBRequest<IDBValidKey>;
+    }
+    async function expectUntouched() {
+      vi.restoreAllMocks();
+      await expect(runIDs()).resolves.toEqual(["a"]);
+      expect((await loadContents()).document).toEqual({ n: 1 });
+      await expect(storedBytesIDs()).resolves.toEqual([]);
+    }
+
+    it("reports a quota failure as such and stores no part of it", async () => {
+      const change = await seedAndChange();
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- only ever invoked through `.call(this, ...)` below
+      const put = IDBObjectStore.prototype.put;
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+        this: IDBObjectStore,
+        ...args
+      ) {
+        // The bytes and the run go in; the document does not fit.
+        if (args[1] === "backend-state") throw quota();
+        return put.call(this, ...args);
+      });
+
+      const failure = await commitChange(change).catch((e: unknown) => e);
+
+      expect(isBrowserStorageError(failure, "quota")).toBe(true);
+      expect((failure as BrowserStorageError).message).toMatch(/quota/);
+      await expectUntouched();
     });
 
-    const failure = await savePersistedState({ n: 1 }).catch(
-      (error: unknown) => error,
-    );
-    expect(failure).toBeInstanceOf(BrowserStorageError);
-    expect(isBrowserStorageError(failure, "quota")).toBe(true);
-    expect((failure as BrowserStorageError).message).toMatch(/quota/);
+    it("reports a quota failure raised at commit, after every put succeeded", async () => {
+      const change = await seedAndChange();
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- only ever invoked through `.call(this, ...)` below
+      const put = IDBObjectStore.prototype.put;
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+        this: IDBObjectStore,
+        ...args
+      ) {
+        const request = put.call(this, ...args);
+        if (args[1] === "backend-state") {
+          const tx = this.transaction;
+          request.addEventListener("success", () => {
+            Object.defineProperty(tx, "error", { get: quota });
+            tx.abort();
+          });
+        }
+        return request;
+      });
+      const failure = await commitChange(change).catch((e: unknown) => e);
+      expect(isBrowserStorageError(failure, "quota")).toBe(true);
+      await expectUntouched();
+    });
+
+    it("rolls back when the signal aborts, before or during the write", async () => {
+      const change = await seedAndChange();
+      await expect(
+        commitChange(change, AbortSignal.abort()),
+      ).rejects.toBeInstanceOf(BrowserStorageError);
+
+      const controller = new AbortController();
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- only ever invoked through `.call(this, ...)` below
+      const put = IDBObjectStore.prototype.put;
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+        this: IDBObjectStore,
+        ...args
+      ) {
+        const request = put.call(this, ...args);
+        request.addEventListener("success", () => {
+          controller.abort();
+        });
+        return request;
+      });
+      await expect(
+        commitChange(change, controller.signal),
+      ).rejects.toBeInstanceOf(BrowserStorageError);
+      await expectUntouched();
+    });
   });
 
-  it("reports a quota failure raised at commit, after the put succeeded", async () => {
-    // Browsers may accept every `put` and only abort the transaction when it
-    // commits. The write must wait for that, so a fake transaction lets the
-    // request succeed and then aborts with the quota error. Only the write
-    // transaction is faked: the open itself runs a `versionchange` one
-    // through the same method, and that has to stay real.
-    await savePersistedState({ n: 0 });
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- only ever invoked through `.call(this, ...)` below
-    const realTransaction = IDBDatabase.prototype.transaction;
-    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
-      this: IDBDatabase,
-      names,
-      mode,
-      options,
-    ) {
-      if (mode !== "readwrite") {
-        return realTransaction.call(this, names, mode, options);
-      }
-      const tx = {
-        error: new DOMException("quota", "QuotaExceededError"),
-        onabort: null as (() => void) | null,
-        onerror: null as (() => void) | null,
-        oncomplete: null as (() => void) | null,
-        objectStore: () => ({
-          put: () => {
-            const request = {
-              onsuccess: null as (() => void) | null,
-              onerror: null as (() => void) | null,
-              result: "backend-state",
-            };
-            queueMicrotask(() => {
-              request.onsuccess?.();
-              queueMicrotask(() => tx.onabort?.());
-            });
-            return request;
-          },
-        }),
-      };
-      return tx as unknown as IDBTransaction;
+  describe("a version 1 database", () => {
+    const old = { version: 1 };
+    const moved = {
+      document: { version: 2 },
+      runs: [record("a"), record("b")],
+      named: ["raster-a"],
+    };
+
+    it("is upgraded without touching what it holds", async () => {
+      await seedVersion1Store(old, { "raster-a": bytes(1) });
+      await expect(loadContents()).resolves.toEqual({
+        document: old,
+        runs: [],
+      });
+      await expect(storedBytesIDs()).resolves.toEqual(["raster-a"]);
     });
 
-    const failure = await savePersistedState({ n: 1 }).catch(
-      (error: unknown) => error,
-    );
-    expect(isBrowserStorageError(failure, "quota")).toBe(true);
+    it("loses rasters on the upgrade when no document can name them", async () => {
+      // A tab closed during the very first run: the raster was in, the
+      // document was not, and so there is nothing to convert later.
+      await seedVersion1Store(null, { "raster-orphan": bytes(2) });
+      await expect(loadContents()).resolves.toEqual({
+        document: null,
+        runs: [],
+      });
+      await expect(storedBytesIDs()).resolves.toEqual([]);
+    });
+
+    it("has its document replaced by runs, and unnamed bytes deleted", async () => {
+      await seedVersion1Store(old, {
+        "raster-a": bytes(1),
+        "raster-orphan": bytes(2),
+      });
+      const convert = vi.fn(() => moved);
+
+      await migrateDocument(convert);
+
+      expect(convert).toHaveBeenCalledExactlyOnceWith(old);
+      expect((await loadContents()).document).toEqual(moved.document);
+      await expect(runIDs()).resolves.toEqual(["a", "b"]);
+      await expect(storedBytesIDs()).resolves.toEqual(["raster-a"]);
+    });
+
+    it("stays as it is when the conversion declines or fails", async () => {
+      await seedVersion1Store(old, { "raster-orphan": bytes(2) });
+      await migrateDocument(() => null);
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+        throw quota();
+      });
+      await expect(migrateDocument(() => moved)).rejects.toBeInstanceOf(
+        BrowserStorageError,
+      );
+      vi.restoreAllMocks();
+
+      await expect(loadContents()).resolves.toEqual({
+        document: old,
+        runs: [],
+      });
+      await expect(storedBytesIDs()).resolves.toEqual(["raster-orphan"]);
+    });
+
+    it("can no longer be opened by the build that wrote it", async () => {
+      // What keeps a tab left open across the update from writing its document
+      // over the records.
+      await seedVersion1Store(old);
+      await loadContents();
+      await expect(openAsVersion1()).rejects.toThrow("VersionError");
+    });
   });
 
-  describe("without IndexedDB", () => {
-    beforeEach(() => {
-      vi.stubGlobal("indexedDB", undefined);
+  describe("while another tab holds the old version open", () => {
+    async function holdOpen(): Promise<IDBDatabase> {
+      await seedVersion1Store({ version: 1 });
+      return new Promise((resolve) => {
+        const request = indexedDB.open("aconiq-browser", 1);
+        request.onsuccess = () => {
+          resolve(request.result);
+        };
+      });
+    }
+
+    it("waits for it", async () => {
+      const other = await holdOpen();
+      setTimeout(() => {
+        other.close();
+      }, 30);
+      await expect(loadContents()).resolves.toMatchObject({
+        document: { version: 1 },
+      });
     });
 
-    it("rejects every operation with `unavailable` instead of throwing", async () => {
-      for (const operation of [
-        () => loadPersistedState(),
-        () => savePersistedState({}),
-        () => clearPersistedState(),
-      ]) {
-        // The call itself must not throw — only the promise may reject —
-        // because callers `await` inside try/catch blocks written for that.
-        const promise = operation();
-        expect(promise).toBeInstanceOf(Promise);
-        const failure = await promise.catch((error: unknown) => error);
-        expect(isBrowserStorageError(failure, "unavailable")).toBe(true);
-      }
+    it("gives up in the end", async () => {
+      const other = await holdOpen();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const failure = loadContents().catch((e: unknown) => e);
+      await vi.waitFor(() => {
+        expect(vi.getTimerCount()).toBeGreaterThan(0);
+        vi.advanceTimersByTime(OPEN_TIMEOUT_MS);
+      });
+      vi.useRealTimers();
+      expect(isBrowserStorageError(await failure, "unavailable")).toBe(true);
+
+      // The next open queues behind the first and is told nothing at all.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const next = loadContents().catch((e: unknown) => e);
+      vi.advanceTimersByTime(OPEN_TIMEOUT_MS);
+      vi.useRealTimers();
+      expect(isBrowserStorageError(await next, "unavailable")).toBe(true);
+      other.close();
     });
+  });
+
+  it("rejects every operation with `unavailable` where IndexedDB is missing", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    for (const operation of [
+      () => loadContents(),
+      () => commitChange({}),
+      () => migrateDocument(() => null),
+      () => loadArtifactBytes("a"),
+      () => clearPersistedState(),
+    ]) {
+      // The call itself must not throw — only the promise may reject —
+      // because callers `await` inside try/catch blocks written for that.
+      const promise = operation();
+      expect(promise).toBeInstanceOf(Promise);
+      const failure = await promise.catch((error: unknown) => error);
+      expect(isBrowserStorageError(failure, "unavailable")).toBe(true);
+    }
   });
 
   it("classifies an open failure as `unavailable`", async () => {
@@ -146,93 +352,11 @@ describe("browser storage", () => {
         throw new Error("blocked by policy");
       },
     });
-    const failure = await loadPersistedState().catch((error: unknown) => error);
+    const failure = await loadContents().catch((error: unknown) => error);
     expect(isBrowserStorageError(failure, "unavailable")).toBe(true);
     expect((failure as BrowserStorageError).message).toMatch(
       /blocked by policy/,
     );
-  });
-
-  /*
-   * The byte records are the one thing in this store that a caller can lose
-   * track of: they are keyed beside the document rather than inside it, so a
-   * tab that dies between writing bytes and writing the document leaves a
-   * record nobody named. Reclaiming those needs a listing, and a listing needs
-   * to agree with the range delete `clearPersistedState` already does —
-   * otherwise one of the two would miss records the other removes.
-   */
-  describe("artifact bytes", () => {
-    const bytes = (n: number) => new Uint8Array([n]).buffer;
-
-    it("round-trips bytes under their own key", async () => {
-      await saveArtifactBytes("a", bytes(7));
-
-      const read = await loadArtifactBytes("a");
-      expect(read).not.toBeNull();
-      expect(new Uint8Array(read as ArrayBuffer)).toEqual(new Uint8Array([7]));
-      await expect(loadArtifactBytes("absent")).resolves.toBeNull();
-    });
-
-    it("lists the ids it holds, with the key prefix stripped", async () => {
-      await saveArtifactBytes("artifact-run-0001-raster-bin", bytes(1));
-      await saveArtifactBytes("artifact-run-0002-raster-bin", bytes(2));
-
-      await expect(listArtifactBytesIDs()).resolves.toEqual([
-        "artifact-run-0001-raster-bin",
-        "artifact-run-0002-raster-bin",
-      ]);
-    });
-
-    it("lists nothing when only the document is stored", async () => {
-      // The listing is a range over one key prefix, and `backend-state` sorts
-      // *before* it. A listing that walked every key would return the document
-      // as though it were an artifact, and the sweep above it would delete the
-      // one record it must never touch.
-      await savePersistedState({ version: 1, state: {} });
-
-      await expect(listArtifactBytesIDs()).resolves.toEqual([]);
-    });
-
-    it("deletes the ids it is given and leaves the rest", async () => {
-      await saveArtifactBytes("keep", bytes(1));
-      await saveArtifactBytes("drop", bytes(2));
-
-      await deleteArtifactBytes(["drop", "never-stored"]);
-
-      await expect(listArtifactBytesIDs()).resolves.toEqual(["keep"]);
-    });
-
-    it("clearing removes every byte record, not only the document", async () => {
-      await savePersistedState({ version: 1, state: {} });
-      await saveArtifactBytes("a", bytes(1));
-      await saveArtifactBytes("b", bytes(2));
-
-      await clearPersistedState();
-
-      await expect(listArtifactBytesIDs()).resolves.toEqual([]);
-      await expect(loadPersistedState()).resolves.toBeNull();
-    });
-
-    it("reads back a stored typed-array view as a buffer", async () => {
-      // Not what `saveArtifactBytes` writes, but a store that normalises
-      // buffers to views would otherwise read as "nothing stored" — and an
-      // absent raster is reported as a corrupted run.
-      await savePersistedState({ version: 1, state: {} });
-      const view = new Uint8Array([1, 2, 3, 4]);
-      await saveArtifactBytes("view", view as unknown as ArrayBuffer);
-
-      const read = await loadArtifactBytes("view");
-      expect(read).not.toBeNull();
-      expect(new Uint8Array(read as ArrayBuffer)).toEqual(view);
-    });
-
-    it("rejects with `unavailable` where IndexedDB is missing", async () => {
-      vi.stubGlobal("indexedDB", undefined);
-      const failure = await listArtifactBytesIDs().catch(
-        (error: unknown) => error,
-      );
-      expect(isBrowserStorageError(failure, "unavailable")).toBe(true);
-    });
   });
 
   it("isBrowserStorageError matches by reason when one is given", () => {

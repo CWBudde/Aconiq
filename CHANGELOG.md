@@ -194,6 +194,10 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Changed
 
+- Browser mode stores each run as a record of its own instead of all runs in one document, so saving
+  or deleting one no longer rewrites the others. Runs already stored are moved on the first start;
+  if there is no room to move them, they stay readable where they are. A tab still running an older
+  build can no longer store runs once a newer one has opened the project: reload it.
 - **breaking** Failures exit and answer with the code that fits their cause. Exit code 2 means the
   request or its input is at fault, 1 means something else failed.
   - `aconiq run` exits 2, no longer 1, for a model value only the calculation refuses (a negative
@@ -326,6 +330,13 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- Browser mode on a full disk: storing a run now really makes room by removing the oldest one. The
+  removal and the new run were one transaction, to which Chromium does not grant the space it frees,
+  so it always failed there. The oldest run is only removed when it is large enough to help, and put
+  back if the new one still does not fit.
+- Browser mode: a run that was computed but could not be stored now shows up in the run list at once,
+  as its error message says, and not only after the list is next loaded. Deleting another run no
+  longer discards it.
 - A browser draft from an earlier build that holds a `height_m` which is no number no longer makes
   the whole model unreadable to the validator. The height is dropped when the draft is loaded, as on
   import, so the feature that needs one gets its own finding.

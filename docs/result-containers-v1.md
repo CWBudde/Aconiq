@@ -140,10 +140,10 @@ order gives a file of exactly the right length, full of finite values, with
 every cell in the wrong place. The parity fixture is therefore 3x2 over two
 bands, so that a width/height swap and a band/row swap both change the bytes.
 
-Browser mode stores the bytes in their own IndexedDB record rather than inside
-the state document (`browser-storage.saveArtifactBytes`). The document is
-written whole on every change, so a raster inside it would be structured-cloned,
-every stored run included, on every save. `Backend.getArtifactBytes` reads the
+Browser mode stores each run as an IndexedDB record of its own, and the raster
+bytes in another beside it, written in the same transaction
+(`browser-storage.commitChange`). Reading a run therefore does not read its
+raster. `Backend.getArtifactBytes` reads the
 record on demand — a method of its own, because `getArtifactContent` is the
 JSON/text reader and the HTTP backend parses every response it handles as JSON.
 `getArtifactBlob` returns any artifact as a typed file, reading a binary one from
@@ -305,10 +305,8 @@ The contract, in full:
   what it has.
 
 Browser runs already stored in IndexedDB keep whatever bytes they were written
-with; only new runs get the canonical spelling. `PERSISTED_STATE_VERSION` is
-deliberately **not** bumped for this: that guard exists to refuse a document the
-code cannot read, and both spellings parse. Bumping it would discard the user's
-model and every stored run to re-spell one downloadable.
+with; only new runs get the canonical spelling. Both spellings parse, so no
+stored run is rewritten for it.
 
 ## `aconiq export` Skeleton
 

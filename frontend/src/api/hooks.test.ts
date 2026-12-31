@@ -363,6 +363,63 @@ describe("useRuns", () => {
   });
 });
 
+describe("useRuns when an id comes to name another run", () => {
+  const artifactId = "artifact-run-completed-raster-bin";
+  const run: RunSummary = {
+    ...runWithStatus("completed"),
+    artifacts: [
+      {
+        id: artifactId,
+        kind: "run.result.raster_binary",
+        path: "",
+        created_at: "",
+      },
+    ],
+  };
+  const keys = [
+    queryKeys.artifacts.bytes(artifactId),
+    queryKeys.artifacts.blob(artifactId),
+    queryKeys.contours.forRun(run.id, "EPSG:25832", 5),
+    queryKeys.runs.log(run.id),
+  ];
+
+  it.each([
+    ["drops the results of the first", "2026-01-01T09:00:00Z", undefined],
+    ["keeps the results of the same run", run.started_at, "held"],
+  ])("%s", async (_name, startedAt, expected) => {
+    queryClient.clear();
+    backendState.runsChangeExternally = false;
+    queryClient.setQueryData(queryKeys.runs.list(), [run]);
+    for (const key of keys) queryClient.setQueryData(key, "held");
+    backendState.runs = [{ ...run, started_at: startedAt }];
+
+    const { result } = renderHook(() => useRuns(), { wrapper });
+    await act(() => result.current.refetch());
+
+    await waitFor(() => {
+      expect(result.current.data?.[0]?.started_at).toBe(startedAt);
+    });
+    for (const key of keys) {
+      expect(queryClient.getQueryData(key)).toBe(expected);
+    }
+  });
+});
+
+it("useRuns drops the results of a run that is no longer listed", async () => {
+  queryClient.clear();
+  backendState.runsChangeExternally = false;
+  const run = runWithStatus("completed");
+  const key = queryKeys.contours.forRun(run.id, "EPSG:25832", 5);
+  queryClient.setQueryData(queryKeys.runs.list(), [run]);
+  queryClient.setQueryData(key, "held");
+  backendState.runs = [];
+
+  const { result } = renderHook(() => useRuns(), { wrapper });
+  await act(() => result.current.refetch());
+
+  expect(queryClient.getQueryData(key)).toBeUndefined();
+});
+
 describe("useRuns with the event stream", () => {
   const progress = (done: number) => ({
     done,
@@ -767,6 +824,23 @@ describe("useCreateRun", () => {
       run.hooks()?.onProgress?.(256, 1024);
     });
     expect(result.current.progress).toEqual({ done: 256, total: 1024 });
+  });
+
+  it("lists the runs again when one fails, for it may be open in memory", async () => {
+    startRun.mockRejectedValue(new Error("could not be stored"));
+    queryClient.setQueryData(queryKeys.runs.list(), []);
+    const { result } = renderHook(() => useCreateRun(), { wrapper });
+
+    act(() => {
+      result.current.mutate(baseSpec);
+    });
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(
+      queryClient.getQueryState(queryKeys.runs.list())?.isInvalidated,
+    ).toBe(true);
   });
 
   it("aborts the run's signal when cancelled, and calls the failure a cancellation", async () => {

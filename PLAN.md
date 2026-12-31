@@ -2247,12 +2247,12 @@ before the pages they protect are cut apart.
       `browser-backend.ts` shrinks to run bookkeeping + storage. Only the extraction is left: the
       threading is done, and the standards descriptor already comes from the kernel's `standards`
       export.
-- [ ] Store one IndexedDB record per run instead of one document — `persist` in
-      `browser-backend.ts` structured-clones every stored run (receiver tables, CSV, export HTML)
-      on each write. The raster bytes are already out of that document, under an `artifact-bytes:`
-      key each (`browser-storage.ts`), because they were the one part large enough to make the
-      re-clone matter; that is one key space for one payload, not the split this item asks for, and
-      the eviction, cap and clear paths each have to forget those records by hand today.
+- [x] **Browser mode stores one IndexedDB record per run** (#192), with its raster in the same
+      transaction, so nothing can be orphaned. Two constraints stay live. Chromium charges a write
+      against the space that was free _before_ its transaction, so whatever is deleted to make room
+      has to commit first; `e2e/stored-runs.spec.ts` holds that against a real quota, which
+      `fake-indexeddb` has not. And the layout is guarded by `DB_VERSION`, which locks out a tab
+      still running the old build, not by the document's version, which that build would overwrite.
 - [x] **What the reflection model admits: decided, against the standard's text** (#85).
       All three candidates for pruning the ~307 Spiegelschallquellen per (Teilstück, receiver)
       pair are rejected, and each rejection is a belief this work proved wrong rather than a
@@ -2413,7 +2413,7 @@ before the pages they protect are cut apart.
 - [ ] **Give browser mode a chunk cache.** Native has a two-tier content-hashed one
       (`engine/runner.go`); the browser has none, so changing one traffic parameter recomputes
       every receiver. The same content hash works against IndexedDB, and the chunk the pool hands a Worker is the chunk to key on.
-      It needs its own object store (`DB_VERSION = 2`, upgrade path) plus an eviction policy and a
+      It needs its own object store (`DB_VERSION = 3`, upgrade path) plus an eviction policy and a
       quota check: a cache that fills the origin's quota and then fails every write is worse than
       no cache.
 - [ ] **A perf gate, once the engine is generalised.** `just bench` exists; what does not is CI

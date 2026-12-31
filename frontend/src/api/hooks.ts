@@ -94,6 +94,34 @@ function runsRefetchInterval(query: Query<RunSummary[]>): number {
   return unpushed ? ACTIVE_RUNS_POLL_MS : IDLE_RUNS_POLL_MS;
 }
 
+/**
+ * Drops what is cached of a run whose id now names another one, or none: it may
+ * name another by the time it is listed again.
+ *
+ * A finished run's results are cached for good under ids made from its own. An
+ * id is normally never used twice, but in browser mode a run that could not be
+ * stored exists in one tab only, and on a full disk its id cannot be reserved:
+ * another tab may store a run of its own under it, and the first tab would show
+ * its old levels as that run's. Where there is another run the entries are reset
+ * rather than removed, so that an open map fetches again.
+ */
+function forgetReplacedRuns(listed: readonly RunSummary[]) {
+  const known = queryClient.getQueryData<RunSummary[]>(queryKeys.runs.list());
+  const startedAt = new Map(listed.map((run) => [run.id, run.started_at]));
+  for (const run of known ?? []) {
+    const now = startedAt.get(run.id);
+    if (now === run.started_at) continue;
+    for (const queryKey of [
+      queryKeys.runs.log(run.id),
+      queryKeys.contours.run(run.id),
+      ...run.artifacts.map(({ id }) => queryKeys.artifacts.one(id)),
+    ]) {
+      if (now === undefined) queryClient.removeQueries({ queryKey });
+      else void queryClient.resetQueries({ queryKey });
+    }
+  }
+}
+
 export function useRuns() {
   // Only where runs change behind the UI's back: elsewhere nothing would
   // ever be said on it.
@@ -107,7 +135,11 @@ export function useRuns() {
 
   const query = useQuery({
     queryKey: queryKeys.runs.list(),
-    queryFn: () => backend.getRuns(),
+    queryFn: async () => {
+      const listed = await backend.getRuns();
+      forgetReplacedRuns(listed);
+      return listed;
+    },
     refetchInterval: backend.capabilities.runsChangeExternally
       ? runsRefetchInterval
       : false,
@@ -344,6 +376,15 @@ export function useCancelRun() {
   });
 }
 
+/**
+ * After a failure too: a run that was computed and could not be stored is
+ * listed in browser mode, and its error says to open it there. Not awaited, so
+ * the error does not wait for the list.
+ */
+function relistRuns() {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all });
+}
+
 export function useCreateRun() {
   // The bar's state, not the mutation's: react-query holds a result, and
   // progress is not one — it changes many times per run and is gone once the
@@ -380,6 +421,7 @@ export function useCreateRun() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.runs.all });
       await queryClient.invalidateQueries({ queryKey: queryKeys.project.all });
     },
+    onError: relistRuns,
     onSettled: () => {
       // A settled run's controller aborts nothing, and holding it would let a
       // late Cancel tear down the kernel a *later* run is using.
@@ -416,6 +458,7 @@ export function useCreateExport() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.runs.all });
     },
+    onError: relistRuns,
   });
 }
 
@@ -461,6 +504,7 @@ export function useDeleteRun() {
       // run is created.
       await queryClient.invalidateQueries({ queryKey: queryKeys.project.all });
     },
+    onError: relistRuns,
   });
 }
 
