@@ -2266,6 +2266,8 @@ before the pages they protect are cut apart.
 - [ ] **`POST /api/v1/import/terrain` still stores a raster in another CRS**, and so does the MCP tool
       over it. The CLI's check (`checkTerrainCRS`) has to move out of `internal/app/cli`, the refusal
       needs an error code of its own, and a client has to learn when a file named no CRS.
+- [ ] The GeoTIFF loader refuses a GeoKeyDirectory with SHORT values behind its keys unless they fill
+      whole keys (`readGeoKeys`), which the standard allows. No file seen so far has any.
 - [ ] The import page's terrain tab is browser-only; `POST /api/v1/import/terrain` could serve it in
       API mode, where the raster has to be in the project's CRS.
 - [ ] Move browser mode's OSM mapping (`overpassWayToFeature`) onto `internal/io/osmimport`, the
