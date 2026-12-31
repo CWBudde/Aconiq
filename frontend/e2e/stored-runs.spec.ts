@@ -57,13 +57,19 @@ const ROOM = 60_000;
  * database as soon as it loads. Scripts are source strings: the e2e tsconfig
  * has no DOM lib.
  *
- * `oldest` and `newest` are the sizes of their rasters. With `full`, the origin
+ * `oldest` and `newest` are the sizes of their rasters, `table` that of a table
+ * in the document. With `full`, the origin
  * may store hardly more than that. The limit is set before the first write:
  * Chromium remembers for a while how much room it has seen.
  */
 async function seedOldRuns(
   page: Page,
-  { oldest, newest, full }: { oldest: number; newest: number; full: boolean },
+  {
+    oldest,
+    newest,
+    table = 0,
+    full,
+  }: { oldest: number; newest: number; table?: number; full: boolean },
 ): Promise<void> {
   const blank = appPath("/seed");
   await page.route(`**${blank}`, (route) =>
@@ -74,7 +80,7 @@ async function seedOldRuns(
     const devtools = await page.context().newCDPSession(page);
     await devtools.send("Storage.overrideQuotaForOrigin", {
       origin: new URL(page.url()).origin,
-      quotaSize: oldest + newest + OVERHEAD + ROOM,
+      quotaSize: oldest + newest + table + OVERHEAD + ROOM,
     });
   }
   await page.evaluate(`new Promise((resolve, reject) => {
@@ -110,7 +116,15 @@ async function seedOldRuns(
     open.onsuccess = () => {
       const tx = open.result.transaction("documents", "readwrite");
       const store = tx.objectStore("documents");
-      store.put({ version: 1, state: { runs: [run(2), run(1)],
+      const second = run(2);
+      second.artifacts["artifact-run-0002-receivers-csv"] = {
+        kind: "run.result.receiver_table_csv", mimeType: "text/csv",
+        encoding: "text",
+        // ASCII only, which takes one byte per character.
+        value: new TextDecoder().decode(
+          new Uint8Array(noise(${String(table)})).map((b) => b & 127)),
+      };
+      store.put({ version: 1, state: { runs: [second, run(1)],
         runHighWaterMark: 2 } }, "backend-state");
       store.put(noise(${String(oldest)}), "artifact-bytes:artifact-run-0001-raster-bin");
       store.put(noise(${String(newest)}), "artifact-bytes:artifact-run-0002-raster-bin");
@@ -194,6 +208,33 @@ test.describe("Stored runs", () => {
     await seedOldRuns(page, { oldest: 3e6, newest: 1e6, full: true });
     await importScene(page);
 
+    await startRun(page);
+
+    await expect(page.getByRole("dialog")).toBeHidden({ timeout: 15_000 });
+    expect(await stored(page)).toEqual({
+      runs: ["run-0002", "run-0003"],
+      bytes: ["run-0002", "run-0003"],
+    });
+  });
+
+  test("old runs without room to move get it from the one evicted", async ({
+    page,
+  }) => {
+    await useLocale(page, "en");
+    // The table alone is more than the room left, so the runs cannot move until
+    // the oldest one's raster is gone.
+    await seedOldRuns(page, {
+      oldest: 5e6,
+      newest: 1000,
+      table: 1e6,
+      full: true,
+    });
+    await page.goto(appPath("/run"));
+    await waitForPage(page);
+    await expect(page.getByText("run-0001").first()).toBeVisible();
+    expect((await stored(page)).runs).toEqual([]);
+
+    await importScene(page);
     await startRun(page);
 
     await expect(page.getByRole("dialog")).toBeHidden({ timeout: 15_000 });

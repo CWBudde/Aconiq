@@ -628,15 +628,33 @@ async function commitRun(
   state = repaired(next);
 }
 
-/** Removes a run and its bytes from the store, and answers what is left. */
+/**
+ * Removes a run and its bytes from the store, and answers what is left.
+ *
+ * While the runs of an older build have not moved, removing one means moving
+ * the rest, which failed for want of room before. The run's raster is given up
+ * first, in a write of its own, so that they can move into its space. `bytes`
+ * puts it back should they still not fit; without it, as when the user deletes
+ * the run, the space stays free for the next attempt.
+ */
 async function removeRun(
   before: BrowserBackendState,
   storedRun: StoredRun,
+  bytes: RunBytes = new Map(),
 ): Promise<BrowserBackendState> {
   const { id } = storedRun.run;
   let current = before;
   if (current.notMoved !== undefined) {
-    const moved = await moveRuns([id]);
+    let moved: boolean;
+    try {
+      await commitChange({ forget: binaryArtifactIDs([storedRun]) });
+      moved = await intoFreedSpace(() => moveRuns([id]));
+    } catch (error) {
+      await intoFreedSpace(() => commitChange({ bytes })).catch(() => {
+        console.warn(`The raster of run ${id} could not be stored again`);
+      });
+      throw error;
+    }
     current = await reloadState();
     if (moved) return current;
   }
@@ -706,17 +724,14 @@ async function persistRun(
     }
     let left: BrowserBackendState;
     try {
-      left = await removeRun(before, victim);
+      left = await removeRun(before, victim, victimBytes);
     } catch (error) {
       keepInMemory(next.state, bytes);
       throw storeFailure(what, error);
     }
     try {
-      await commitIntoFreedSpace(
-        setRun(left, storedRun),
-        storedRun,
-        bytes,
-        signal,
+      await intoFreedSpace(() =>
+        commitRun(setRun(left, storedRun), storedRun, bytes, signal),
       );
       return;
     } catch (error) {
@@ -765,16 +780,14 @@ function sizeOf(storedRun: StoredRun, bytes: RunBytes): number {
   return size;
 }
 
-/** `commitRun` after an eviction: tried again once the space has come back. */
-async function commitIntoFreedSpace(
-  ...args: Parameters<typeof commitRun>
-): Promise<void> {
+/** A write after something was given up for it, tried again on a full disk. */
+async function intoFreedSpace<T>(write: () => Promise<T>): Promise<T> {
   try {
-    await commitRun(...args);
+    return await write();
   } catch (error) {
     if (!isBrowserStorageError(error, "quota")) throw error;
     await new Promise((resolve) => setTimeout(resolve, SPACE_RETURN_MS));
-    await commitRun(...args);
+    return write();
   }
 }
 
@@ -798,7 +811,7 @@ async function putBack(
   bytes: RunBytes,
 ): Promise<boolean> {
   try {
-    await commitIntoFreedSpace(setRun(left, victim), victim, bytes);
+    await intoFreedSpace(() => commitRun(setRun(left, victim), victim, bytes));
     return true;
   } catch {
     return false;

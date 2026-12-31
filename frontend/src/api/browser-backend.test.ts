@@ -2622,6 +2622,48 @@ describe("persisted state", () => {
         expect(await storage.loadArtifactBytes(victimBytesID)).toBeNull();
       });
 
+      /** Fails every move until the oldest run's raster has been given up. */
+      function failMovesUntilRasterIsGone(...then: Error[]) {
+        const migrate = storage.migrateDocument;
+        return vi
+          .spyOn(storage, "migrateDocument")
+          .mockImplementation(async (convert) => {
+            if ((await storage.loadArtifactBytes(victimBytesID)) !== null) {
+              throw full();
+            }
+            const error = then.shift();
+            if (error !== undefined) throw error;
+            await migrate(convert);
+          });
+      }
+
+      it("move into the space of a deleted run's raster", async () => {
+        failMovesUntilRasterIsGone(full());
+        await browserBackend.deleteRun("run-0001");
+        await expect(storedRunIDs()).resolves.toEqual(["run-0002"]);
+      });
+
+      it("move into the space of an evicted run's raster", async () => {
+        failMovesUntilRasterIsGone();
+        const run = await browserBackend.startRun(RUN_SPEC);
+        await expect(storedRunIDs()).resolves.toEqual([run.id, "run-0002"]);
+      });
+
+      it("get an evicted raster back when they do not fit after all", async () => {
+        failMovesUntilRasterIsGone(full(), full());
+
+        await expect(browserBackend.startRun(RUN_SPEC)).rejects.toThrow(
+          /run completed but could not be stored/,
+        );
+
+        const bytes = await storage.loadArtifactBytes(victimBytesID);
+        expect(bytes?.byteLength).toBe(300_000);
+        expect((await storage.loadContents()).document).toEqual({
+          version: 1,
+          state: old,
+        });
+      });
+
       it("lose the one the user deletes though another tab moved them", async () => {
         const migrate = storage.migrateDocument;
         vi.spyOn(storage, "migrateDocument")
