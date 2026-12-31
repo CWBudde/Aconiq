@@ -123,6 +123,8 @@ export function validationIssueText(issue: IssueContent): string {
       return m.msg_validation_source_rls19_heights_partial();
     case "source.rls19.heights.count":
       return m.msg_validation_source_rls19_heights_count(issue.params);
+    case "source.rls19.reflection_surcharge.unread":
+      return m.msg_validation_source_rls19_reflection_surcharge_unread();
     case "source.rls19.review_required":
       return m.msg_validation_source_rls19_review_required();
 

@@ -126,6 +126,7 @@ func roadCases() []checkCase {
 	field := func(name string) modelgeojson.IssueParams { return modelgeojson.IssueParams{"field": name} }
 	value := func(v string) modelgeojson.IssueParams { return modelgeojson.IssueParams{"value": v} }
 	gradient := modelgeojson.IssueParams{"min": -12.0, "max": 12.0}
+	unreadSurcharge := []finding{{"warning", "source.rls19.reflection_surcharge.unread", nil}}
 
 	return []checkCase{
 		{"a road with nothing stated", roadLine(nil), nil},
@@ -193,6 +194,25 @@ func roadCases() []checkCase {
 		{"review", roadLine(map[string]any{"source_acoustics_review_required": true}), []finding{{"warning", "source.rls19.review_required", nil}}},
 		{"a signed-off source is done", roadLine(map[string]any{"source_acoustics_review_required": true, "source_acoustics_reviewed": true}), nil},
 		{"a sign-off that is no boolean is none", roadLine(map[string]any{"source_acoustics_review_required": true, "source_acoustics_reviewed": "true"}), []finding{{"warning", "source.rls19.review_required", nil}}},
+
+		{"a surcharge no run reads", roadLine(map[string]any{"reflection_surcharge_db": 1.5}), unreadSurcharge},
+		{"a surcharge of 0 is set", roadLine(map[string]any{"reflection_surcharge_db": 0.0}), unreadSurcharge},
+		{"a surcharge as text is set", roadLine(map[string]any{"reflection_surcharge_db": "1,5 dB"}), unreadSurcharge},
+		{"a surcharge beside the values a run reads", roadLine(map[string]any{
+			"reflection_surcharge_db": 1.5, "building_height_m": 12.0, "street_width_m": 20.0,
+		}), unreadSurcharge},
+		{"a null surcharge is unset", roadLine(map[string]any{"reflection_surcharge_db": nil}), nil},
+		{"an empty surcharge is unset", roadLine(map[string]any{"reflection_surcharge_db": ""}), nil},
+		{"a rail line's surcharge", roadLine(map[string]any{"railway": "rail", "reflection_surcharge_db": 1.5}), nil},
+		{"a surcharge on a source marked as road and rail", roadLine(map[string]any{
+			"railway": "tram", "street_width_m": 20.0, "reflection_surcharge_db": 1.5,
+		}), nil},
+		{"a rejected source's surcharge", roadLine(map[string]any{"review_status": "rejected", "reflection_surcharge_db": 1.5}), nil},
+		{"a surcharge is reported once for all directional sources", roadLine(map[string]any{
+			"reflection_surcharge_db": 1.5, "rls19_directional_sources": []any{
+				map[string]any{"centerline": []any{}}, map[string]any{"centerline": []any{}},
+			},
+		}), unreadSurcharge},
 
 		{"a rejected source is not computed", roadLine(map[string]any{
 			"review_status": "rejected", "surface_type": "asphalt", "source_acoustics_review_required": true,
@@ -327,6 +347,25 @@ func TestReportStartsWithTheFindingsOfASave(t *testing.T) {
 
 	if len(report.Errors) != len(saved.Errors)+2 || len(report.Warnings) != len(saved.Warnings)+2 {
 		t.Errorf("got %d errors and %d warnings after %d and %d", len(report.Errors), len(report.Warnings), len(saved.Errors), len(saved.Warnings))
+	}
+}
+
+// The editor alone reports the unread surcharge: a save, the API and `aconiq
+// validate` say what they say of the road without it.
+func TestAnUnreadSurchargeIsNoFindingOfASave(t *testing.T) {
+	t.Parallel()
+
+	with := modelOf(roadLine(map[string]any{"reflection_surcharge_db": 1.5}))
+
+	saved := modelgeojson.Validate(with)
+	if got, want := findingsOf(saved), findingsOf(modelgeojson.Validate(modelOf(roadLine(nil)))); !equalFindings(got, want) {
+		t.Errorf("Validate answers %v, want %v", got, want)
+	}
+
+	report := Report(with)
+	if !report.Valid || len(report.Errors) != 0 || len(report.Warnings) != len(saved.Warnings)+1 {
+		t.Errorf("valid = %v, errors %v, warnings %v, want one warning more than a save's %v",
+			report.Valid, report.Errors, report.Warnings, saved.Warnings)
 	}
 }
 

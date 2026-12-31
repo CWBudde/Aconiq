@@ -232,6 +232,7 @@ const READERS: {
     heights: r.number("heights"),
     vertices: r.number("vertices"),
   }),
+  "source.rls19.reflection_surcharge.unread": nothing,
   "source.rls19.review_required": nothing,
   "source.rls19.parking.geometry.multipart": (r) => ({
     parts: r.number("parts"),
