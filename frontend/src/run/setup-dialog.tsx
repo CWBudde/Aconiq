@@ -390,7 +390,7 @@ function RunSetupForm({
     [sourceReview],
   );
   // A server run has the project's terrain, or says in its log that it has none.
-  const { data: terrain } = useTerrain();
+  const { data: terrain, isError: terrainUnread } = useTerrain();
   const heightsWithoutTerrain = useModelStore(
     (s) =>
       terrain === null && sourcesCarryHeights(s.features, reviewedOutSources),
@@ -866,6 +866,12 @@ function RunSetupForm({
                 crs: terrain.crs,
               })}
             </p>
+          ) : null}
+
+          {terrainUnread ? (
+            <Callout variant="warning" icon={AlertCircle}>
+              {m.msg_terrain_unread()}
+            </Callout>
           ) : null}
 
           {heightsWithoutTerrain ? (

@@ -17,12 +17,12 @@ import { KeyValueList } from "@/ui/key-value-list";
 import { PageHeader } from "@/ui/page-header";
 import { backend, type Terrain } from "@/api/backend";
 import { useImportTerrain, useRemoveTerrain, useTerrain } from "@/api/hooks";
-import { resolveGridExtent } from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
 import {
   MAX_TERRAIN_BYTES,
   TERRAIN_CRS,
   terrainCoverage,
+  terrainExtent,
 } from "@/model/terrain";
 import { m } from "@/i18n/messages";
 
@@ -201,11 +201,12 @@ function formatCell(size: number): string {
 /** Says when the terrain does not lie under the whole model. */
 function CoverageNote({ terrain }: { terrain: Terrain }) {
   const features = useModelStore((s) => s.features);
+  const receivers = useModelStore((s) => s.receivers);
   const calcArea = useModelStore((s) => s.calcArea);
   const crs = useModelStore((s) => s.crs);
   const extent = useMemo(
-    () => resolveGridExtent({ features, calcArea }),
-    [features, calcArea],
+    () => terrainExtent({ features, receivers, calcArea }),
+    [features, receivers, calcArea],
   );
   const coverage = useQuery({
     queryKey: ["terrain-coverage", terrain.sha256, terrain.crs, crs, extent],
@@ -222,8 +223,12 @@ function CoverageNote({ terrain }: { terrain: Terrain }) {
   });
 
   if (!extent) return null;
-  // Coordinates that have no place in the terrain's CRS are not under it.
-  if (coverage.isError || coverage.data === "none") {
+  if (coverage.isError) {
+    return (
+      <Callout variant="warning">{m.msg_terrain_coverage_unknown()}</Callout>
+    );
+  }
+  if (coverage.data === "none") {
     return (
       <Callout variant="warning">{m.msg_terrain_covers_nothing()}</Callout>
     );

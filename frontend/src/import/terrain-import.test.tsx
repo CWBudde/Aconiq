@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   terrain: null as Terrain | null,
   imported: [] as TerrainFile[],
   refusal: null as Error | null,
+  transformFails: false,
 }));
 
 vi.mock("@/api/backend", () => ({
@@ -31,7 +32,9 @@ vi.mock("@/api/backend", () => ({
       return Promise.resolve();
     },
     transformCoordinates: ({ coordinates }: TransformRequest) =>
-      Promise.resolve({ coordinates }),
+      state.transformFails
+        ? Promise.reject(new Error("no kernel"))
+        : Promise.resolve({ coordinates }),
   },
 }));
 
@@ -67,6 +70,7 @@ beforeEach(() => {
   state.terrain = null;
   state.imported = [];
   state.refusal = null;
+  state.transformFails = false;
   useModelStore.getState().reset();
   useModelStore.setState({
     crs: "EPSG:25833",
@@ -177,6 +181,35 @@ describe("TerrainImport", () => {
     expect(screen.queryByText(m.msg_terrain_covers_nothing()) !== null).toBe(
       covers === "nothing",
     );
+  });
+
+  it("counts a placed receiver as part of the model", async () => {
+    state.terrain = terrainAt([0, 0, 100, 100]);
+    useModelStore.setState({
+      receivers: [
+        {
+          id: "far",
+          heightM: 4,
+          geometry: { type: "Point", coordinates: [300, 50] },
+        },
+      ],
+    });
+    renderTab();
+
+    expect(
+      await screen.findByText(m.msg_terrain_covers_part()),
+    ).toBeInTheDocument();
+  });
+
+  it("claims nothing when the position cannot be checked", async () => {
+    state.terrain = terrainAt([0, 0, 100, 100]);
+    state.transformFails = true;
+    renderTab();
+
+    expect(
+      await screen.findByText(m.msg_terrain_coverage_unknown()),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(m.msg_terrain_covers_nothing())).toBeNull();
   });
 
   it("removes the terrain and keeps the focus on the page", async () => {

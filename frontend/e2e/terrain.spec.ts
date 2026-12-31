@@ -25,14 +25,38 @@ async function openTerrainTab(page: Page): Promise<void> {
   await page.getByRole("tab", { name: t("label_terrain_current") }).click();
 }
 
-test("a terrain imported in the browser is what a run computes over", async ({
+/** Runs the site over a grid large enough for a pool; answers its output hash. */
+async function run(page: Page): Promise<string> {
+  await page.goto(appPath("/import"));
+  await waitForPage(page);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "site.geojson",
+    mimeType: "application/geo+json",
+    buffer: readFileSync(`${FIXTURE}.geojson`),
+  });
+  await page.getByRole("button", { name: /^Import \d+ /i }).click();
+  await navLink(page, t("nav_run")).click();
+  await waitForPage(page);
+  await page.getByRole("button", { name: t("action_new_run") }).click();
+  await expect(page.getByTestId("terrain")).toContainText("EPSG:31467");
+  await expect(page.getByTestId("heights-without-terrain")).toBeHidden();
+  await page.locator('[id$="grid_resolution_m"]').fill("1.5");
+  await page.locator('[id$="segment_length_m"]').fill("30");
+  const start = page.getByRole("button", { name: t("action_start_run") });
+  await expect(start).toBeEnabled({ timeout: 15_000 });
+  await start.click();
+  await expect(page.getByRole("dialog")).toBeHidden({ timeout: 60_000 });
+  await expect(
+    page.getByText(/terrain loaded from road_terrain\.tif/),
+  ).toBeVisible();
+  const line = await page.getByText(/output_hash=[0-9a-f]{64}/).innerText();
+  return /output_hash=([0-9a-f]{64})/.exec(line)?.[1] ?? "";
+}
+
+test("a terrain imported in the browser is under every Worker of a run", async ({
   page,
 }) => {
   await useLocale(page, "en");
-  // The pool leaves one core free, and a CI machine may have two.
-  await page.addInitScript(
-    'Object.defineProperty(navigator, "hardwareConcurrency", { value: 4 })',
-  );
   await openTerrainTab(page);
   await page
     .getByLabel(t("label_terrain_file"))
@@ -42,36 +66,24 @@ test("a terrain imported in the browser is what a run computes over", async ({
   await page.getByRole("button", { name: t("action_import_terrain") }).click();
   await expect(page.getByText("60 × 60")).toBeVisible();
 
-  // Stored, not only loaded: this is a new page and a new kernel.
-  await openTerrainTab(page);
-  await expect(page.getByText("road_terrain.tif")).toBeVisible();
+  // Each run starts on a new page with a new kernel, so the terrain comes out of
+  // the store. The pool leaves one core free: two make one Worker, four three.
+  const cores = (count: number) =>
+    page.addInitScript(
+      `Object.defineProperty(navigator, "hardwareConcurrency", { value: ${String(count)}, configurable: true })`,
+    );
+  await cores(2);
+  const alone = await run(page);
 
-  await page.getByRole("tab", { name: t("action_import_from_file") }).click();
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "site.geojson",
-    mimeType: "application/geo+json",
-    buffer: readFileSync(`${FIXTURE}.geojson`),
-  });
-  await page.getByRole("button", { name: /^Import \d+ /i }).click();
-
-  await navLink(page, t("nav_run")).click();
-  await waitForPage(page);
-  await page.getByRole("button", { name: t("action_new_run") }).click();
-  await expect(page.getByTestId("terrain")).toContainText("EPSG:31467");
-  await expect(page.getByTestId("heights-without-terrain")).toBeHidden();
-  // Enough receivers for a pool of Workers, each of which loads the file itself.
-  await page.locator('[id$="grid_resolution_m"]').fill("1.5");
-  await page.locator('[id$="segment_length_m"]').fill("30");
-  const start = page.getByRole("button", { name: t("action_start_run") });
-  await expect(start).toBeEnabled({ timeout: 15_000 });
+  await cores(4);
   let workers = 0;
   page.on("worker", () => {
     workers += 1;
   });
-  await start.click();
-  await expect(page.getByRole("dialog")).toBeHidden({ timeout: 60_000 });
-  expect(workers).toBeGreaterThan(0);
-  await expect(
-    page.getByText(/terrain loaded from road_terrain\.tif/),
-  ).toBeVisible();
+  const pooled = await run(page);
+
+  // The map's Workers aside, the kernel, the validator and two more.
+  expect(workers).toBeGreaterThanOrEqual(4);
+  expect(alone).not.toBe("");
+  expect(pooled).toBe(alone);
 });

@@ -74,6 +74,7 @@ import type {
 import {
   BrowserStorageError,
   commitChange,
+  DatabaseUnopenedError,
   isBrowserStorageError,
   loadArtifactBytes,
   loadContents,
@@ -646,10 +647,31 @@ function terrainKey(terrain: Terrain | null): string | null {
 }
 
 async function storedTerrain(): Promise<Terrain | null> {
-  // Nothing can have been stored. Any other failure to read stops the run: it
-  // would otherwise compute over flat ground without a word.
-  if (typeof indexedDB === "undefined") return null;
   return (await loadTerrain()) as Terrain | null;
+}
+
+/** What the log of a run says that could not look for a stored terrain. */
+const TERRAIN_NOT_READ =
+  "WARNING the browser's storage does not open, so a terrain imported earlier would be missing: computing without one";
+let terrainNotRead = false;
+
+/**
+ * The terrain a run has to compute over. A browser that blocks storage still
+ * runs a model, in memory, so there a run goes without one and says so. Any
+ * other failure stops it, and so does this one once a terrain is known of.
+ */
+async function terrainForRun(): Promise<Terrain | null> {
+  try {
+    const terrain = await storedTerrain();
+    terrainNotRead = false;
+    return terrain;
+  } catch (error) {
+    if (!(error instanceof DatabaseUnopenedError) || kernelTerrain !== null) {
+      throw error;
+    }
+    terrainNotRead = true;
+    return null;
+  }
 }
 
 /**
@@ -657,7 +679,7 @@ async function storedTerrain(): Promise<Terrain | null> {
  * answers it.
  */
 async function syncTerrain(kernel: AconiqKernel): Promise<Terrain | null> {
-  const terrain = await storedTerrain();
+  const terrain = await terrainForRun();
   if (terrainKey(terrain) === kernelTerrain) return terrain;
   return withStoreLock(() => syncTerrainLocked(kernel));
 }
@@ -666,7 +688,7 @@ async function syncTerrain(kernel: AconiqKernel): Promise<Terrain | null> {
 async function syncTerrainLocked(
   kernel: AconiqKernel,
 ): Promise<Terrain | null> {
-  const terrain = await storedTerrain();
+  const terrain = await terrainForRun();
   const key = terrainKey(terrain);
   if (key === kernelTerrain) return terrain;
   if (terrain === null) {
@@ -1531,11 +1553,11 @@ async function computeRLS19Road(
   const onProgress = hooks?.onProgress;
   const signal = hooks?.signal;
   const prepared = await prepareRLS19Request(kernel, spec, {
-    forRun: true,
+    maskFootprints: true,
   });
   const { request, layout, maskedCells, projection, listed, sourceReview } =
     prepared;
-  const { sources, parking, buildings, receiverCount, warnings } = prepared;
+  const { sources, parking, buildings, receiverCount } = prepared;
   const { terrain } = prepared;
 
   // The lock spans the compute, not just the persist: the id is minted
@@ -1544,13 +1566,22 @@ async function computeRLS19Road(
   // `setRun` when both persist. Holding the lock until the persist keeps
   // the id unique while this tab is still computing.
   return withStoreLock(async () => {
-    // The scene, the log and the ground were settled over this terrain.
+    // The scene, and what it warns of, was settled over this terrain.
     const current = await syncTerrainLocked(kernel);
     if (terrainKey(current) !== terrainKey(terrain)) {
       throw new Error(
         "The terrain was replaced while the run was being prepared; start the run again",
       );
     }
+    // The kernel's terrain stays as it is from here on. A terrain that misses
+    // every receiver is refused here, before a run id is minted.
+    const ground =
+      terrain !== null ? await kernel.receiverGround(request) : null;
+    const warnings = [
+      ...(terrainNotRead ? [TERRAIN_NOT_READ] : []),
+      ...prepared.warnings,
+      ...(ground?.log ?? []),
+    ];
 
     const startedAt = nowISO();
     const runId = nextRunID(await reloadState());
@@ -1831,14 +1862,13 @@ function listedSummary(
  * Shared by {@link computeRLS19Road} and {@link estimateRLS19Road}, so the
  * estimate prices the very request the run would send: the same projection,
  * the same receivers from the same grid arithmetic, the same scene.
- * `forRun` adds what only a finished run needs: which cells the raster writes as
- * nodata — the masked receivers are computed like any other — and what the log
- * says of the ground.
+ * `maskFootprints` only decides which cells the raster writes as nodata — the
+ * masked receivers are computed like any other — so an estimate skips it.
  */
 async function prepareRLS19Request(
   kernel: AconiqKernel,
   spec: RunSpec,
-  options: { forRun: boolean; signal?: AbortSignal | undefined },
+  options: { maskFootprints: boolean; signal?: AbortSignal | undefined },
 ) {
   // The Worker answers one call at a time, so a stale estimate must not put
   // another before the run that made it stale.
@@ -1899,7 +1929,7 @@ async function prepareRLS19Request(
     profile: spec.profile,
     params: spec.params,
   });
-  const { sources, barriers, config } = roadScene;
+  const { sources, barriers, config, warnings } = roadScene;
   const { Buildings: buildings, ParkingSources: parking } = config;
 
   // Exactly one of these: the receivers the user placed or the kernel placed
@@ -2011,7 +2041,9 @@ async function prepareRLS19Request(
     // `geo.MaskPointsInFootprints`, and a second point-in-polygon would be a
     // second rule for a receiver standing exactly on a facade. The kernel
     // expands the same descriptor for the mask as for the run.
-    const footprints = options.forRun ? buildingFootprints(buildings) : [];
+    const footprints = options.maskFootprints
+      ? buildingFootprints(buildings)
+      : [];
     if (footprints.length > 0) {
       const maskRequest: FootprintMaskRequest =
         receiverTransport === "grid"
@@ -2069,13 +2101,6 @@ async function prepareRLS19Request(
     throw new Error("a run names neither its receivers nor a grid");
   }
 
-  // For the run's log only. An estimate has none, and is refused a terrain that
-  // misses the receivers by its own call.
-  const ground =
-    terrain !== null && options.forRun
-      ? await kernel.receiverGround(request)
-      : null;
-
   return {
     request,
     layout,
@@ -2085,7 +2110,7 @@ async function prepareRLS19Request(
     sourceReview,
     sources,
     terrain,
-    warnings: [...roadScene.warnings, ...(ground?.log ?? [])],
+    warnings,
     parking,
     buildings,
     receiverCount,
@@ -2127,7 +2152,7 @@ async function estimateRLS19Road(
   signal?: AbortSignal,
 ): Promise<RunEstimate> {
   const { request } = await prepareRLS19Request(kernel, spec, {
-    forRun: false,
+    maskFootprints: false,
     signal,
   });
   // Preparing awaited the kernel's projection on the same Worker; a spec the
@@ -2432,11 +2457,13 @@ out geom;`;
         `The file is larger than ${String(MAX_TERRAIN_BYTES / 1024 / 1024)} MB`,
       );
     }
-    const kernel = await getKernel();
     // A copy, because a view may be one over a larger buffer.
     const bytes = file.data.slice().buffer;
     const sha256 = await sha256Hex(bytes);
     return withStoreLock(async () => {
+      // Asked for here: cancelling the run that held the lock ended the kernel
+      // from before.
+      const kernel = await getKernel();
       const info = await kernel.loadTerrain(file.data, file.crs);
       const terrain: Terrain = {
         fileName: file.fileName,

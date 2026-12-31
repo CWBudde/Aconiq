@@ -57,6 +57,25 @@ export class BrowserStorageError extends Error {
   }
 }
 
+/**
+ * The database did not open at all, as where the browser blocks a site's
+ * storage. Browser mode then keeps what it can in memory.
+ */
+export class DatabaseUnopenedError extends BrowserStorageError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("unavailable", message, options);
+  }
+}
+
+function unopened(error: unknown): BrowserStorageError {
+  const { message, cause } = toStorageError(
+    error,
+    "unavailable",
+    "IndexedDB cannot be opened",
+  );
+  return new DatabaseUnopenedError(message, { cause });
+}
+
 export function isBrowserStorageError(
   error: unknown,
   reason?: BrowserStorageReason,
@@ -95,10 +114,7 @@ function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
       reject(
-        new BrowserStorageError(
-          "unavailable",
-          "IndexedDB is not available in this browser",
-        ),
+        new DatabaseUnopenedError("IndexedDB is not available in this browser"),
       );
       return;
     }
@@ -106,9 +122,7 @@ function openDatabase(): Promise<IDBDatabase> {
     try {
       request = indexedDB.open(DB_NAME, DB_VERSION);
     } catch (error) {
-      reject(
-        toStorageError(error, "unavailable", "IndexedDB cannot be opened"),
-      );
+      reject(unopened(error));
       return;
     }
     let settled = false;
@@ -120,8 +134,7 @@ function openDatabase(): Promise<IDBDatabase> {
     const timeout = setTimeout(() => {
       settled = true;
       reject(
-        new BrowserStorageError(
-          "unavailable",
+        new DatabaseUnopenedError(
           "IndexedDB does not open; another tab may be blocking it",
         ),
       );
@@ -152,13 +165,7 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onerror = () => {
       clearTimeout(timeout);
       settled = true;
-      reject(
-        toStorageError(
-          request.error,
-          "unavailable",
-          "IndexedDB cannot be opened",
-        ),
-      );
+      reject(unopened(request.error));
     };
   });
 }

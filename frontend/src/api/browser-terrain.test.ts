@@ -198,15 +198,80 @@ describe.skipIf(kernelSkipReason() !== null)(
     it("stops a run it was replaced under while that was prepared", async () => {
       await browserBackend.importTerrain(FILE);
       const kernel = await getNodeKernel();
-      const ground = kernel.receiverGround.bind(kernel);
-      vi.spyOn(kernel, "receiverGround").mockImplementationOnce(async (req) => {
-        const answer = await ground(req);
+      const scene = kernel.rls19RoadScene.bind(kernel);
+      vi.spyOn(kernel, "rls19RoadScene").mockImplementationOnce(async (req) => {
+        const answer = await scene(req);
         await browserBackend.removeTerrain();
         return answer;
       });
 
       await expect(browserBackend.startRun(SPEC)).rejects.toThrow(
         /terrain was replaced/,
+      );
+    });
+
+    it("changes only once a run that computes has finished", async () => {
+      // jsdom has no Web Locks; this one grants them in turn, as a browser does.
+      let queue: Promise<unknown> = Promise.resolve();
+      Object.defineProperty(navigator, "locks", {
+        value: {
+          request: (_name: string, callback: () => Promise<unknown>) => {
+            const granted = queue.then(callback);
+            queue = granted.catch(() => undefined);
+            return granted;
+          },
+        },
+        configurable: true,
+      });
+      try {
+        await browserBackend.importTerrain(FILE);
+        const kernel = await getNodeKernel();
+        const order: string[] = [];
+        const compute = kernel.rls19Road.bind(kernel);
+        let importing: Promise<unknown> = Promise.resolve();
+        vi.spyOn(kernel, "rls19Road").mockImplementationOnce(async (req) => {
+          importing = browserBackend.importTerrain({
+            ...FILE,
+            crs: "EPSG:31468",
+          });
+          // Long enough for an import that does not wait.
+          await new Promise((done) => setTimeout(done, 50));
+          const outputs = await compute(req);
+          order.push("computed");
+          return outputs;
+        });
+        const load = kernel.loadTerrain.bind(kernel);
+        vi.spyOn(kernel, "loadTerrain").mockImplementation((data, crs) => {
+          order.push(`loaded ${crs}`);
+          return load(data, crs);
+        });
+
+        await browserBackend.startRun(SPEC);
+        await importing;
+
+        expect(order).toEqual(["computed", "loaded EPSG:31468"]);
+      } finally {
+        Reflect.deleteProperty(navigator, "locks");
+      }
+    });
+
+    it("does not stop a run where the browser blocks storage, but says so", async () => {
+      await browserBackend.removeTerrain();
+      await browserBackend.startRun(SPEC);
+      vi.spyOn(indexedDB, "open").mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+
+      await expect(browserBackend.estimateRun(SPEC)).resolves.toMatchObject({
+        available: true,
+      });
+      // Computed and kept in memory, as before there was a terrain.
+      await expect(browserBackend.startRun(SPEC)).rejects.toThrow(
+        /could not be stored/,
+      );
+      const [run] = await browserBackend.getRuns();
+      expect(run && (await logOf(run))).toContain(
+        "WARNING the browser's storage does not open",
       );
     });
 

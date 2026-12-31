@@ -1,4 +1,5 @@
-import type { GridExtent } from "./grid-estimate";
+import { resolveGridExtent, type GridExtent } from "./grid-estimate";
+import type { CalcArea, ModelFeature, ModelReceiver } from "./types";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
 
 /** The API's cap on a terrain upload (`maxTerrainUploadBytes`). */
@@ -21,7 +22,26 @@ export const TERRAIN_CRS = [
   { id: "EPSG:4326", name: "WGS84 (°)" },
 ] as const;
 
-/** How much of the area an automatic grid covers a terrain reaches. */
+/** Where a run may put receivers: the automatic grid's extent and the placed ones. */
+export function terrainExtent(model: {
+  features: ModelFeature[];
+  receivers: readonly ModelReceiver[];
+  calcArea: CalcArea | null;
+}): GridExtent | null {
+  const grid = resolveGridExtent(model);
+  const xs = model.receivers.map((r) => r.geometry.coordinates[0]);
+  const ys = model.receivers.map((r) => r.geometry.coordinates[1]);
+  if (grid) {
+    xs.push(grid.minX, grid.maxX);
+    ys.push(grid.minY, grid.maxY);
+  }
+  if (xs.length === 0) return null;
+  const least = (values: number[]) => values.reduce((a, b) => Math.min(a, b));
+  const most = (values: number[]) => values.reduce((a, b) => Math.max(a, b));
+  return { minX: least(xs), minY: least(ys), maxX: most(xs), maxY: most(ys) };
+}
+
+/** How much of a model's extent a terrain reaches. */
 export type TerrainCoverage = "all" | "part" | "none";
 
 /**
