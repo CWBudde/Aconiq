@@ -315,8 +315,20 @@ vi.mock("terra-draw", () => {
       });
       getSnapshot = vi.fn(() => this.features);
       addFeatures = vi.fn((features: GeoJSON.Feature[]) => {
-        this.features.push(...features);
-        return features.map((feature) => ({ id: feature.id, valid: true }));
+        // As the real one does: a height, or a tenth decimal, is refused.
+        const accepts = (tree: unknown): boolean =>
+          Array.isArray(tree) &&
+          (typeof tree[0] === "number"
+            ? tree.length === 2 &&
+              tree.every((v: number) => Number(v.toFixed(9)) === v)
+            : tree.every(accepts));
+        return features.map((feature) => {
+          const valid =
+            "coordinates" in feature.geometry &&
+            accepts(feature.geometry.coordinates);
+          if (valid) this.features.push(feature);
+          return { id: feature.id, valid };
+        });
       });
       selectFeature = vi.fn();
       removeFeatures = vi.fn((ids: (string | number)[]) => {
@@ -1141,6 +1153,55 @@ describe("MapPage", () => {
         },
       ]);
       expect(draw.instance?.selectFeature).toHaveBeenCalledWith("src-1");
+    });
+
+    it("hands over a road with heights and unrounded degrees, and keeps its heights", async () => {
+      const road: ModelFeature = {
+        id: "road",
+        kind: "source",
+        sourceType: "line",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [9.734037130239646, 52.1, 5],
+            [9.8, 52.2, 6],
+          ] as unknown as [number, number][],
+        },
+      };
+      useModelStore
+        .getState()
+        .loadModel({ features: [road], receivers: [], calcArea: null });
+      renderPageAt("/model?select=road");
+      armSelect();
+      await waitFor(() => {
+        expect(draw.instance?.selectFeature).toHaveBeenCalledWith("road");
+      });
+
+      const held = draw.instance?.features.find((f) => f.id === "road");
+      expect(held?.geometry).toEqual({
+        type: "LineString",
+        coordinates: [
+          [9.73403713, 52.1],
+          [9.8, 52.2],
+        ],
+      });
+
+      act(() => {
+        if (held?.geometry.type === "LineString") {
+          held.geometry.coordinates = [
+            [9.73403713, 52.1],
+            [9.9, 52.3],
+          ];
+        }
+        draw.instance?.emit("change", ["road"], "update");
+        draw.instance?.emit("finish", "road");
+      });
+      expect(
+        useModelStore.getState().features[0]?.geometry.coordinates,
+      ).toEqual([
+        [9.73403713, 52.1, 5],
+        [9.9, 52.3, 6],
+      ]);
     });
 
     it("commits every change, and a whole drag is one undo step", async () => {

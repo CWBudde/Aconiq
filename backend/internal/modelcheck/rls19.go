@@ -8,6 +8,8 @@ import (
 
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/roadrail"
+	"github.com/aconiq/backend/internal/roadsplit"
 	"github.com/aconiq/backend/internal/standards/rls19/road"
 )
 
@@ -17,6 +19,9 @@ const (
 	keySurfaceType     = "surface_type"
 	keyGradientPercent = "gradient_percent"
 	keyRoadSpeed       = "road_speed_kph"
+	keyElevation       = "elevation_m"
+	keyElevations      = "centerline_elevations"
+	keyLaneCount       = "lane_count"
 
 	keyReviewRequired = "source_acoustics_review_required"
 	keyReviewed       = "source_acoustics_reviewed"
@@ -39,6 +44,47 @@ const (
 	propParkingMovementsDay   = "rls19_parking_movements_per_space_day"
 	propParkingMovementsNight = "rls19_parking_movements_per_space_night"
 )
+
+// The numbers a run reads of a road and of a Parkplatz, each with its older
+// spellings. A road's elevation_m is not among them: a run reads it only where
+// the line states no other height (checkRoadHeights).
+var (
+	roadNumberKeys = append([][]string{
+		{keyRoadSpeed},
+		{keyGradientPercent, "road_gradient_percent"},
+		{"junction_distance_m", "road_junction_distance_m"},
+		{keyLaneCount},
+		{roadsplit.PropertyInheritedTrafficShare},
+		{"building_height_m"},
+		{"street_width_m"},
+	}, singleKeys(slices.Concat(speedKeys, trafficKeys))...)
+
+	parkingNumberKeys = singleKeys([]string{
+		propParkingNumSpaces, propParkingMovementsDay, propParkingMovementsNight, keyElevation,
+	})
+)
+
+// roadBounds are the numbers of a road a run refuses outside a range that no
+// finding of their own names.
+var roadBounds = []struct {
+	key      string
+	expected string
+	allows   func(value float64) bool
+}{
+	{keyLaneCount, "1, 2, 3, …", func(v float64) bool { return v >= 1 && math.Trunc(v) == v }},
+	{roadsplit.PropertyInheritedTrafficShare, "> 0, ≤ 1", func(v float64) bool { return v > 0 && v <= 1 }},
+	{"building_height_m", "≥ 0", func(v float64) bool { return v >= 0 }},
+	{"street_width_m", "≥ 0", func(v float64) bool { return v >= 0 }},
+}
+
+func singleKeys(keys []string) [][]string {
+	groups := make([][]string, 0, len(keys))
+	for _, key := range keys {
+		groups = append(groups, []string{key})
+	}
+
+	return groups
+}
 
 // parkingProperties mark an area source as a Parkplatz. An area source is also
 // an input of the industry standards, which this check, knowing no standard,
@@ -92,15 +138,48 @@ func (c rls19Checker) check(feature modelgeojson.Feature) {
 	}
 }
 
+// checkRoad looks at a line source, unless it is a rail source, which an RLS-19
+// run leaves out. One with rls19_directional_sources is checked as the sources
+// the run makes of it, and a finding they share is reported once.
 func (c rls19Checker) checkRoad(feature modelgeojson.Feature) {
-	c.checkRoadVocabularies(feature.ID, feature.Properties)
-	c.checkRoadNumbers(feature.ID, feature.Properties)
+	if roadrail.Classify(feature.Properties).Class == roadrail.Rail {
+		return
+	}
+
+	found := modelgeojson.ValidationReport{}
+	each := c
+	each.report = &found
+
+	for _, view := range roadViews(feature) {
+		each.checkRoadVocabularies(feature.ID, view.properties)
+		found.Warnings = append(found.Warnings, refusedNumbers(levelWarning, feature.ID, view.properties, roadNumberKeys)...)
+		each.checkRoadNumbers(feature.ID, view.properties)
+		each.checkRoadHeights(feature.ID, view)
+	}
+
+	c.report.Errors = append(c.report.Errors, distinct(found.Errors)...)
+	c.report.Warnings = append(c.report.Warnings, distinct(found.Warnings)...)
 
 	// A source the reader has signed off is done: the import's flag stays, as
 	// the record that its acoustics were guessed.
 	if feature.Properties[keyReviewRequired] == true && feature.Properties[keyReviewed] != true {
-		c.addWarning("source.rls19.review_required", feature.ID, "review the imported source acoustics before running RLS-19")
+		c.addWarning("source.rls19.review_required", feature.ID, "review the imported source acoustics before running RLS-19", nil)
 	}
+}
+
+// distinct drops each finding that says what an earlier one said.
+func distinct(issues []modelgeojson.ValidationIssue) []modelgeojson.ValidationIssue {
+	kept := make([]modelgeojson.ValidationIssue, 0, len(issues))
+
+	for _, issue := range issues {
+		if !slices.ContainsFunc(kept, func(k modelgeojson.ValidationIssue) bool {
+			return k.Code == issue.Code && k.Message == issue.Message
+		}) {
+			kept = append(kept, issue)
+		}
+	}
+
+	return kept
 }
 
 func (c rls19Checker) checkRoadVocabularies(id string, properties map[string]any) {
@@ -111,10 +190,106 @@ func (c rls19Checker) checkRoadVocabularies(id string, properties map[string]any
 	}
 
 	junction := textProperty(properties, "junction_type", "road_junction_type")
-	if junction != "" && !slices.Contains(c.junctions, junction) {
+	if junction != "" && !slices.Contains(c.junctions, strings.ToLower(junction)) {
 		c.addError("source.rls19.junction_type.invalid", id,
 			fmt.Sprintf("RLS-19 junction_type %q is not supported", junction), modelgeojson.IssueParams{paramValue: junction})
 	}
+}
+
+// The levels of a finding.
+const (
+	levelError   = "error"
+	levelWarning = "warning"
+)
+
+// refusedNumbers names each value the run refuses to read as a number. Every
+// group is one number: a key and its older spellings.
+//
+// A road's are warnings and hold no run back: the line may be another
+// standard's source, which reads other keys, and an RLS-19 run refuses the
+// value itself. A Parkplatz is RLS-19's alone, so its are errors.
+func refusedNumbers(level, id string, properties map[string]any, groups [][]string) []modelgeojson.ValidationIssue {
+	var issues []modelgeojson.ValidationIssue
+
+	for _, keys := range groups {
+		key, refused := refusedNumber(properties, keys...)
+		if refused {
+			issues = append(issues, refusedNumberIssue(level, id, key, properties[key]))
+		}
+	}
+
+	return issues
+}
+
+func refusedNumberIssue(level, id, field string, value any) modelgeojson.ValidationIssue {
+	text := spelled(value)
+
+	return modelgeojson.ValidationIssue{
+		Level: level, Code: "source.rls19.number.invalid", FeatureID: id,
+		Params:  modelgeojson.IssueParams{paramField: field, paramValue: text},
+		Message: fmt.Sprintf("RLS-19 %s must be a number, got %q", field, text),
+	}
+}
+
+func (c rls19Checker) addRefusedValue(id, field string, value any, expected string) {
+	text := spelled(value)
+	c.addWarning("source.rls19.value.invalid", id, fmt.Sprintf("RLS-19 %s must be %s, got %q", field, expected, text),
+		modelgeojson.IssueParams{paramField: field, paramValue: text, paramExpected: expected})
+}
+
+// checkRoadHeights warns of heights along a line that an RLS-19 run refuses. They
+// are warnings, because the other road standards read no heights.
+//
+// The run reads the z values first, then centerline_elevations, which wins over
+// them, and elevation_m only where there is neither.
+func (c rls19Checker) checkRoadHeights(id string, view roadView) {
+	listed := view.geometry[keyElevations]
+	list, isList := listed.([]any)
+
+	for _, line := range view.lines {
+		withHeight := verticesWithHeight(line)
+
+		if withHeight > 0 && withHeight < len(line) {
+			c.addWarning("source.rls19.heights.partial", id,
+				"the line has a height at some of its vertices only, which an RLS-19 run refuses", nil)
+
+			return
+		}
+
+		if isList && len(list) != len(line) {
+			c.addWarning("source.rls19.heights.count", id, fmt.Sprintf(
+				"centerline_elevations has %d heights for a line of %d vertices, which an RLS-19 run refuses", len(list), len(line),
+			), modelgeojson.IssueParams{"heights": len(list), "vertices": len(line)})
+
+			return
+		}
+
+		if withHeight == 0 && listed == nil {
+			c.report.Warnings = append(c.report.Warnings, refusedNumbers(levelWarning, id, view.geometry, [][]string{{keyElevation}})...)
+		}
+	}
+
+	if listed != nil && !isList {
+		c.addRefusedValue(id, keyElevations, listed, "[z1, z2, …]")
+	}
+
+	for i, height := range list {
+		if _, ok := readNumber(height); !ok {
+			c.report.Warnings = append(c.report.Warnings, refusedNumberIssue(levelWarning, id, fmt.Sprintf("%s[%d]", keyElevations, i), height))
+		}
+	}
+}
+
+func verticesWithHeight(line []any) int {
+	count := 0
+
+	for _, position := range line {
+		if values, ok := position.([]any); ok && len(values) > 2 {
+			count++
+		}
+	}
+
+	return count
 }
 
 func (c rls19Checker) checkRoadNumbers(id string, properties map[string]any) {
@@ -148,6 +323,17 @@ func (c rls19Checker) checkRoadNumbers(id string, properties map[string]any) {
 			c.addError("source.rls19.traffic.invalid", id, fmt.Sprintf("RLS-19 %s must be >= 0", key), modelgeojson.IssueParams{paramField: key})
 		}
 	}
+
+	c.checkRoadBounds(id, properties)
+}
+
+func (c rls19Checker) checkRoadBounds(id string, properties map[string]any) {
+	for _, bound := range roadBounds {
+		value, ok := numberProperty(properties, bound.key)
+		if ok && !bound.allows(value) {
+			c.addRefusedValue(id, bound.key, value, bound.expected)
+		}
+	}
 }
 
 // checkParking reports what §3.4 refuses in a Parkplatz. An omitted Parkplatztyp
@@ -172,9 +358,14 @@ func (c rls19Checker) checkParking(feature modelgeojson.Feature) {
 		), modelgeojson.IssueParams{"parts": parts, paramField: propParkingNumSpaces})
 	}
 
+	c.report.Errors = append(c.report.Errors, refusedNumbers(levelError, id, properties, parkingNumberKeys)...)
+
 	spaces, stated := numberProperty(properties, propParkingNumSpaces)
 
+	_, refused := refusedNumber(properties, propParkingNumSpaces)
+
 	switch {
+	case refused:
 	case !stated:
 		c.addError("source.rls19.parking.num_spaces.missing", id,
 			fmt.Sprintf("RLS-19 %s is required: the number of Stellplätze n has no default", propParkingNumSpaces),
@@ -220,8 +411,10 @@ func (c rls19Checker) checkParkingMovements(id string, properties map[string]any
 
 	for _, key := range []string{propParkingMovementsDay, propParkingMovementsNight} {
 		rate, stated := numberProperty(properties, key)
+		_, refused := refusedNumber(properties, key)
 
 		switch {
+		case refused:
 		case !stated && !seeded:
 			c.addError("source.rls19.parking.movements.missing", id, fmt.Sprintf(
 				"RLS-19 %s is required unless %s states a Tabelle 7 Parkplatztyp; state 0 explicitly for a period with no movements",
@@ -236,12 +429,12 @@ func (c rls19Checker) checkParkingMovements(id string, properties map[string]any
 
 func (c rls19Checker) addError(code, id, message string, params modelgeojson.IssueParams) {
 	c.report.Errors = append(c.report.Errors, modelgeojson.ValidationIssue{
-		Level: "error", Code: code, FeatureID: id, Params: params, Message: message,
+		Level: levelError, Code: code, FeatureID: id, Params: params, Message: message,
 	})
 }
 
-func (c rls19Checker) addWarning(code, id, message string) {
+func (c rls19Checker) addWarning(code, id, message string, params modelgeojson.IssueParams) {
 	c.report.Warnings = append(c.report.Warnings, modelgeojson.ValidationIssue{
-		Level: "warning", Code: code, FeatureID: id, Message: message,
+		Level: levelWarning, Code: code, FeatureID: id, Params: params, Message: message,
 	})
 }

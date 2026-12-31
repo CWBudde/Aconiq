@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/aconiq/backend/internal/acoustics"
 	domainerrors "github.com/aconiq/backend/internal/domain/errors"
@@ -40,24 +41,24 @@ type rls19Scene struct {
 // extractor can see the other's result: a model may carry only line sources,
 // only Parkplatz features, or both, and only a model carrying neither is
 // refused.
-func extractRLS19Scene(input Input, roadSources []rls19road.RoadSource) (rls19Scene, error) {
-	barriers, err := extractRLS19Barriers(input.Model)
+func extractRLS19Scene(model modelgeojson.Model, log Log, roadSources []rls19road.RoadSource) (rls19Scene, error) {
+	barriers, err := extractRLS19Barriers(model)
 	if err != nil {
-		input.Log.Addf("failed to extract RLS-19 barriers: %v", err)
+		log.Addf("failed to extract RLS-19 barriers: %v", err)
 
 		return rls19Scene{}, err
 	}
 
-	buildings, err := extractRLS19Buildings(input.Model)
+	buildings, err := extractRLS19Buildings(model)
 	if err != nil {
-		input.Log.Addf("failed to extract RLS-19 buildings: %v", err)
+		log.Addf("failed to extract RLS-19 buildings: %v", err)
 
 		return rls19Scene{}, err
 	}
 
-	parkingSources, parkingExtent, err := extractRLS19ParkingSources(input.Model)
+	parkingSources, parkingExtent, err := extractRLS19ParkingSources(model)
 	if err != nil {
-		input.Log.Addf("failed to extract RLS-19 parking sources: %v", err)
+		log.Addf("failed to extract RLS-19 parking sources: %v", err)
 
 		return rls19Scene{}, err
 	}
@@ -69,7 +70,7 @@ func extractRLS19Scene(input Input, roadSources []rls19road.RoadSource) (rls19Sc
 			"model does not contain any rls19-road line source or parking area feature",
 			nil,
 		), acoustics.ErrNoSources)
-		input.Log.Addf("failed to extract RLS-19 sources: %v", err)
+		log.Addf("failed to extract RLS-19 sources: %v", err)
 
 		return rls19Scene{}, fmt.Errorf("%w", err)
 	}
@@ -80,6 +81,89 @@ func extractRLS19Scene(input Input, roadSources []rls19road.RoadSource) (rls19Sc
 		parkingSources: parkingSources,
 		parkingExtent:  parkingExtent,
 	}, nil
+}
+
+// RLS19RoadScene is everything an rls19-road run reads from its model and its
+// parameters: what is left to settle is where the receivers stand and the
+// terrain under them.
+type RLS19RoadScene struct {
+	Sources  []rls19road.RoadSource
+	Barriers []rls19road.Barrier
+
+	// Config carries the propagation parameters, the buildings and the
+	// Parkplätze, and nothing of a DTM.
+	Config rls19road.PropagationConfig
+
+	// SourceOverrideCount counts the features that state an acoustic property
+	// of their own (rls19AcousticOverrideKeys).
+	SourceOverrideCount int
+
+	// LeftOutSourceIDs are the rail sources of the model (roadrail.RLS19LeftOut).
+	LeftOutSourceIDs []string
+
+	options       rls19RoadRunOptions
+	parkingExtent []geo.Point2D
+}
+
+// ExtractRLS19RoadScene reads a model into the scene an rls19-road run
+// computes. params are the run's, normalized by the standard's schema.
+//
+// `aconiq run`, its estimate and the WASM kernel's `rls19RoadScene` all call
+// it, so a model means the same scene on every target. It refuses what a run
+// refuses: a parameter out of range, a feature it cannot read, and a model
+// with neither a road nor a Parkplatz.
+func ExtractRLS19RoadScene(model modelgeojson.Model, params map[string]string, supportedSourceTypes []string, log Log) (RLS19RoadScene, error) {
+	options, err := parseRLS19RoadRunOptions(params)
+	if err != nil {
+		return RLS19RoadScene{}, RefusedError{Err: err}
+	}
+
+	roadSources, sourceOverrideCount, err := extractRLS19RoadSources(model, options, supportedSourceTypes)
+	if err != nil {
+		log.Addf("failed to extract RLS-19 road sources: %v", err)
+
+		return RLS19RoadScene{}, err
+	}
+
+	// The extraction has refused a source marked as both road and rail, so
+	// this only names the rail sources it left out.
+	leftOutSources, err := roadrail.RLS19LeftOut(model)
+	if err != nil {
+		return RLS19RoadScene{}, fmt.Errorf("sources: %w", err)
+	}
+
+	scene, err := extractRLS19Scene(model, log, roadSources)
+	if err != nil {
+		return RLS19RoadScene{}, err
+	}
+
+	config := options.PropagationConfig()
+	config.Buildings = scene.buildings
+	config.ParkingSources = scene.parkingSources
+
+	return RLS19RoadScene{
+		Sources:             roadSources,
+		Barriers:            scene.barriers,
+		Config:              config,
+		SourceOverrideCount: sourceOverrideCount,
+		LeftOutSourceIDs:    leftOutSources,
+		options:             options,
+		parkingExtent:       scene.parkingExtent,
+	}, nil
+}
+
+// RLS19HeightsWithoutTerrain is said of a run over sources with heights and no
+// terrain model.
+const RLS19HeightsWithoutTerrain = "WARNING no terrain model: the sources carry heights and every receiver stands on ground at height 0. " +
+	"That is right where a height is a bridge's or an embankment's above flat ground, and wrong where it is a height " +
+	"above sea level: the levels then come out too low."
+
+// HasHeights reports whether any source of the scene lies at another height
+// than 0.
+func (s RLS19RoadScene) HasHeights() bool {
+	return slices.ContainsFunc(s.Sources, func(source rls19road.RoadSource) bool {
+		return slices.ContainsFunc(source.CenterlineElevations, func(z float64) bool { return z != 0 })
+	}) || slices.ContainsFunc(s.Config.ParkingSources, func(lot rls19road.ParkingSource) bool { return lot.ElevationM != 0 })
 }
 
 // rls19RoadRun is an RLS-19 run with everything settled but the compute:
@@ -95,37 +179,17 @@ type rls19RoadRun struct {
 	config              rls19road.PropagationConfig
 }
 
-// prepareRLS19RoadRun reads the model into an RLS-19 run: options, sources,
-// barriers, buildings, Parkplätze, the receiver set and the propagation
-// config. A run and an estimate both start here, so an estimate prices the
-// receivers and the scene the run would compute.
+// prepareRLS19RoadRun reads the model into an RLS-19 run: the scene, the
+// receiver set and the ground under it. A run and an estimate both start here,
+// so an estimate prices the receivers and the scene the run would compute.
 func prepareRLS19RoadRun(input Input) (rls19RoadRun, error) {
-	options, err := parseRLS19RoadRunOptions(input.Params)
-	if err != nil {
-		return rls19RoadRun{}, RefusedError{Err: err}
-	}
-
-	roadSources, sourceOverrideCount, err := extractRLS19RoadSources(input.Model, options, input.Standard.SupportedSourceTypes)
-	if err != nil {
-		input.Log.Addf("failed to extract RLS-19 road sources: %v", err)
-
-		return rls19RoadRun{}, err
-	}
-
-	// The extraction has refused a source marked as both road and rail, so
-	// this only names the rail sources it left out.
-	leftOutSources, err := roadrail.RLS19LeftOut(input.Model)
-	if err != nil {
-		return rls19RoadRun{}, fmt.Errorf("sources: %w", err)
-	}
-
-	scene, err := extractRLS19Scene(input, roadSources)
+	scene, err := ExtractRLS19RoadScene(input.Model, input.Params, input.Standard.SupportedSourceTypes, input.Log)
 	if err != nil {
 		return rls19RoadRun{}, err
 	}
 
 	receivers, layout, calcArea, err := resolveGridReceivers(input.Model, input.Receivers, func(calcArea *geo.BBox) ([]geo.PointReceiver, results.GridLayout, error) {
-		return buildRLS19RoadReceivers(roadSources, scene.parkingExtent, calcArea, options)
+		return buildRLS19RoadReceivers(scene.Sources, scene.parkingExtent, calcArea, scene.options)
 	})
 	if err != nil {
 		input.Log.Addf("failed to build receivers: %v", err)
@@ -133,16 +197,20 @@ func prepareRLS19RoadRun(input Input) (rls19RoadRun, error) {
 		return rls19RoadRun{}, err
 	}
 
-	input.Log.Addf("rls19_road_sources=%d", len(roadSources))
-	logRLS19LeftOutSources(input.Log, leftOutSources)
-	input.Log.Addf("rls19_sources_with_feature_overrides=%d", sourceOverrideCount)
-	input.Log.Addf("rls19_barriers=%d", len(scene.barriers))
-	input.Log.Addf("rls19_buildings=%d", len(scene.buildings))
-	input.Log.Addf("rls19_parking_sources=%d", len(scene.parkingSources))
+	input.Log.Addf("rls19_road_sources=%d", len(scene.Sources))
+	logRLS19LeftOutSources(input.Log, scene.LeftOutSourceIDs)
+	input.Log.Addf("rls19_sources_with_feature_overrides=%d", scene.SourceOverrideCount)
+	input.Log.Addf("rls19_barriers=%d", len(scene.Barriers))
+	input.Log.Addf("rls19_buildings=%d", len(scene.Config.Buildings))
+	input.Log.Addf("rls19_parking_sources=%d", len(scene.Config.ParkingSources))
 	logReceiverCount(input.Log, input.Receivers, len(receivers), layout.Width, layout.Height)
 	logGridExtent(input.Log, input.Receivers, calcArea, layout)
 
-	config, err := rls19RoadPropagationConfig(options, scene, input, receivers)
+	if input.Terrain == nil && scene.HasHeights() {
+		input.Log.Addf(RLS19HeightsWithoutTerrain)
+	}
+
+	config, err := rls19RoadPropagationConfig(scene.Config, input, receivers)
 	if err != nil {
 		input.Log.Addf("failed to resolve the receivers' ground: %v", err)
 
@@ -150,11 +218,11 @@ func prepareRLS19RoadRun(input Input) (rls19RoadRun, error) {
 	}
 
 	return rls19RoadRun{
-		roadSources:         roadSources,
-		sourceOverrideCount: sourceOverrideCount,
-		leftOutSourceCount:  len(leftOutSources),
-		barriers:            scene.barriers,
-		parkingSources:      scene.parkingSources,
+		roadSources:         scene.Sources,
+		sourceOverrideCount: scene.SourceOverrideCount,
+		leftOutSourceCount:  len(scene.LeftOutSourceIDs),
+		barriers:            scene.Barriers,
+		parkingSources:      scene.Config.ParkingSources,
 		receivers:           receivers,
 		layout:              layout,
 		config:              config,
@@ -206,20 +274,15 @@ func runRLS19RoadModule(ctx context.Context, input Input) (Result, error) {
 	}, nil
 }
 
-// rls19RoadPropagationConfig completes the module's propagation config with
-// what the scene and the project contribute: buildings, Parkplätze and terrain.
+// rls19RoadPropagationConfig completes the scene's propagation config with the
+// project's terrain.
 // It refuses a DTM with a height under neither the receivers' centre nor any
 // one of them (rls19ReceiverGround).
 func rls19RoadPropagationConfig(
-	options rls19RoadRunOptions,
-	scene rls19Scene,
+	propagationConfig rls19road.PropagationConfig,
 	input Input,
 	receivers []geo.PointReceiver,
 ) (rls19road.PropagationConfig, error) {
-	propagationConfig := options.PropagationConfig()
-	propagationConfig.Buildings = scene.buildings
-	propagationConfig.ParkingSources = scene.parkingSources
-
 	if input.Terrain != nil && len(receivers) > 0 {
 		ground, err := rls19ReceiverGround(receivers, input.Terrain)
 		if err != nil {

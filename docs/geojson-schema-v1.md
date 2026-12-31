@@ -415,7 +415,7 @@ geometry conventions from feature properties.
   - optional `lane_count`
   - optional per-direction acoustic overrides such as `traffic_day_*`,
     `traffic_night_*`, `speed_*_kph`, `surface_type`, `gradient_percent`,
-    `junction_type`, `junction_distance_m`, `reflection_surcharge_db`,
+    `junction_type`, `junction_distance_m`, `building_height_m`, `street_width_m`,
     `elevation_m`, and `centerline_elevations`
 - If directional sources would resolve to different `surface_type` values, the
   input must already be harmonized to a single shared surface choice that

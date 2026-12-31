@@ -5,11 +5,26 @@
       "min": "number"
     }
   ],
+  "source.rls19.heights.count": [
+    {
+      "heights": "number",
+      "vertices": "number"
+    }
+  ],
+  "source.rls19.heights.partial": [
+    {}
+  ],
   "source.rls19.junction_distance.invalid": [
     {}
   ],
   "source.rls19.junction_type.invalid": [
     {
+      "value": "string"
+    }
+  ],
+  "source.rls19.number.invalid": [
+    {
+      "field": "string",
       "value": "string"
     }
   ],
@@ -77,6 +92,13 @@
   "source.rls19.traffic.invalid": [
     {
       "field": "string"
+    }
+  ],
+  "source.rls19.value.invalid": [
+    {
+      "expected": "string",
+      "field": "string",
+      "value": "string"
     }
   ]
 }

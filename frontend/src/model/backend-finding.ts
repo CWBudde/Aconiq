@@ -218,6 +218,20 @@ const READERS: {
   "source.rls19.road_speed.invalid": nothing,
   "source.rls19.speed.invalid": namedField,
   "source.rls19.traffic.invalid": namedField,
+  "source.rls19.number.invalid": (r) => ({
+    field: r.text("field"),
+    value: r.text("value"),
+  }),
+  "source.rls19.value.invalid": (r) => ({
+    field: r.text("field"),
+    value: r.text("value"),
+    expected: r.text("expected"),
+  }),
+  "source.rls19.heights.partial": nothing,
+  "source.rls19.heights.count": (r) => ({
+    heights: r.number("heights"),
+    vertices: r.number("vertices"),
+  }),
   "source.rls19.review_required": nothing,
   "source.rls19.parking.geometry.multipart": (r) => ({
     parts: r.number("parts"),

@@ -43,6 +43,8 @@ import {
   type CustomReceiversResponse,
   type ReviewSourcesRequest,
   type ReviewSourcesResponse,
+  type RoadScene,
+  type RoadSceneRequest,
   type FootprintMaskRequest,
   type FootprintMaskResponse,
   type GridComputeRequest,
@@ -497,6 +499,14 @@ export class KernelClient implements AconiqKernel, ValidationKernel {
     return JSON.parse(
       KernelClient.json(value, "customReceivers"),
     ) as CustomReceiversResponse;
+  }
+
+  async rls19RoadScene(req: RoadSceneRequest): Promise<RoadScene> {
+    const value = await this.call(
+      (id) => ({ id, method: "rls19RoadScene", json: JSON.stringify(req) }),
+      [],
+    );
+    return JSON.parse(KernelClient.json(value, "rls19RoadScene")) as RoadScene;
   }
 
   async reviewSources(

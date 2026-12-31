@@ -477,6 +477,36 @@ describe("RunPage evidence tiers", () => {
   });
 });
 
+describe("RunPage heights without a terrain model", () => {
+  const road = (properties: Record<string, unknown>): ModelFeature => ({
+    id: "road",
+    kind: "source",
+    sourceType: "line",
+    properties,
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [10, 53],
+        [10.001, 53],
+      ],
+    },
+  });
+
+  it.each([
+    ["warns in browser mode", false, { elevation_m: 55 }, true],
+    ["says nothing of a flat model", false, {}, false],
+    ["leaves a server run to its log", true, { elevation_m: 55 }, false],
+  ])("%s", (_name, server, properties, warned) => {
+    state.runsAgainstSavedModel = server;
+    useModelStore.setState({ features: [road(properties)] });
+    openRunDialog([standard("rls19-road", "normative")]);
+
+    expect(screen.queryByTestId("heights-without-terrain") !== null).toBe(
+      warned,
+    );
+  });
+});
+
 describe("RunPage experimental opt-in", () => {
   it("asks for an acknowledgement only for a scaffold standard", () => {
     openRunDialog([standard("cnossos-road", "scaffold")]);

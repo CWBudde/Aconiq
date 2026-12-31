@@ -72,6 +72,29 @@ const EDITABLE: Record<string, string> = {
   Polygon: "polygon",
 };
 
+/** The decimals of a degree terra-draw accepts by default: a tenth of a millimetre. */
+const TERRA_DRAW_DECIMALS = 9;
+
+/**
+ * A geometry as terra-draw takes it: it rejects a position with a height, and one
+ * with more decimals than its precision, which every projected one has. The
+ * model store puts a line's heights back (`reshapedFeature`).
+ */
+function forTerraDraw(geometry: Geometry): GeoJSON.Geometry {
+  const flat = (tree: unknown): unknown =>
+    Array.isArray(tree)
+      ? typeof tree[0] === "number"
+        ? tree
+            .slice(0, 2)
+            .map((v) => Number(Number(v).toFixed(TERRA_DRAW_DECIMALS)))
+        : tree.map(flat)
+      : tree;
+  return {
+    type: geometry.type,
+    coordinates: flat(geometry.coordinates),
+  } as GeoJSON.Geometry;
+}
+
 /** What the hook is currently editing, and what it has not committed yet. */
 interface EditSession {
   id: string;
@@ -320,7 +343,7 @@ export function useGeometryEdit({
         // Terra-draw keys a feature to the mode that owns it, and rejects one
         // whose `mode` names a mode the instance does not hold.
         properties: { mode },
-        geometry: geometry as GeoJSON.Geometry,
+        geometry: forTerraDraw(geometry),
       },
     ]);
     if (!accepted) return;

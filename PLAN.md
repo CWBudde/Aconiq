@@ -728,8 +728,8 @@ is `-9999`, set through `Raster.SetReceiver`, which every grid writer goes throu
 `geo.PointInPolygonInterior` and not `PointInPolygon` (whose edge-is-inside rule stays for
 receiver assignment). Both targets reach one function, `geo.MaskPointsInFootprints` — browser mode
 through the kernel's `maskFootprints` — so any change to the rule moves both at once. The mask
-reads every `building` feature, holes included; `buildBuildings`' exterior-only footprints must not
-be reused for it, or courtyards go dark.
+reads every `building` feature, holes included: a `Building`'s `footprint` without its `holes` must
+not be used for it, or courtyards go dark.
 
 ### Open
 
@@ -816,7 +816,9 @@ byte at both refusal sites. Four things it leaves live:
 - [ ] **Terrain, explicit reflectors and per-direction sources are still CLI-only.** Browser mode
       builds road sources, barriers, buildings and Parkplätze, and `wasm/types.ts` now mirrors the
       terrain and reflector types because the kernel accepts them — but no model can express them
-      in the browser, so the parity fixtures cannot cover them.
+      in the browser, so the parity fixtures cannot cover them. Since #193 this bites: a road's heights
+      count in browser mode, while its receivers stay at height 0 for want of a DTM. The run dialog
+      and log warn (`RLS19HeightsWithoutTerrain`); a terrain upload onto `loadTerrain` closes it.
 
 ## Priority 3 — Establish real validation evidence
 
@@ -975,8 +977,9 @@ Three things fell out of the work:
       same kernel serves the run page. What remains is a second, differently worded gate — the
       kernel publishes the standard but this build has no extraction for it — which is the
       TypeScript twin of `TestEveryStandardHasItsEntryPoint` and is what a second kernel entry
-      point will meet. Closing it is Phase F's "move RLS-19 extraction into the kernel", after which
-      the dispatch disappears rather than growing an arm.
+      point will meet. The extraction itself is the kernel's `rls19RoadScene`; what `startRun` still
+      dispatches on is that export's name and the per-standard result tables, so a second standard
+      needs a scene export of its own or one that answers for both.
       Live constraint: **`RunSpec.standardId` is `string`**, so no compiler-checked exhaustiveness
       is available and the `default` arm is what carries the refusal. Giving it a union would
       re-declare which standards exist, which is the duplication this removed.
@@ -2243,10 +2246,19 @@ before the pages they protect are cut apart.
       that way: a preview computed by a second copy would go on quoting a number the run had
       stopped producing. The kernel refuses a grid over `geo.MaxGridReceivers` — the CLI's cap,
       in the CLI's words — before expanding it. The _time_ estimate is the kernel probe of #99.
-- [ ] Move RLS-19 extraction, OSM mapping and the standards descriptor into the Go WASM kernel so
-      `browser-backend.ts` shrinks to run bookkeeping + storage. Only the extraction is left: the
-      threading is done, and the standards descriptor already comes from the kernel's `standards`
-      export.
+- [x] **Browser mode reads its RLS-19 scene through the CLI's extraction** (#193): the kernel's
+      `rls19RoadScene` calls `modules.ExtractRLS19RoadScene`, as `aconiq run` and its estimate do.
+      `testdata/parity/road_elevated` holds the two to one level. The frontend must not read an
+      acoustic property for a run again; what it reads for the editor is display only.
+- [ ] Move browser mode's OSM mapping (`overpassWayToFeature`) onto `internal/io/osmimport`, the
+      importer the API uses, so `browser-backend.ts` shrinks to run bookkeeping + storage.
+- [ ] **The editor's `reflection_surcharge_db` field does nothing.** No Go code reads the property,
+      in either mode. The surcharge is
+      computed from `building_height_m` and `street_width_m` (Gl. 9), which the editor does not
+      offer. Offer those two instead, and decide what becomes of the field in stored models.
+- [ ] **Browser mode refuses `rls19_directional_sources` in every CRS**, although its message says a
+      metric project CRS helps. The scene export can read them since #193; what is missing is
+      projecting their coordinates (`compute-crs.ts`) and a grid extent that covers them.
 - [x] **Browser mode stores one IndexedDB record per run** (#192), with its raster in the same
       transaction, so nothing can be orphaned. Two constraints stay live. Chromium charges a write
       against the space that was free _before_ its transaction, so whatever is deleted to make room

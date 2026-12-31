@@ -443,6 +443,39 @@ func reviewSourcesFunc(_ js.Value, args []js.Value) any {
 	}))
 }
 
+// rls19RoadSceneFunc reads a run's model into the scene the run computes.
+// Signature: (json: string) => Promise<string> (JSON)
+//
+// A Promise like customReceivers: it reads the whole model. A refusal rejects
+// with the words `aconiq run` refuses in.
+func rls19RoadSceneFunc(_ js.Value, args []js.Value) any {
+	if len(args) != 1 {
+		return jsReject("rls19RoadScene: expected exactly 1 JSON string argument")
+	}
+
+	input := args[0].String()
+
+	executor := js.FuncOf(func(_ js.Value, promArgs []js.Value) any {
+		resolve, reject := promArgs[0], promArgs[1]
+
+		out, err := wasmkernel.RLS19RoadScene([]byte(input))
+		if err != nil {
+			reject.Invoke(js.ValueOf(err.Error()))
+
+			return nil
+		}
+
+		resolve.Invoke(js.ValueOf(string(out)))
+
+		return nil
+	})
+	// Released, as in validateModelFunc: every run and every estimate asks this,
+	// and the function holds the whole model.
+	defer executor.Release()
+
+	return js.Global().Get("Promise").New(executor)
+}
+
 // customReceiversFunc settles a custom run's receivers: which of the placed
 // points a run keeps, and whether it may run at all.
 // Signature: (json: string) => Promise<string> (JSON)
@@ -882,6 +915,7 @@ func main() {
 	aconiq.Set("maskFootprints", js.FuncOf(maskFootprintsFunc))
 	aconiq.Set("facadeReceivers", js.FuncOf(facadeReceiversFunc))
 	aconiq.Set("customReceivers", js.FuncOf(customReceiversFunc))
+	aconiq.Set("rls19RoadScene", js.FuncOf(rls19RoadSceneFunc))
 	aconiq.Set("reviewSources", js.FuncOf(reviewSourcesFunc))
 	aconiq.Set("facadeElevation", js.FuncOf(facadeElevationFunc))
 	aconiq.Set("placeWindow", js.FuncOf(placeWindowFunc))

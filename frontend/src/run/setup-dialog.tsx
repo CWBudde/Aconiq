@@ -45,6 +45,7 @@ import {
 } from "@/api/api-error";
 import { isScaffoldTier } from "@/api/evidence-tier";
 import type { ParameterDefinition } from "@/api/client";
+import { sourcesCarryHeights } from "@/model/line-heights";
 import { useModelStore } from "@/model/model-store";
 import { useModelValidation } from "@/model/use-model-validation";
 import {
@@ -382,6 +383,12 @@ function RunSetupForm({
         ? new Set([...sourceReview.excludedIds, ...sourceReview.leftOutIds])
         : null,
     [sourceReview],
+  );
+  // A server run has the project's terrain, or says in its log that it has none.
+  const heightsWithoutTerrain = useModelStore(
+    (s) =>
+      !backend.capabilities.runsAgainstSavedModel &&
+      sourcesCarryHeights(s.features, reviewedOutSources),
   );
   // A custom run is refused over unconfirmed facade points too, so it offers
   // the same opt-in — where a placed receiver carries anything the gate reads.
@@ -843,6 +850,16 @@ function RunSetupForm({
                   </p>
                 </div>
               </div>
+            </Callout>
+          ) : null}
+
+          {heightsWithoutTerrain ? (
+            <Callout
+              variant="warning"
+              icon={AlertCircle}
+              data-testid="heights-without-terrain"
+            >
+              {m.msg_heights_without_terrain()}
             </Callout>
           ) : null}
 
