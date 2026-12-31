@@ -9,6 +9,7 @@ import (
 
 	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
+	"github.com/aconiq/backend/internal/geo/terrain"
 	"github.com/aconiq/backend/internal/qa/golden"
 	rls19road "github.com/aconiq/backend/internal/standards/rls19/road"
 )
@@ -27,7 +28,7 @@ import (
 // evidence is the acceptance suite's job (internal/qa/acceptance); these
 // goldens answer "do both targets read the same model the same way".
 //
-// The four fixtures cover what a name-level parity suite cannot see, and every
+// The fixtures cover what a name-level parity suite cannot see, and every
 // defect they encode was real:
 //
 //   - road_building_barrier carries a MultiPolygon building, which the browser
@@ -50,7 +51,11 @@ import (
 //     level — which is what TestGeographicFixtureSeesTheDegreeDefect measures;
 //   - road_elevated carries what the browser's own reader dropped until it was
 //     replaced by this extraction: heights along a line, elevation_m, and the
-//     building_height_m / street_width_m of the Mehrfachreflexionszuschlag.
+//     building_height_m / street_width_m of the Mehrfachreflexionszuschlag;
+//   - road_terrain lies on a hill, at heights above sea level, beside a DTM in a
+//     third CRS: the model is in degrees, the run computes in UTM and the raster
+//     is in Gauss-Krüger, so a target that queries it in the wrong one, or not
+//     at all, computes other levels.
 //
 // Each fixture also carries `id` twice — at feature level and in properties —
 // because the Go normalizer prefers the property while the frontend normalizer
@@ -67,6 +72,11 @@ import (
 type parityFixture struct {
 	name       string
 	projectCRS string
+
+	// terrainCRS is the CRS of the DTM in <name>.tif, empty without one. The CLI
+	// takes a terrain in the project's CRS only; browser mode is told the CRS, so
+	// the test wraps the raster as the run would, from the CRS it is in.
+	terrainCRS string
 }
 
 // parityFixtures is the fixture set, named once so the Go tests and the
@@ -76,6 +86,7 @@ var parityFixtures = []parityFixture{
 	{name: "parking_building", projectCRS: "EPSG:25832"},
 	{name: "road_geographic", projectCRS: "EPSG:4326"},
 	{name: "road_elevated", projectCRS: "EPSG:25832"},
+	{name: "road_terrain", projectCRS: "EPSG:4326", terrainCRS: "EPSG:31467"},
 }
 
 // parityRunParams is the parameter map both targets must be driven with. Every
@@ -183,13 +194,41 @@ func loadParityScene(t *testing.T, fixture parityFixture) parityScene {
 		t.Fatalf("extract receivers: %v", err)
 	}
 
+	config, err := rls19RoadPropagationConfig(scene.Config, Input{
+		Log: discardLog{}, Terrain: loadParityTerrain(t, fixture, projection.ComputeCRS),
+	}, receivers)
+	if err != nil {
+		t.Fatalf("resolve the receivers' ground: %v", err)
+	}
+
 	return parityScene{
 		roadSources: scene.Sources,
 		barriers:    scene.Barriers,
 		receivers:   receivers,
-		config:      scene.Config,
+		config:      config,
 		projection:  projection,
 	}
+}
+
+// loadParityTerrain reads the DTM beside a fixture, or nil when it has none.
+func loadParityTerrain(t *testing.T, fixture parityFixture, computeCRS string) terrain.Model {
+	t.Helper()
+
+	if fixture.terrainCRS == "" {
+		return nil
+	}
+
+	stored, err := terrain.Load(filepath.Join("testdata", "parity", fixture.name+".tif"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	model, err := terrain.InComputeCRS(stored, fixture.terrainCRS, computeCRS)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return model
 }
 
 // loadParityModel reads a fixture as run.LoadValidatedModel reads a project's
@@ -371,6 +410,19 @@ func TestParityFixtureScenesAreLoadBearing(t *testing.T) {
 
 		assertEveryLevelMoves(t, name, elevatedBase, levelsByID(flattened.compute(t)))
 	}
+
+	hilly := loadParitySceneNamed(t, "road_terrain")
+	hillyBase := levelsByID(hilly.compute(t))
+
+	// The one height under the receivers and the profile along each path are
+	// read separately, so each has to matter by itself.
+	withoutGround := hilly
+	withoutGround.config.ReceiverTerrainZ = 0
+	assertEveryLevelMoves(t, "receivers' ground", hillyBase, levelsByID(withoutGround.compute(t)))
+
+	withoutProfile := hilly
+	withoutProfile.config.TerrainModel = nil
+	assertEveryLevelMoves(t, "terrain profile", hillyBase, levelsByID(withoutProfile.compute(t)))
 }
 
 // TestGeographicFixtureIsActuallyProjected keeps road_geographic in degrees.

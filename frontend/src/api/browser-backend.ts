@@ -12,6 +12,8 @@ import type {
   RunContours,
   RunHooks,
   RunSpec,
+  Terrain,
+  TerrainFile,
 } from "./backend";
 import type {
   ArtifactRef,
@@ -38,6 +40,7 @@ import {
   type GridExtent,
 } from "@/model/grid-estimate";
 import type { RunEstimate } from "@/model/run-estimate";
+import { MAX_TERRAIN_BYTES } from "@/model/terrain";
 import { buildRasterBinary } from "@/model/raster-bin";
 import { buildReceiverTableCSV } from "@/model/receiver-csv";
 import { isComputedLevel } from "@/results/level";
@@ -71,10 +74,14 @@ import type {
 import {
   BrowserStorageError,
   commitChange,
+  DatabaseUnopenedError,
   isBrowserStorageError,
   loadArtifactBytes,
   loadContents,
+  loadTerrain,
+  loadTerrainBytes,
   migrateDocument,
+  storeTerrain,
 } from "./browser-storage";
 import type {
   DocumentMigration,
@@ -623,6 +630,80 @@ async function withStoreLock<T>(fn: () => Promise<T>): Promise<T> {
   const locks = navigator.locks as LockManager | undefined;
   if (locks === undefined) return fn();
   return locks.request(STORE_LOCK_NAME, fn);
+}
+
+/**
+ * Which terrain this tab's kernel holds; see {@link terrainKey}.
+ *
+ * It changes only under the store lock, which a run holds while it computes: a
+ * run spreads over several Workers, and a terrain replaced under it would give
+ * its receivers different ground.
+ */
+let kernelTerrain: string | null = null;
+
+/** The CRS counts: the same file read in another one is another terrain. */
+function terrainKey(terrain: Terrain | null): string | null {
+  return terrain === null ? null : `${terrain.crs} ${terrain.sha256}`;
+}
+
+async function storedTerrain(): Promise<Terrain | null> {
+  return (await loadTerrain()) as Terrain | null;
+}
+
+/** What the log of a run says that could not look for a stored terrain. */
+const TERRAIN_NOT_READ =
+  "WARNING the browser's storage does not open, so a terrain imported earlier would be missing: computing without one";
+let terrainNotRead = false;
+
+/**
+ * The terrain a run has to compute over. A browser that blocks storage still
+ * runs a model, in memory, so there a run goes without one and says so. Any
+ * other failure stops it, and so does this one once a terrain is known of.
+ */
+async function terrainForRun(): Promise<Terrain | null> {
+  try {
+    const terrain = await storedTerrain();
+    terrainNotRead = false;
+    return terrain;
+  } catch (error) {
+    if (!(error instanceof DatabaseUnopenedError) || kernelTerrain !== null) {
+      throw error;
+    }
+    terrainNotRead = true;
+    return null;
+  }
+}
+
+/**
+ * Gives the kernel the stored terrain, which another tab may have replaced, and
+ * answers it.
+ */
+async function syncTerrain(kernel: AconiqKernel): Promise<Terrain | null> {
+  const terrain = await terrainForRun();
+  if (terrainKey(terrain) === kernelTerrain) return terrain;
+  return withStoreLock(() => syncTerrainLocked(kernel));
+}
+
+/** {@link syncTerrain} for a caller that holds the store lock. */
+async function syncTerrainLocked(
+  kernel: AconiqKernel,
+): Promise<Terrain | null> {
+  const terrain = await terrainForRun();
+  const key = terrainKey(terrain);
+  if (key === kernelTerrain) return terrain;
+  if (terrain === null) {
+    await kernel.clearTerrain();
+  } else {
+    const bytes = await loadTerrainBytes();
+    if (bytes === null) {
+      throw new Error(
+        `The file of the terrain ${terrain.fileName} is missing from the browser's storage; import it again`,
+      );
+    }
+    await kernel.loadTerrain(new Uint8Array(bytes), terrain.crs);
+  }
+  kernelTerrain = key;
+  return terrain;
 }
 
 /** The bytes of a run's binary artifacts, by artifact id. */
@@ -1193,8 +1274,9 @@ function receiverGridDescriptor(
  */
 const ROW_ORDER_SOUTH_UP = "south-up";
 
-async function sha256Hex(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value);
+async function sha256Hex(value: string | ArrayBuffer): Promise<string> {
+  const bytes =
+    typeof value === "string" ? new TextEncoder().encode(value) : value;
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest))
     .map((part) => part.toString(16).padStart(2, "0"))
@@ -1475,7 +1557,8 @@ async function computeRLS19Road(
   });
   const { request, layout, maskedCells, projection, listed, sourceReview } =
     prepared;
-  const { sources, parking, buildings, receiverCount, warnings } = prepared;
+  const { sources, parking, buildings, receiverCount } = prepared;
+  const { terrain } = prepared;
 
   // The lock spans the compute, not just the persist: the id is minted
   // from the store before the kernel runs, and a second tab that allocated
@@ -1483,6 +1566,23 @@ async function computeRLS19Road(
   // `setRun` when both persist. Holding the lock until the persist keeps
   // the id unique while this tab is still computing.
   return withStoreLock(async () => {
+    // The scene, and what it warns of, was settled over this terrain.
+    const current = await syncTerrainLocked(kernel);
+    if (terrainKey(current) !== terrainKey(terrain)) {
+      throw new Error(
+        "The terrain was replaced while the run was being prepared; start the run again",
+      );
+    }
+    // The kernel's terrain stays as it is from here on. A terrain that misses
+    // every receiver is refused here, before a run id is minted.
+    const ground =
+      terrain !== null ? await kernel.receiverGround(request) : null;
+    const warnings = [
+      ...(terrainNotRead ? [TERRAIN_NOT_READ] : []),
+      ...prepared.warnings,
+      ...(ground?.log ?? []),
+    ];
+
     const startedAt = nowISO();
     const runId = nextRunID(await reloadState());
     const basePath = `${DEFAULT_PROJECT_PATH}/runs/${runId}`;
@@ -1568,6 +1668,15 @@ async function computeRLS19Road(
       // browser-side would fork the format.
       project_crs: projection.projectCRS,
       compute_crs: projection.computeCRS,
+      // What `aconiq run` records under provenance.json's `input_hashes`: a
+      // browser run has no provenance file.
+      ...(terrain !== null
+        ? {
+            terrain_file: terrain.fileName,
+            terrain_crs: terrain.crs,
+            terrain_sha256: terrain.sha256,
+          }
+        : undefined),
       // Read off the kernel's own descriptor rather than named here. AGENTS.md
       // requires the tier to travel with the result — "a consumer that never
       // reads the docs still sees it" — and browser-mode summaries carried no
@@ -1657,6 +1766,11 @@ async function computeRLS19Road(
         `${startedAt} model=browser`,
         `${startedAt} rls19_road_sources=${String(sources.length)}`,
         ...leftOutSourcesLog(startedAt, sourceReview.left_out_ids),
+        ...(terrain !== null
+          ? [
+              `${startedAt} terrain loaded from ${terrain.fileName} (${terrain.crs}, sha256=${terrain.sha256})`,
+            ]
+          : []),
         `${startedAt} rls19_parking_sources=${String(parking.length)}`,
         `${startedAt} rls19_buildings=${String(buildings.length)}`,
         `${startedAt} receivers=${String(receiverCount)}`,
@@ -1775,6 +1889,9 @@ async function prepareRLS19Request(
     crs: store.crs,
   });
   const projection = computeModel.projection;
+  stopIfStale();
+  // Before the scene, which says whether heights go without a terrain.
+  const terrain = await syncTerrain(kernel);
   stopIfStale();
 
   // Which sources the run computes is the kernel's call —
@@ -1992,6 +2109,7 @@ async function prepareRLS19Request(
     listed,
     sourceReview,
     sources,
+    terrain,
     warnings,
     parking,
     buildings,
@@ -2066,6 +2184,7 @@ export const browserBackend = {
     // A tile is a ~50 MB CityGML download that the server fetches, parses with
     // the Go importer and caches on disk; the kernel carries none of that.
     canImportLGLN: false,
+    canImportTerrain: true,
     // Nothing changes behind this tab's back: every run, model and status
     // change is one the tab made itself.
     streamsProjectEvents: false,
@@ -2326,6 +2445,44 @@ out geom;`;
         "Importing LGLN buildings is not available in browser mode; start the local server with `aconiq serve`",
       ),
     );
+  },
+
+  getTerrain(): Promise<Terrain | null> {
+    return storedTerrain();
+  },
+
+  async importTerrain(file: TerrainFile): Promise<Terrain> {
+    if (file.data.byteLength > MAX_TERRAIN_BYTES) {
+      throw new Error(
+        `The file is larger than ${String(MAX_TERRAIN_BYTES / 1024 / 1024)} MB`,
+      );
+    }
+    // A copy, because a view may be one over a larger buffer.
+    const bytes = file.data.slice().buffer;
+    const sha256 = await sha256Hex(bytes);
+    return withStoreLock(async () => {
+      // Asked for here: cancelling the run that held the lock ended the kernel
+      // from before.
+      const kernel = await getKernel();
+      const info = await kernel.loadTerrain(file.data, file.crs);
+      const terrain: Terrain = {
+        fileName: file.fileName,
+        crs: file.crs,
+        sha256,
+        importedAt: nowISO(),
+        info,
+      };
+      // Should storing it fail, the next run finds that the kernel holds
+      // another terrain than the store and loads the stored one.
+      kernelTerrain = terrainKey(terrain);
+      await storeTerrain({ value: terrain, bytes });
+      return terrain;
+    });
+  },
+
+  async removeTerrain(): Promise<void> {
+    // The kernel drops it before the next run or estimate.
+    await withStoreLock(() => storeTerrain(null));
   },
 
   async startRun(spec: RunSpec, hooks?: RunHooks): Promise<RunSummary> {

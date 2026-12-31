@@ -48,6 +48,7 @@ import type {
   FootprintMaskResponse,
   GridComputeRequest,
   PropagationConfig,
+  ReceiverGround,
   ReceiverIndicators,
   ReceiverOutput,
   TerrainInfo,
@@ -94,6 +95,7 @@ interface GoRuntimeGlobal {
     facadeReceivers: (json: string) => Promise<string>;
     customReceivers: (json: string) => Promise<string>;
     rls19RoadScene: (json: string) => Promise<string>;
+    receiverGround: (json: string) => Promise<string>;
     reviewSources: (json: string) => Promise<string>;
     facadeElevation: (json: string) => Promise<string>;
     placeWindow: (json: string) => Promise<string>;
@@ -263,6 +265,12 @@ async function loadNodeKernel(): Promise<NodeKernel> {
         exports.rls19RoadScene(JSON.stringify(req)),
       );
       return JSON.parse(json) as RoadScene;
+    },
+    async receiverGround(req: AnyComputeRequest): Promise<ReceiverGround> {
+      const json = await withKernelErrors(
+        exports.receiverGround(JSON.stringify(req)),
+      );
+      return JSON.parse(json) as ReceiverGround;
     },
     async reviewSources(
       req: ReviewSourcesRequest,

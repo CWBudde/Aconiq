@@ -277,27 +277,22 @@ func runRLS19RoadModule(ctx context.Context, input Input) (Result, error) {
 // rls19RoadPropagationConfig completes the scene's propagation config with the
 // project's terrain.
 // It refuses a DTM with a height under neither the receivers' centre nor any
-// one of them (rls19ReceiverGround).
+// one of them (RLS19ReceiverGround).
 func rls19RoadPropagationConfig(
 	propagationConfig rls19road.PropagationConfig,
 	input Input,
 	receivers []geo.PointReceiver,
 ) (rls19road.PropagationConfig, error) {
 	if input.Terrain != nil && len(receivers) > 0 {
-		ground, err := rls19ReceiverGround(receivers, input.Terrain)
+		ground, err := RLS19ReceiverGround(receivers, input.Terrain)
 		if err != nil {
 			return rls19road.PropagationConfig{}, err
 		}
 
-		propagationConfig.ReceiverTerrainZ = ground.z
+		propagationConfig.ReceiverTerrainZ = ground.Z
 
-		if !ground.atCentre {
-			input.Log.Addf("rls19_receiver_terrain_samples=%d/%d", ground.sampled, len(receivers))
-			input.Log.Addf(
-				"WARNING the terrain has no ground height at the centre of the receiver set: every receiver "+
-					"stands on %.2f m, the mean of the %d of %d receivers it has a height at",
-				ground.z, ground.sampled, len(receivers),
-			)
+		for _, line := range ground.LogLines(len(receivers)) {
+			input.Log.Addf("%s", line)
 		}
 	}
 
@@ -658,18 +653,35 @@ func receiverGridCenter(receivers []geo.PointReceiver) (float64, float64) {
 	return sumX / n, sumY / n
 }
 
-// rls19ReceiverGroundZ is the one ground elevation an RLS-19 run stacks every
-// receiver height on, and how it was arrived at.
-type rls19ReceiverGroundZ struct {
-	z float64
+// RLS19Ground is the one ground elevation an RLS-19 run stacks every receiver
+// height on, and how it was arrived at.
+type RLS19Ground struct {
+	Z float64
 
-	// atCentre reports that z is the DTM's height at the centre of the
-	// receiver set. When it is not, z is the mean over sampled receivers.
-	atCentre bool
-	sampled  int
+	// AtCentre reports that Z is the DTM's height at the centre of the
+	// receiver set. When it is not, Z is the mean over Sampled receivers.
+	AtCentre bool
+	Sampled  int
 }
 
-// rls19ReceiverGround resolves the ground an RLS-19 run stands its receivers
+// LogLines is what a run's log says of the ground under its receivers: nothing
+// when it was read at their centre, and what the mean rests on when it was not.
+func (g RLS19Ground) LogLines(receivers int) []string {
+	if g.AtCentre || g.Sampled == 0 {
+		return nil
+	}
+
+	return []string{
+		fmt.Sprintf("rls19_receiver_terrain_samples=%d/%d", g.Sampled, receivers),
+		fmt.Sprintf(
+			"WARNING the terrain has no ground height at the centre of the receiver set: every receiver "+
+				"stands on %.2f m, the mean of the %d of %d receivers it has a height at",
+			g.Z, g.Sampled, receivers,
+		),
+	}
+}
+
+// RLS19ReceiverGround resolves the ground an RLS-19 run stands its receivers
 // on. RLS-19 takes one ground height for all of them — ReceiverTerrainZ —
 // read at the centre of the receiver set, and a run whose centre the DTM has a
 // height at keeps exactly that, bit for bit.
@@ -682,12 +694,11 @@ type rls19ReceiverGroundZ struct {
 // centre nor any receiver has no mean to fall back to and is refused, as
 // Schall 03 refuses it.
 //
-// `wasmkernel.TerrainAtGridCenter` applies the same rules and refuses in the
-// same words, so browser mode and `aconiq run` stand the same model on the
-// same ground; TestRLS19ReceiverGroundMatchesTheKernel holds them to it.
-func rls19ReceiverGround(receivers []geo.PointReceiver, terrainModel terrain.Model) (rls19ReceiverGroundZ, error) {
+// The WASM kernel asks it too (`wasmkernel.TerrainAtGridCenter`), so browser mode
+// and `aconiq run` stand the same model on the same ground.
+func RLS19ReceiverGround(receivers []geo.PointReceiver, terrainModel terrain.Model) (RLS19Ground, error) {
 	if terrainModel == nil || len(receivers) == 0 {
-		return rls19ReceiverGroundZ{}, nil
+		return RLS19Ground{}, nil
 	}
 
 	centerX, centerY := receiverGridCenter(receivers)
@@ -695,7 +706,7 @@ func rls19ReceiverGround(receivers []geo.PointReceiver, terrainModel terrain.Mod
 	elevation, ok := terrainModel.ElevationAt(centerX, centerY)
 	// A NaN or an infinity some DTMs answer as a height is no height.
 	if ok && !math.IsNaN(elevation) && !math.IsInf(elevation, 0) {
-		return rls19ReceiverGroundZ{z: elevation, atCentre: true}, nil
+		return RLS19Ground{Z: elevation, AtCentre: true}, nil
 	}
 
 	var hits numeric.CompensatedSum
@@ -714,10 +725,10 @@ func rls19ReceiverGround(receivers []geo.PointReceiver, terrainModel terrain.Mod
 	}
 
 	if sampled == 0 {
-		return rls19ReceiverGroundZ{}, rls19TerrainCoversNoReceiverError(receivers, terrainModel)
+		return RLS19Ground{}, rls19TerrainCoversNoReceiverError(receivers, terrainModel)
 	}
 
-	return rls19ReceiverGroundZ{z: hits.Sum() / float64(sampled), sampled: sampled}, nil
+	return RLS19Ground{Z: hits.Sum() / float64(sampled), Sampled: sampled}, nil
 }
 
 // rls19TerrainCoversNoReceiverError is schall03TerrainCoversNoReceiverError's

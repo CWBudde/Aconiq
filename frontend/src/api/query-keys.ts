@@ -33,6 +33,9 @@ export const queryKeys = {
     bytes: (id: string) => [...queryKeys.artifacts.all, id, "bytes"] as const,
     blob: (id: string) => [...queryKeys.artifacts.all, id, "blob"] as const,
   },
+  terrain: {
+    all: ["terrain"] as const,
+  },
   contours: {
     all: ["contours"] as const,
     /** Every interval and CRS of one run, for clearing them. */

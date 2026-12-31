@@ -7,7 +7,12 @@ import {
 } from "@tanstack/react-query";
 import type { Query } from "@tanstack/react-query";
 import { backend, isRunCancelled } from "./backend";
-import type { ContourOptions, OsmImportRequest, RunSpec } from "./backend";
+import type {
+  ContourOptions,
+  OsmImportRequest,
+  RunSpec,
+  TerrainFile,
+} from "./backend";
 import type {
   LglnImportRequest,
   ModelSaveRequest,
@@ -330,6 +335,35 @@ export function useRasterMetadata(artifactId: string | null) {
 export function useImportFromLGLN() {
   return useMutation({
     mutationFn: (req: LglnImportRequest) => backend.importFromLGLN(req),
+  });
+}
+
+/** The terrain runs compute over; asked only where the UI can import one. */
+export function useTerrain() {
+  return useQuery({
+    queryKey: queryKeys.terrain.all,
+    queryFn: () => backend.getTerrain(),
+    enabled: backend.capabilities.canImportTerrain,
+    // Another tab may have replaced it.
+    staleTime: 0,
+  });
+}
+
+export function useImportTerrain() {
+  return useMutation({
+    mutationFn: (file: TerrainFile) => backend.importTerrain(file),
+    onSuccess: (terrain) => {
+      queryClient.setQueryData(queryKeys.terrain.all, terrain);
+    },
+  });
+}
+
+export function useRemoveTerrain() {
+  return useMutation({
+    mutationFn: () => backend.removeTerrain(),
+    onSuccess: () => {
+      queryClient.setQueryData(queryKeys.terrain.all, null);
+    },
   });
 }
 

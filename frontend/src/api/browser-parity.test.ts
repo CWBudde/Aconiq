@@ -102,7 +102,8 @@ const FIXTURES = [
   { name: "parking_building", crs: "EPSG:25832" },
   { name: "road_geographic", crs: "EPSG:4326" },
   { name: "road_elevated", crs: "EPSG:25832" },
-] as const;
+  { name: "road_terrain", crs: "EPSG:4326", terrainCRS: "EPSG:31467" },
+] as const satisfies { name: string; crs: string; terrainCRS?: string }[];
 
 interface ReceiverSnapshot {
   id: string;
@@ -174,7 +175,17 @@ describe.skipIf(skipReason !== null)("browser run path vs. CLI goldens", () => {
     await expect(getKernel()).resolves.toBe(await getNodeKernel());
   });
 
-  it.each(FIXTURES)("$name", async ({ name, crs }) => {
+  it.each(FIXTURES)("$name", async (fixture) => {
+    const { name, crs } = fixture;
+    if ("terrainCRS" in fixture) {
+      await browserBackend.importTerrain({
+        fileName: `${name}.tif`,
+        crs: fixture.terrainCRS,
+        // The kernel takes this realm's Uint8Array, which a Buffer is not.
+        data: new Uint8Array(readFileSync(resolve(PARITY_DIR, `${name}.tif`))),
+      });
+    }
+
     const collection = JSON.parse(
       parityFile(`${name}.geojson`),
     ) as GeoJSONFeatureCollection;

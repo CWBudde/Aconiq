@@ -36,7 +36,12 @@ import {
   EvidenceTierBadge,
   EvidenceTierWarning,
 } from "@/ui/evidence-tier-badge";
-import { useCreateRun, useRunEstimate, useStandards } from "@/api/hooks";
+import {
+  useCreateRun,
+  useRunEstimate,
+  useStandards,
+  useTerrain,
+} from "@/api/hooks";
 import { RunProgressBar } from "@/run/progress-bar";
 import { backend, type RunSpec } from "@/api/backend";
 import {
@@ -385,10 +390,10 @@ function RunSetupForm({
     [sourceReview],
   );
   // A server run has the project's terrain, or says in its log that it has none.
+  const { data: terrain, isError: terrainUnread } = useTerrain();
   const heightsWithoutTerrain = useModelStore(
     (s) =>
-      !backend.capabilities.runsAgainstSavedModel &&
-      sourcesCarryHeights(s.features, reviewedOutSources),
+      terrain === null && sourcesCarryHeights(s.features, reviewedOutSources),
   );
   // A custom run is refused over unconfirmed facade points too, so it offers
   // the same opt-in — where a placed receiver carries anything the gate reads.
@@ -850,6 +855,22 @@ function RunSetupForm({
                   </p>
                 </div>
               </div>
+            </Callout>
+          ) : null}
+
+          {/* Named, because it stays when another model is imported. */}
+          {terrain ? (
+            <p className="text-xs text-muted-foreground" data-testid="terrain">
+              {m.msg_run_over_terrain({
+                file: terrain.fileName,
+                crs: terrain.crs,
+              })}
+            </p>
+          ) : null}
+
+          {terrainUnread ? (
+            <Callout variant="warning" icon={AlertCircle}>
+              {m.msg_terrain_unread()}
             </Callout>
           ) : null}
 

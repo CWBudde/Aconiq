@@ -97,6 +97,7 @@ const state = vi.hoisted(() => {
     reviewAnswer: (req: ReviewSourcesRequest) => Promise<ReviewSourcesResponse>;
     gridExtentLeftOut: (ReadonlySet<string> | null)[];
     transformRequests: unknown[];
+    terrain: unknown;
   } = {
     standards: [],
     runs: [],
@@ -122,6 +123,7 @@ const state = vi.hoisted(() => {
     reviewAnswer: countProposedSources,
     gridExtentLeftOut: [] as (ReadonlySet<string> | null)[],
     transformRequests: [] as unknown[],
+    terrain: null as unknown,
   };
   return value;
 });
@@ -172,6 +174,7 @@ vi.mock("@/api/backend", () => ({
         canCancelRunningRun: state.runsAgainstSavedModel,
         canImportLGLN: state.runsAgainstSavedModel,
         streamsProjectEvents: state.runsAgainstSavedModel,
+        canImportTerrain: !state.runsAgainstSavedModel,
       };
     },
   },
@@ -195,6 +198,10 @@ vi.mock("@/api/hooks", () => ({
     data: state.standards,
     isLoading: false,
     error: null,
+  }),
+  // Asked nothing of a server, so there is no answer, not even "none".
+  useTerrain: () => ({
+    data: state.runsAgainstSavedModel ? undefined : state.terrain,
   }),
   useRuns: () => ({ data: state.runs, isLoading: false, error: null }),
   useRunEstimate: (spec: unknown) => {
@@ -504,6 +511,29 @@ describe("RunPage heights without a terrain model", () => {
     expect(screen.queryByTestId("heights-without-terrain") !== null).toBe(
       warned,
     );
+  });
+
+  it.each([
+    [
+      "is quiet over a terrain, and names it",
+      { fileName: "dgm.tif", crs: "EPSG:25832" },
+    ],
+    ["is quiet until it is known", undefined],
+  ])("%s", (_name, terrain) => {
+    state.runsAgainstSavedModel = false;
+    state.terrain = terrain;
+    try {
+      useModelStore.setState({ features: [road({ elevation_m: 55 })] });
+      openRunDialog([standard("rls19-road", "normative")]);
+
+      expect(screen.queryByTestId("heights-without-terrain")).toBeNull();
+      expect(screen.queryByTestId("terrain")?.textContent).toBe(
+        terrain &&
+          m.msg_run_over_terrain({ file: "dgm.tif", crs: "EPSG:25832" }),
+      );
+    } finally {
+      state.terrain = null;
+    }
   });
 });
 

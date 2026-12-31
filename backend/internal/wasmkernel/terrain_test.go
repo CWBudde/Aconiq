@@ -418,6 +418,76 @@ func TestPrepareComputeRequestRefusesATerrainThatCoversNoReceiver(t *testing.T) 
 	}
 }
 
+// A CRS that parses and has no transform is refused where it is named, not by
+// the first run, and leaves the terrain in place that was there.
+func TestLoadTerrainRefusesACRSItCannotTransform(t *testing.T) {
+	t.Parallel()
+
+	var store wasmkernel.TerrainStore
+	if _, err := store.Load(slopedDegreeDTM(t), "EPSG:4326"); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	_, err := store.Load(slopedDegreeDTM(t), "EPSG:3035")
+	if err == nil || !strings.Contains(err.Error(), "25832") {
+		t.Errorf("Load in EPSG:3035 = %v, want a refusal that names the supported codes", err)
+	}
+
+	if store.CRS() != "EPSG:4326" {
+		t.Errorf("a refused load left the store in %q", store.CRS())
+	}
+}
+
+// `aconiq run` logs what the ground under the receivers rests on when their
+// centre has none; browser mode writes the same lines from here.
+func TestReceiverGroundSaysWhatAMeanRestsOn(t *testing.T) {
+	t.Parallel()
+
+	var store wasmkernel.TerrainStore
+
+	covered := hamburgReceivers()
+	beyond := geo.PointReceiver{ID: "R9", Point: geo.Point2D{X: hamburgEastM, Y: hamburgNorthM + 200000}, HeightM: 4}
+
+	ground := func(receivers ...geo.PointReceiver) wasmkernel.ReceiverGroundResponse {
+		request, err := json.Marshal(wasmkernel.ComputeRequest{
+			Receivers:  receivers,
+			Projection: &wasmkernel.ComputeProjection{ProjectCRS: "EPSG:4326", ComputeCRS: "EPSG:25832", Applied: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := store.ReceiverGround(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var response wasmkernel.ReceiverGroundResponse
+		if err := json.Unmarshal(out, &response); err != nil {
+			t.Fatal(err)
+		}
+
+		return response
+	}
+
+	if got := ground(covered...); got.ElevationM != 0 || got.Log == nil || len(got.Log) != 0 {
+		t.Errorf("without a terrain = %+v, want height 0 and an empty log", got)
+	}
+
+	if _, err := store.Load(slopedDegreeDTM(t), "EPSG:4326"); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if got := ground(covered...); got.ElevationM == 0 || len(got.Log) != 0 {
+		t.Errorf("over a covered centre = %+v, want its height and an empty log", got)
+	}
+
+	got := ground(covered[0], beyond)
+	if len(got.Log) != 2 || got.Log[0] != "rls19_receiver_terrain_samples=1/2" || !strings.HasPrefix(got.Log[1], "WARNING") {
+		t.Errorf("over an uncovered centre the log is %q", got.Log)
+	}
+}
+
 // The package-level store is the one `window.aconiq` operates on. It is not
 // parallel: there is exactly one of it, by design.
 func TestKernelTerrainLoadsAndClears(t *testing.T) {

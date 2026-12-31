@@ -118,9 +118,9 @@ PLAN.md           Roadmap and the single status source
 | `wasm/`   | `js/wasm` entry point exposing the compute kernel to the browser as `window.aconiq` |
 
 `window.aconiq` exposes `rls19Road`, `rls19RoadShard`, `rls19RoadGrid`, `estimate`, `transform`,
-`maskFootprints`, `facadeReceivers`, `customReceivers`, `rls19RoadScene`, `reviewSources`,
+`maskFootprints`, `facadeReceivers`, `customReceivers`, `rls19RoadScene`, `receiverGround`, `reviewSources`,
 `facadeElevation`, `placeWindow`, `rectifyFacade`, `splitRoad`, `validateModel`, `standards`, `contours`, `loadTerrain`,
-`clearTerrain`, `defaultConfig`, `health` and `projectStatus`. Sixteen of those carry contracts
+`clearTerrain`, `defaultConfig`, `health` and `projectStatus`. Seventeen of those carry contracts
 worth knowing before writing browser-mode code:
 
 - **`rls19RoadGrid`** is the export an automatic-grid run uses. The request names its receivers as
@@ -247,6 +247,10 @@ worth knowing before writing browser-mode code:
   (`@/facade/photo`), never in the model, the store or a request. The frontend must not solve a
   homography of its own; it only composes the answer with the drawing's scale into a CSS
   `matrix3d`.
+- **`receiverGround`** takes a compute request and answers the one height its receivers stand on over
+  the loaded terrain, with the lines a run's log owes about it (`modules.RLS19ReceiverGround`, the
+  rule `aconiq run` applies). The compute answers levels only, so a browser run asks this first; it
+  refuses a terrain that covers no receiver.
 - **`loadTerrain(data, crs)`** takes the DTM's own CRS as a second argument, and requires it. The
   GeoTIFF loader in `internal/geo/terrain` reads the tie point (33922), the pixel scale (33550) and
   the raster type but no CRS key, so the raster does not say what it is in; and the browser projects the
@@ -255,6 +259,9 @@ worth knowing before writing browser-mode code:
   terrain must therefore also carry `projection` (`project_crs`, `compute_crs`, `applied`) — the
   same pair `modules.Projection` records — and is refused without it rather than answered from
   a grid queried in the wrong CRS. `terrain.InComputeCRS` is the wrapper both targets use.
+  In browser mode the imported terrain lives in IndexedDB and `browser-backend.ts` hands it to the
+  kernel before a run or an estimate (`syncTerrain`). It may change the kernel's terrain only under
+  the store lock, which a run holds while it computes: the Workers of one run must share one ground.
 
 The logic behind them lives in `internal/wasmkernel`, which carries **no build tag** so that a
 host `go test` can reach it; `cmd/wasm/main.go` is `//go:build js && wasm` and has no tests.

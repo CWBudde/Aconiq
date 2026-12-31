@@ -19,6 +19,12 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 
 ### Added
 
+- **Browser mode computes over a terrain model.** The Import page's Terrain tab takes a GeoTIFF of up
+  to 50 MB and the coordinate system it is in, stores it in the browser and says whether it lies under
+  the model. Every later run and estimate stands its receivers on it, as `aconiq run` does, until it is
+  replaced or removed; the run's log and summary name its file, CRS and SHA-256. A terrain that covers
+  none of the receivers is refused, and one with no height at their centre is warned about in the log.
+  Levels of earlier browser runs do not change; a rerun over a terrain gives others.
 - The app checks the model with the Go validator that decides what a save accepts, run in the
   browser as the WASM kernel's `validateModel`, in API and browser mode. The editor and the import
   preview now also report what only a save or `aconiq validate` reported before, such as unclosed
@@ -347,10 +353,9 @@ with results produced after them.
     `aconiq run`.
   - The parts of a multi-part road or barrier are named `-01`, `-02`, no longer `-1`, `-2`.
 
-  Browser mode has no terrain model, so its receivers stand at height 0. A model whose road heights
-  are above sea level computes too low there; the run dialog and the run log warn of it. Use
-  `aconiq run` with the project's terrain. `aconiq run` writes the same warning to its log when the
-  project has none.
+  Without a terrain model the receivers stand at height 0. A model whose road heights are above sea
+  level then computes too low; the run dialog and the run log warn of it, and so does the log of
+  `aconiq run`. Import a terrain for such a model.
 - The model editor reports a source's number that no RLS-19 run can read, such as `"50 km/h"`, a
   lane count, traffic share, building height or street width out of its range, and road heights that
   do not fit the line. On a road these are warnings. It no longer checks a rail source, which an
