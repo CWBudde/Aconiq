@@ -7,6 +7,7 @@ import {
   loadArtifactBytes,
   loadContents,
   migrateDocument,
+  OPEN_TIMEOUT_MS,
 } from "./browser-storage";
 import {
   freshIndexedDB,
@@ -312,10 +313,17 @@ describe("browser storage", () => {
       const failure = loadContents().catch((e: unknown) => e);
       await vi.waitFor(() => {
         expect(vi.getTimerCount()).toBeGreaterThan(0);
-        vi.advanceTimersByTime(5000);
+        vi.advanceTimersByTime(OPEN_TIMEOUT_MS);
       });
       vi.useRealTimers();
       expect(isBrowserStorageError(await failure, "unavailable")).toBe(true);
+
+      // The next open queues behind the first and is told nothing at all.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const next = loadContents().catch((e: unknown) => e);
+      vi.advanceTimersByTime(OPEN_TIMEOUT_MS);
+      vi.useRealTimers();
+      expect(isBrowserStorageError(await next, "unavailable")).toBe(true);
       other.close();
     });
   });

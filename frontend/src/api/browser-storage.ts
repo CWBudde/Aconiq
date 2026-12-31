@@ -35,8 +35,8 @@ const DOCUMENTS = "documents";
 const RUNS = "runs";
 const REVISION_INDEX = "revision";
 const STATE_KEY = "backend-state";
-/** How long an upgrade waits for another tab to finish what it is doing. */
-const BLOCKED_TIMEOUT_MS = 5000;
+/** How long an open may take, another tab getting out of its way included. */
+export const OPEN_TIMEOUT_MS = 5000;
 
 export type BrowserStorageReason = "quota" | "unavailable" | "corrupt";
 
@@ -109,7 +109,20 @@ function openDatabase(): Promise<IDBDatabase> {
       return;
     }
     let settled = false;
-    let blocked: ReturnType<typeof setTimeout> | undefined;
+    // Another tab that holds the old version open delays an upgrade. Every
+    // connection here lives for one transaction, so it lets go in a moment and
+    // the open goes on by itself; giving up at once would show an empty run list
+    // for the session. The limit is on every open and not on `blocked`, which
+    // an open queued behind a blocked one never hears.
+    const timeout = setTimeout(() => {
+      settled = true;
+      reject(
+        new BrowserStorageError(
+          "unavailable",
+          "IndexedDB does not open; another tab may be blocking it",
+        ),
+      );
+    }, OPEN_TIMEOUT_MS);
     request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
       if (oldVersion < 1) db.createObjectStore(DOCUMENTS);
@@ -122,8 +135,8 @@ function openDatabase(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => {
-      clearTimeout(blocked);
-      // The wait below may already have given up; the open still completes once
+      clearTimeout(timeout);
+      // The wait above may already have given up; the open still completes once
       // the other tab closes. A connection nobody holds would sit open and
       // block every future upgrade itself.
       if (settled) {
@@ -134,7 +147,7 @@ function openDatabase(): Promise<IDBDatabase> {
       resolve(request.result);
     };
     request.onerror = () => {
-      clearTimeout(blocked);
+      clearTimeout(timeout);
       settled = true;
       reject(
         toStorageError(
@@ -143,20 +156,6 @@ function openDatabase(): Promise<IDBDatabase> {
           "IndexedDB cannot be opened",
         ),
       );
-    };
-    // Another tab holds the old version open. Every connection here lives for
-    // one transaction, so that tab lets go in a moment and the open goes on by
-    // itself; giving up at once would show an empty run list for the session.
-    request.onblocked = () => {
-      blocked = setTimeout(() => {
-        settled = true;
-        reject(
-          new BrowserStorageError(
-            "unavailable",
-            "IndexedDB is blocked by another open tab",
-          ),
-        );
-      }, BLOCKED_TIMEOUT_MS);
     };
   });
 }

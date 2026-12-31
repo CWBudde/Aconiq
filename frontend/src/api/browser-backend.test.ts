@@ -2343,20 +2343,37 @@ describe("persisted state", () => {
       ).resolves.toMatchObject({ run_id: "run-0003" });
     });
 
-    it("lists only what is stored when the evicted run cannot be put back", async () => {
-      await seedTwoRuns();
+    it("says so when the evicted run cannot be put back, and keeps it open", async () => {
+      const victimBytesID = await seedTwoRuns();
       failRunWrites(quota(), quota(), quota(), quota(), quota());
 
       await expect(browserBackend.startRun(RUN_SPEC)).rejects.toThrow(
-        /could not be stored/,
+        /could not be stored.*run-0001 was removed to make room/,
       );
 
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining("run-0001"),
-        expect.anything(),
-      );
-      await expect(listedIDs()).resolves.toEqual(["run-0003", "run-0002"]);
       await expect(storedRunIDs()).resolves.toEqual(["run-0002"]);
+      await expect(listedIDs()).resolves.toEqual([
+        "run-0003",
+        "run-0002",
+        "run-0001",
+      ]);
+      const bytes = await browserBackend.getArtifactBytes(victimBytesID);
+      expect(bytes.byteLength).toBe(VICTIM_BYTES);
+    });
+
+    it("does not call a run cancelled that cost a stored one", async () => {
+      await seedTwoRuns();
+      const controller = new AbortController();
+      const writes = failRunWrites(quota(), quota(), quota(), quota(), quota());
+      const push = writes.push.bind(writes);
+      writes.push = (entry) => {
+        if (entry === "remove run-0001") controller.abort();
+        return push(entry);
+      };
+
+      await expect(
+        browserBackend.startRun(RUN_SPEC, { signal: controller.signal }),
+      ).rejects.toThrow(/run-0001 was removed to make room/);
     });
 
     it("puts the evicted run back when the retry fails for another reason", async () => {
@@ -2413,12 +2430,44 @@ describe("persisted state", () => {
 
       const bytes = await browserBackend.getArtifactBytes(rasterID);
       expect(bytes.byteLength).toBeGreaterThan(0);
+      // Drawing contours transfers the buffer to the kernel, which empties it.
+      structuredClone(bytes, { transfer: [bytes] });
+      const again = await browserBackend.getArtifactBytes(rasterID);
+      expect(again.byteLength).toBeGreaterThan(0);
 
       // As its error says, until the next run.
       await browserBackend.startRun(RUN_SPEC);
       await expect(browserBackend.getArtifactBytes(rasterID)).rejects.toThrow(
         /not found/,
       );
+    });
+
+    it("reserves the id of an unstored run for every tab", async () => {
+      await seedTwoRuns(100_000);
+      failRunWrites(quota());
+      await browserBackend.startRun(RUN_SPEC).catch(() => undefined);
+      // Another tab: the same store, nothing in memory.
+      resetBrowserBackendForTests();
+      expect((await browserBackend.startRun(RUN_SPEC)).id).toBe("run-0004");
+    });
+
+    it("prefers the store to the raster of its own unstored run", async () => {
+      await seedTwoRuns(100_000);
+      failRunWrites(quota());
+      await browserBackend.startRun(RUN_SPEC).catch(() => undefined);
+      // Another tab stored a run under that id all the same.
+      const id = "artifact-run-0003-raster-bin";
+      await storage.commitChange({
+        bytes: new Map([[id, new ArrayBuffer(8)]]),
+      });
+      await storeRunInOtherTab(
+        runFixtureWithRaster(3, "2026-01-01T03:00:00.000Z"),
+      );
+
+      await browserBackend.deleteRun("run-0001");
+
+      const bytes = await browserBackend.getArtifactBytes(id);
+      expect(bytes.byteLength).toBe(8);
     });
 
     it("evicts nothing for a run cancelled after the first attempt", async () => {

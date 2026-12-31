@@ -538,6 +538,8 @@ function ensureLoaded(): Promise<BrowserBackendState> {
 async function reloadState(): Promise<BrowserBackendState> {
   const cached = await ensureLoaded();
   const loaded = await loadState(() => cached);
+  // Whatever is listed now came out of the store, rasters included.
+  if (loaded !== cached) unstoredBytes.clear();
   return keepInMemory({
     ...loaded,
     runHighWaterMark: Math.max(
@@ -683,6 +685,7 @@ async function persistRun(
   } catch (error) {
     if (runAbandoned(signal)) throw cancelledBeforeSaving();
     keepInMemory(next.state, bytes);
+    await reserveRunID(next.state);
     if (!isBrowserStorageError(error, "quota")) throw storeFailure(what, error);
   }
 
@@ -717,9 +720,20 @@ async function persistRun(
       );
       return;
     } catch (error) {
-      const restored = await putBack(left, victim, victimBytes);
-      if (runAbandoned(signal)) throw cancelledBeforeSaving();
-      keepInMemory(setRun(restored, storedRun).state, bytes);
+      const isBack = await putBack(left, victim, victimBytes);
+      if (isBack && runAbandoned(signal)) throw cancelledBeforeSaving();
+      keepInMemory(
+        setRun(setRun(left, victim).state, storedRun).state,
+        isBack ? bytes : new Map([...bytes, ...victimBytes]),
+      );
+      await reserveRunID(next.state);
+      if (!isBack) {
+        throw new BrowserStorageError(
+          "quota",
+          `The ${what} could not be stored: the browser's storage quota is exhausted. Run ${victim.run.id} was removed to make room and could not be stored again. Both stay available only until the next run or export, or until this page is reloaded; download what you need first.`,
+          { cause: error },
+        );
+      }
       if (!isBrowserStorageError(error, "quota")) {
         throw storeFailure(what, error);
       }
@@ -764,23 +778,30 @@ async function commitIntoFreedSpace(
   }
 }
 
-/** Stores an evicted run again; answers the state the store is left in. */
+/**
+ * Keeps other tabs from handing out the id of a run that is only in memory: its
+ * results are cached under it here. Best effort, like anything on a full disk.
+ */
+async function reserveRunID(current: BrowserBackendState): Promise<void> {
+  if (current.notMoved !== undefined) return;
+  try {
+    await commitChange(repairOf(current));
+  } catch {
+    // This tab still knows; see `reloadState`.
+  }
+}
+
+/** Stores an evicted run again; answers whether that worked. */
 async function putBack(
   left: BrowserBackendState,
   victim: StoredRun,
   bytes: RunBytes,
-): Promise<BrowserBackendState> {
-  const restored = setRun(left, victim);
+): Promise<boolean> {
   try {
-    await commitIntoFreedSpace(restored, victim, bytes);
-    return restored.state;
-  } catch (error) {
-    console.warn(
-      `Run ${victim.run.id} was removed to make room and could not be stored again`,
-      error,
-    );
-    state = left;
-    return left;
+    await commitIntoFreedSpace(setRun(left, victim), victim, bytes);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -916,8 +937,10 @@ function findArtifact(
  * grid of zeroes, so it says so instead.
  */
 async function readArtifactBytes(artifactId: string): Promise<ArrayBuffer> {
+  // A copy, as the store gives one: callers transfer the buffer to the kernel.
   const bytes =
-    unstoredBytes.get(artifactId) ?? (await loadArtifactBytes(artifactId));
+    unstoredBytes.get(artifactId)?.slice(0) ??
+    (await loadArtifactBytes(artifactId));
   if (bytes === null) {
     throw new Error(
       `Artifact ${artifactId} declares binary content, but its bytes are not stored`,
