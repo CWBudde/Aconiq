@@ -32,7 +32,7 @@ const (
 	tagGeoKeyDirectory = 34735
 )
 
-// The one GeoKey this loader reads, GTRasterTypeGeoKey, and its values. It
+// The one GeoKey a raster is loaded by, GTRasterTypeGeoKey, and its values. It
 // says what a raster coordinate (I, J) of the tie point is: the upper-left
 // corner of pixel (I, J) under RasterPixelIsArea, its centre under
 // RasterPixelIsPoint.
@@ -178,8 +178,19 @@ func readGeoTIFF(path string) (*gridModel, error) {
 }
 
 func parseGeoTIFF(data []byte) (*gridModel, error) {
+	order, entries, err := readTags(data)
+	if err != nil {
+		return nil, err
+	}
+
+	return buildGrid(data, order, entries)
+}
+
+// readTags reads the header of a TIFF and the entries of its first directory,
+// which describes the raster this package reads.
+func readTags(data []byte) (binary.ByteOrder, []ifdEntry, error) {
 	if len(data) < 8 {
-		return nil, errors.New("file too short for TIFF header")
+		return nil, nil, errors.New("file too short for TIFF header")
 	}
 
 	var order binary.ByteOrder
@@ -190,7 +201,7 @@ func parseGeoTIFF(data []byte) (*gridModel, error) {
 	case "MM":
 		order = binary.BigEndian
 	default:
-		return nil, fmt.Errorf("invalid TIFF byte order: %q", string(data[:2]))
+		return nil, nil, fmt.Errorf("invalid TIFF byte order: %q", string(data[:2]))
 	}
 
 	magic := order.Uint16(data[2:4])
@@ -206,20 +217,20 @@ func parseGeoTIFF(data []byte) (*gridModel, error) {
 		bigtiff = true
 
 		if len(data) < 16 {
-			return nil, errors.New("file too short for BigTIFF header")
+			return nil, nil, errors.New("file too short for BigTIFF header")
 		}
 
 		ifdOffset = order.Uint64(data[8:16])
 	default:
-		return nil, fmt.Errorf("unsupported TIFF magic: %d", magic)
+		return nil, nil, fmt.Errorf("unsupported TIFF magic: %d", magic)
 	}
 
 	entries, err := readIFD(data, order, ifdOffset, bigtiff)
 	if err != nil {
-		return nil, fmt.Errorf("read IFD: %w", err)
+		return nil, nil, fmt.Errorf("read IFD: %w", err)
 	}
 
-	return buildGrid(data, order, entries)
+	return order, entries, nil
 }
 
 func readIFD(data []byte, order binary.ByteOrder, offset uint64, bigtiff bool) ([]ifdEntry, error) {
@@ -766,16 +777,67 @@ func parseGeoTransform(tags map[uint16]ifdEntry, order binary.ByteOrder) (origin
 // PixelIsArea, the GeoTIFF default.
 //
 // A directory that cannot be read is refused, not taken for a missing one: the
-// two readings are half a cell apart, and nothing downstream could tell. No
-// other key is read, the CRS keys included.
+// two readings are half a cell apart, and nothing downstream could tell. The CRS
+// keys have no part in this: NamedEPSG reads them, and refuses nothing.
 func readRasterType(tags map[uint16]ifdEntry, order binary.ByteOrder) (uint16, error) {
 	entry, ok := tags[tagGeoKeyDirectory]
 	if !ok {
 		return rasterPixelIsArea, nil
 	}
 
+	keys, err := readGeoKeys(entry, order)
+	if err != nil {
+		return 0, err
+	}
+
+	key, ok := findGeoKey(keys, geoKeyGTRasterType)
+	if !ok {
+		return rasterPixelIsArea, nil
+	}
+
+	if key.location != 0 {
+		return 0, fmt.Errorf("GTRasterTypeGeoKey has its value in tag %d, want it in the GeoKeyDirectory", key.location)
+	}
+
+	if key.count != 1 {
+		return 0, fmt.Errorf("GTRasterTypeGeoKey has %d values, want 1", key.count)
+	}
+
+	return checkRasterType(key.value)
+}
+
+// geoKey is one entry of the GeoKeyDirectory. location is the tag that holds the
+// key's values, or 0 when value is the only one, as it is for every key whose
+// value is one SHORT.
+type geoKey struct {
+	id, location, count, value uint16
+}
+
+// short returns the value of a key that holds one SHORT, and false for any other.
+func (k geoKey) short() (uint16, bool) {
+	if k.location != 0 || k.count != 1 {
+		return 0, false
+	}
+
+	return k.value, true
+}
+
+// findGeoKey returns the first key with an id.
+func findGeoKey(keys []geoKey, id uint16) (geoKey, bool) {
+	for _, key := range keys {
+		if key.id == id {
+			return key, true
+		}
+	}
+
+	return geoKey{}, false
+}
+
+// readGeoKeys reads the entries of a GeoKeyDirectory, and refuses one that is
+// not what its header says.
+func readGeoKeys(entry ifdEntry, order binary.ByteOrder) ([]geoKey, error) {
 	if entry.dataType != tiffTypeShort {
-		return 0, fmt.Errorf("GeoKeyDirectory has type %d, want SHORT (%d)", entry.dataType, tiffTypeShort)
+		return nil, fmt.Errorf("GeoKeyDirectory has type %d, want SHORT (%d)", entry.dataType, tiffTypeShort)
 	}
 
 	// The header and every key are one entry of four SHORTs. The length is that
@@ -784,45 +846,35 @@ func readRasterType(tags map[uint16]ifdEntry, order binary.ByteOrder) (uint16, e
 
 	entries := len(entry.data) / entrySize
 	if entries == 0 {
-		return 0, fmt.Errorf("GeoKeyDirectory is too short for its header: %d bytes", len(entry.data))
+		return nil, fmt.Errorf("GeoKeyDirectory is too short for its header: %d bytes", len(entry.data))
 	}
 
 	version := order.Uint16(entry.data[0:2])
 	if version != geoKeyDirectoryVersion {
-		return 0, fmt.Errorf("unsupported GeoKeyDirectory version %d", version)
+		return nil, fmt.Errorf("unsupported GeoKeyDirectory version %d", version)
 	}
 
 	numKeys := int(order.Uint16(entry.data[6:8]))
 	if numKeys > entries-1 {
-		return 0, fmt.Errorf("GeoKeyDirectory declares %d keys but holds %d", numKeys, entries-1)
+		return nil, fmt.Errorf("GeoKeyDirectory declares %d keys but holds %d", numKeys, entries-1)
 	}
 
 	if len(entry.data)%entrySize != 0 {
-		return 0, fmt.Errorf("GeoKeyDirectory is %d bytes, not whole keys of %d", len(entry.data), entrySize)
+		return nil, fmt.Errorf("GeoKeyDirectory is %d bytes, not whole keys of %d", len(entry.data), entrySize)
 	}
 
-	for i := range numKeys {
-		key := entry.data[(i+1)*entrySize : (i+2)*entrySize]
-		if order.Uint16(key[0:2]) != geoKeyGTRasterType {
-			continue
+	keys := make([]geoKey, numKeys)
+	for i := range keys {
+		raw := entry.data[(i+1)*entrySize : (i+2)*entrySize]
+		keys[i] = geoKey{
+			id:       order.Uint16(raw[0:2]),
+			location: order.Uint16(raw[2:4]),
+			count:    order.Uint16(raw[4:6]),
+			value:    order.Uint16(raw[6:8]),
 		}
-
-		// Location 0 means that the entry holds the value itself, as it does for
-		// every key whose value is one SHORT.
-		location := order.Uint16(key[2:4])
-		if location != 0 {
-			return 0, fmt.Errorf("GTRasterTypeGeoKey has its value in tag %d, want it in the GeoKeyDirectory", location)
-		}
-
-		count := order.Uint16(key[4:6])
-		if count != 1 {
-			return 0, fmt.Errorf("GTRasterTypeGeoKey has %d values, want 1", count)
-		}
-
-		return checkRasterType(order.Uint16(key[6:8]))
 	}
 
-	return rasterPixelIsArea, nil
+	return keys, nil
 }
 
 // checkRasterType maps a GTRasterTypeGeoKey value to the raster type it means.

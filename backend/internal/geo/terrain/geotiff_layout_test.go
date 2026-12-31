@@ -259,7 +259,7 @@ func (w *tiffWriter) bytes() []byte {
 }
 
 // deflateBytes zlib-compresses p the way a DEFLATE-compressed TIFF strip is.
-func deflateBytes(t *testing.T, p []byte) []byte {
+func deflateBytes(t testing.TB, p []byte) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
@@ -332,7 +332,7 @@ func cutStrips(spec tiffSpec, bytesPerSample int) [][]byte {
 }
 
 // buildGeoTIFF writes a GeoTIFF matching spec.
-func buildGeoTIFF(t *testing.T, spec tiffSpec) []byte {
+func buildGeoTIFF(t testing.TB, spec tiffSpec) []byte {
 	t.Helper()
 
 	writer := &tiffWriter{order: binary.LittleEndian, bigTIFF: spec.bigTIFF}
