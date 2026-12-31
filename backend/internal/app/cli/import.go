@@ -99,9 +99,7 @@ func runImport(cmd *cobra.Command, a *app, sources importSources, layerName, inp
 		return fmt.Errorf("load project manifest: %w", err)
 	}
 
-	// Read before anything is imported, so a table that cannot be merged does
-	// not leave the project with half of what was asked for.
-	traffic, err := readTrafficTable(store.Root(), trafficPath)
+	traffic, err := checkBeforeImport(store.Root(), trafficPath, terrainPath, proj.CRS)
 	if err != nil {
 		return err
 	}
@@ -147,24 +145,56 @@ func runImport(cmd *cobra.Command, a *app, sources importSources, layerName, inp
 		windowResult, err = mergeIntoModel(cmd, a, store, traffic, sources.windowsPath)
 	}
 
-	// By now the model is imported, and only it could tell that the traffic
-	// table names none of its features. Stopping there would leave it over the
-	// terrain of the project before.
-	if (err == nil || errors.Is(err, errNoTrafficMatch)) && terrainPath != "" {
-		err = errors.Join(err, runTerrainImport(cmd, a, store, &proj, terrainPath))
-	}
+	terrainCRS, err := importTerrainAfterModel(cmd, a, store, &proj, terrainPath, err)
 
 	if jsonMode && err == nil {
 		cmd.SetOut(origOut)
 
 		result := buildImportJSONResult(store.Root(), inputPath, soundPlanPath, osmBBox, trafficPath, terrainPath, normalizedPath, dumpPath, reportPath, soundPlanReportPath, soundPlanTerrain)
 		addLGLNResult(result, sources.lglnBBox, lglnSummary)
+		addTerrainCRSResult(result, terrainPath, terrainCRS)
 		maps.Copy(result, windowResult)
 
 		return writeCommandOutput(cmd.OutOrStdout(), true, result)
 	}
 
 	return err
+}
+
+// checkBeforeImport refuses, before anything is imported, a traffic table that
+// cannot be merged and a terrain in another CRS than the project's, so that
+// neither leaves the project with half of what was asked for. It returns the
+// table.
+func checkBeforeImport(root, trafficPath, terrainPath, projectCRS string) (trafficTable, error) {
+	traffic, err := readTrafficTable(root, trafficPath)
+	if err != nil {
+		return trafficTable{}, err
+	}
+
+	return traffic, refuseTerrainInAnotherCRS(root, terrainPath, projectCRS)
+}
+
+// importTerrainAfterModel imports the terrain, when one is given, and adds its
+// failure to modelErr, what the import of the model came to.
+//
+// By now the model is imported, and only it could tell that the traffic table
+// names none of its features. Stopping there would leave it over the terrain of
+// the project before.
+func importTerrainAfterModel(
+	cmd *cobra.Command,
+	a *app,
+	store projectfs.Store,
+	proj *project.Project,
+	terrainPath string,
+	modelErr error,
+) (terrainFileCRS, error) {
+	if terrainPath == "" || modelErr != nil && !errors.Is(modelErr, errNoTrafficMatch) {
+		return terrainFileCRS{}, modelErr
+	}
+
+	crs, err := runTerrainImport(cmd, a, store, proj, terrainPath)
+
+	return crs, errors.Join(modelErr, err)
 }
 
 // mergeIntoModel merges the traffic table and then the window list into the
@@ -752,25 +782,32 @@ func runTerrainImport(
 	store projectfs.Store,
 	proj *project.Project,
 	terrainPath string,
-) error {
+) (terrainFileCRS, error) {
 	absoluteTerrain := projectio.ResolvePath(store.Root(), terrainPath)
 
 	ext := strings.ToLower(filepath.Ext(absoluteTerrain))
 	if ext != ".tif" && ext != ".tiff" {
-		return domainerrors.New(domainerrors.KindUserInput, "cli.import", "--terrain requires a GeoTIFF (.tif/.tiff) file", nil)
+		return terrainFileCRS{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "--terrain requires a GeoTIFF (.tif/.tiff) file", nil)
 	}
 
 	// Validate: load to check it's a readable elevation raster.
 	tm, err := terrain.Load(absoluteTerrain)
 	if err != nil {
-		return domainerrors.New(domainerrors.KindUserInput, "cli.import", "invalid terrain GeoTIFF", err)
+		return terrainFileCRS{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "invalid terrain GeoTIFF", err)
 	}
 
 	bounds := tm.Bounds()
 
 	srcData, err := os.ReadFile(absoluteTerrain)
 	if err != nil {
-		return domainerrors.New(domainerrors.KindUserInput, "cli.import", "read terrain file", err)
+		return terrainFileCRS{}, domainerrors.New(domainerrors.KindUserInput, "cli.import", "read terrain file", err)
+	}
+
+	// Held again on the bytes that are stored, which are read after the model was
+	// imported.
+	crs, err := checkTerrainCRS(absoluteTerrain, srcData, proj.CRS)
+	if err != nil {
+		return terrainFileCRS{}, err
 	}
 
 	// The store's one terrain write, shared with POST /api/v1/import/terrain:
@@ -780,7 +817,7 @@ func runTerrainImport(
 	// unconditionally; only API clients send a precondition.
 	err = store.SaveTerrain(proj, srcData, "")
 	if err != nil {
-		return fmt.Errorf("persist terrain artifact: %w", err)
+		return terrainFileCRS{}, fmt.Errorf("persist terrain artifact: %w", err)
 	}
 
 	a.Logger.Info(
@@ -788,13 +825,19 @@ func runTerrainImport(
 		"input", projectio.RelativePath(store.Root(), absoluteTerrain),
 		"bounds", fmt.Sprintf("[%.2f, %.2f, %.2f, %.2f]", bounds[0], bounds[1], bounds[2], bounds[3]),
 		"dest", defaultTerrainPath,
+		"crs", crs.named,
 	)
+
+	if !crs.checked {
+		a.Logger.Warn("terrain CRS not checked", "file_crs", crs.named, "project_crs", crs.project)
+	}
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Imported terrain DTM from %s\n", projectio.RelativePath(store.Root(), absoluteTerrain))
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Bounds: [%.2f, %.2f, %.2f, %.2f]\n", bounds[0], bounds[1], bounds[2], bounds[3])
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Terrain CRS: %s\n", crs)
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Stored: %s\n", defaultTerrainPath)
 
-	return nil
+	return crs, nil
 }
 
 // errNoTrafficMatch is a traffic table none of whose rows names a feature of

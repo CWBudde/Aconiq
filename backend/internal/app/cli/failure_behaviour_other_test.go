@@ -130,6 +130,13 @@ var cliOtherFailures = []cliFailure{
 		message: `cli.import: invalid terrain GeoTIFF: terrain: load "<project>/t.tif": file too short for TIFF header`,
 	},
 	{
+		name:    "import terrain in another CRS",
+		project: projectWithTerrainInAnotherCRS,
+		args:    []string{"import", "--terrain", "dtm.tif"},
+		exit:    2,
+		message: "cli.import: the terrain <project>/dtm.tif is in EPSG:25833, but the project is in EPSG:25832. Convert the file first, for example with gdalwarp -t_srs EPSG:25832, or correct the CRS it names if that is wrong, with gdal_edit.py -a_srs EPSG:25832",
+	},
+	{
 		name:    "import traffic that is missing",
 		project: roadProject,
 		args:    []string{"import", "--traffic", "t.csv"},
