@@ -39,10 +39,11 @@
  * `deselect` instead would seal once for a whole run of drags, and over a
  * metric model would leave every drag but the last unwritten.
  *
- * **A session outlives its own writes.** Over a metric model each one sends the
- * display model back to "projecting", and it comes an answer after the drag did.
- * By then the next drag may be under the pointer, so nothing a drag of this hook
- * writes takes the feature out of terra-draw: its copy is what was written.
+ * **A session outlives its own writes.** Over a metric model a drag is written
+ * only when its projection has answered, and the next one may be under the
+ * pointer by then. Each write also sends the display model back to "projecting".
+ * Neither ends the session: terra-draw's copy is what was written, or is ahead
+ * of it.
  *
  * **The model can move under an armed session, and terra-draw would not know.**
  * Its copy of the feature is its own; an undo, a redo or any other writer
