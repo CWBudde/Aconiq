@@ -43,10 +43,18 @@ import {
   setReceiverTransportForTests,
 } from "./browser-backend";
 import { clearPersistedState } from "./browser-storage";
+import type { RunSummary } from "./client";
+import { resolveComputeModel } from "@/model/compute-crs";
+import {
+  gridShape,
+  gridSizingFromParams,
+  resolveGridExtent,
+} from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
 import { normalizeModelGeoJSON } from "@/model/normalize";
 import type {
   GeoJSONFeatureCollection,
+  ModelFeature,
   ModelReceiver,
   Position,
 } from "@/model/types";
@@ -91,8 +99,8 @@ const RUN_PARAMS: Record<string, string> = {
 /**
  * `parityFixtures` in parity_golden_test.go, project CRS and all.
  *
- * The CRS is not decoration. Two of these fixtures are authored in EPSG:25832
- * and one in EPSG:4326, and a browser that assumed 4326 for all three would not
+ * The CRS is not decoration. Some of these fixtures are authored in EPSG:25832
+ * and some in EPSG:4326, and a browser that assumed 4326 for all would not
  * refuse the metric ones: `road_building_barrier` holds coordinates like
  * `[-60, 0]` and `[60, 12]`, which are perfectly good lon/lat, so it would
  * project them into UTM zone 31 and compute a scene 10,000 km wide.
@@ -103,6 +111,7 @@ const FIXTURES = [
   { name: "road_geographic", crs: "EPSG:4326" },
   { name: "road_elevated", crs: "EPSG:25832" },
   { name: "road_terrain", crs: "EPSG:4326", terrainCRS: "EPSG:31467" },
+  { name: "road_directional", crs: "EPSG:4326" },
 ] as const satisfies { name: string; crs: string; terrainCRS?: string }[];
 
 interface ReceiverSnapshot {
@@ -963,6 +972,215 @@ describe.skipIf(skipReason !== null)(
         ]),
       ).rejects.toThrow(
         /carries road data \("highway"\) and rail data \("railway"\)/,
+      );
+    });
+  },
+);
+
+// `rls19_directional_sources` holds a road's lines, which `aconiq run` computes
+// instead of its geometry. `road_directional` above compares the levels; here
+// is the grid over those lines, the metric workspace, and the railway beside.
+describe.skipIf(skipReason !== null)(
+  "browser RLS-19 run over directional sources",
+  () => {
+    beforeEach(async () => {
+      await clearPersistedState();
+      resetBrowserBackendForTests();
+    });
+
+    function fixture(): GeoJSONFeatureCollection {
+      return JSON.parse(
+        parityFile("road_directional.geojson"),
+      ) as GeoJSONFeatureCollection;
+    }
+
+    async function artifactsOf(run: RunSummary) {
+      const contentOf = (kind: string) =>
+        browserBackend.getArtifactContent<unknown>(
+          run.artifacts.find((artifact) => artifact.kind === kind)?.id ?? "",
+        );
+      return {
+        summary: (await contentOf("run.result.summary")) as Record<
+          string,
+          unknown
+        >,
+        table: (await contentOf(
+          "run.result.receiver_table_json",
+        )) as ReceiverTable,
+        log: (await browserBackend.getRunLog(run.id)).lines,
+      };
+    }
+
+    async function runOver(
+      features: ModelFeature[],
+      receivers: ModelReceiver[],
+      crs: string,
+    ) {
+      useModelStore.setState({ features, receivers, calcArea: null, crs });
+      return artifactsOf(
+        await browserBackend.startRun({
+          standardId: "rls19-road",
+          version: "2019",
+          profile: "default",
+          params: RUN_PARAMS,
+          receiverMode: receivers.length === 0 ? "auto-grid" : "custom",
+        }),
+      );
+    }
+
+    it("lays the automatic grid the CLI lays, and previews it", async () => {
+      const want = JSON.parse(
+        parityFile("road_directional.grid.golden.json"),
+      ) as {
+        compute_crs: string;
+        origin_x: number;
+        origin_y: number;
+        resolution_m: number;
+        width: number;
+        height: number;
+      };
+      const { features, receivers } = normalizeModelGeoJSON(fixture());
+      // The receivers stay in the model: they count towards its centre, and so
+      // towards the zone, whichever points the run computes.
+      useModelStore.setState({
+        features,
+        receivers,
+        calcArea: null,
+        crs: "EPSG:4326",
+      });
+      const run = await artifactsOf(
+        await browserBackend.startRun({
+          standardId: "rls19-road",
+          version: "2019",
+          profile: "default",
+          params: RUN_PARAMS,
+          receiverMode: "auto-grid",
+        }),
+      );
+
+      expect(run.summary).toMatchObject({
+        compute_crs: want.compute_crs,
+        grid_width: want.width,
+        grid_height: want.height,
+      });
+      const first = run.table.records[0];
+      const last = run.table.records.at(-1);
+      expect(Math.abs((first?.x ?? NaN) - want.origin_x)).toBeLessThan(2e-6);
+      expect(Math.abs((first?.y ?? NaN) - want.origin_y)).toBeLessThan(2e-6);
+      expect((last?.x ?? NaN) - (first?.x ?? NaN)).toBeCloseTo(
+        (want.width - 1) * want.resolution_m,
+        6,
+      );
+
+      // The dialog's preview, over the projection the run reuses.
+      const projected = await resolveComputeModel(await getNodeKernel(), {
+        features,
+        receivers,
+        calcArea: null,
+        crs: "EPSG:4326",
+      });
+      const extent = resolveGridExtent(projected);
+      if (extent === null) throw new Error("the preview has no extent");
+      const shape = gridShape(extent, gridSizingFromParams(RUN_PARAMS));
+      expect(shape).toMatchObject({ width: want.width, height: want.height });
+      expect(shape?.originX).toBe(first?.x);
+      expect(shape?.originY).toBe(first?.y);
+    });
+
+    it("computes a metric workspace and moves no coordinate", async () => {
+      const { features, receivers } = normalizeModelGeoJSON(fixture());
+      const workspace = { features, receivers, calcArea: null };
+      const kernel = await getNodeKernel();
+      const metric = await resolveComputeModel(kernel, {
+        ...workspace,
+        crs: "EPSG:4326",
+      });
+      const geographic = await runOver(features, receivers, "EPSG:4326");
+
+      const again = await resolveComputeModel(kernel, {
+        features: metric.features,
+        receivers: metric.receivers,
+        calcArea: null,
+        crs: "EPSG:25832",
+      });
+      expect(again.features).toBe(metric.features);
+      expect(again.receivers).toBe(metric.receivers);
+
+      const run = await runOver(
+        metric.features,
+        metric.receivers,
+        "EPSG:25832",
+      );
+      expect(run.summary).toMatchObject({
+        project_crs: "EPSG:25832",
+        compute_crs: "EPSG:25832",
+        source_count: 3,
+      });
+      expect(run.table.records).toEqual(geographic.table.records);
+    });
+
+    it("refuses a list that is none, in the run's words", async () => {
+      const { features, receivers } = normalizeModelGeoJSON(fixture());
+
+      await expect(
+        runOver(
+          features.map((feature) => ({
+            ...feature,
+            properties: { rls19_directional_sources: [] },
+          })),
+          receivers,
+          "EPSG:4326",
+        ),
+      ).rejects.toThrow(
+        /"rls19_directional_sources" must be a non-empty array/,
+      );
+    });
+
+    it("leaves out a railway that carries track features", async () => {
+      const { features, receivers } = normalizeModelGeoJSON(fixture());
+      const railway: ModelFeature = {
+        id: "tram",
+        kind: "source",
+        sourceType: "line",
+        properties: {
+          schall03_track_features: [
+            { kind: "haltestelle", x: 11.999, y: 52.3525 },
+          ],
+        },
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [11.9985, 52.3525],
+            [12.0005, 52.3525],
+          ],
+        },
+      };
+
+      const mixed = await runOver(
+        [...features, railway],
+        receivers,
+        "EPSG:4326",
+      );
+      const roads = await runOver(features, receivers, "EPSG:4326");
+
+      expect(mixed.table.records).toEqual(roads.table.records);
+      expect(mixed.summary).toMatchObject({
+        source_count: 3,
+        left_out_source_count: 1,
+      });
+      expect(
+        mixed.log.some((line) =>
+          line.endsWith(" rls19_left_out_sources=1 ids=tram"),
+        ),
+      ).toBe(true);
+
+      // Nor does the automatic grid reach out to it.
+      const gridOver = async (sources: ModelFeature[]) => {
+        const { summary } = await runOver(sources, [], "EPSG:4326");
+        return [summary["grid_width"], summary["grid_height"]];
+      };
+      expect(await gridOver([...features, railway])).toEqual(
+        await gridOver(features),
       );
     });
   },

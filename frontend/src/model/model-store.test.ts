@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useModelStore } from "./model-store";
-import type { CalcArea, ModelFeature, ModelReceiver } from "./types";
+import { normalizeModelGeoJSON } from "./normalize";
+import { withSourceReviewStatus } from "./source-review";
+import { modelToGeoJSON } from "./to-geojson";
+import type {
+  CalcArea,
+  GeoJSONFeatureCollection,
+  ModelFeature,
+  ModelReceiver,
+} from "./types";
 
 const pointSource: ModelFeature = {
   id: "src-1",
@@ -661,5 +669,76 @@ describe("replaceBuildingsInBBox", () => {
       lglnModel.features.length,
     );
     expect(useModelStore.getState().crs).toBe("EPSG:4326");
+  });
+});
+
+// Neither the map nor the editor shows a road's directional lines, so an edit
+// that lost one would go unseen until the next run.
+describe("directional sources nobody edits", () => {
+  const properties = {
+    rls19_directional_sources: [
+      {
+        id: "east",
+        centerline: [
+          [10, 51, 3],
+          [11, 51, 4],
+        ],
+        traffic_day_pkw: 1200,
+      },
+      {
+        direction: "west",
+        centerline: null,
+        coordinates: [
+          [11, 52],
+          [10, 52],
+        ],
+      },
+    ],
+  };
+  const file: GeoJSONFeatureCollection = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        id: "road-1",
+        properties: { ...properties, kind: "source", source_type: "line" },
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [10, 51],
+            [11, 51],
+          ],
+        },
+      },
+    ],
+  };
+
+  it("come through an import, an edit of the road, undo and a save as they were", () => {
+    const { features, receivers, calcArea: area } = normalizeModelGeoJSON(file);
+    const store = useModelStore.getState();
+    store.loadModel({ features, receivers, calcArea: area, crs: "EPSG:4326" });
+    const road = features[0];
+    if (road === undefined) throw new Error("the road was not imported");
+    const saved = () =>
+      modelToGeoJSON(useModelStore.getState()).features[0]?.properties;
+
+    store.updateFeature(withSourceReviewStatus(road, "confirmed"));
+    expect(saved()).toMatchObject({
+      ...properties,
+      review_status: "confirmed",
+    });
+
+    store.updateFeatureGeometry("road-1", {
+      type: "LineString",
+      coordinates: [
+        [10, 50],
+        [11, 50],
+      ],
+    });
+    expect(saved()).toMatchObject(properties);
+
+    useModelStore.getState().undo();
+    useModelStore.getState().undo();
+    expect(modelToGeoJSON(useModelStore.getState())).toEqual(file);
   });
 });

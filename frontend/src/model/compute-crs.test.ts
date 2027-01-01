@@ -1,12 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  PROPERTY_GEOMETRIES,
   projectGeometry,
   projectWorkspace,
   resetComputeModelCacheForTests,
   resolveComputeModel,
 } from "./compute-crs";
-import type { Workspace } from "./compute-crs";
+import type { PropertyGeometry, Workspace } from "./compute-crs";
 import type { Geometry, ModelFeature } from "./types";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
 
@@ -305,45 +309,196 @@ describe("resolveComputeModel", () => {
     expect(model.features[0]?.geometry.coordinates).toEqual([[101, 202, 55]]);
   });
 
-  it("refuses a feature whose coordinates live in a property", async () => {
-    const kernel = fakeKernel(unmoved);
-    const transform = vi.spyOn(kernel, "transform");
-
-    await expect(
-      resolveComputeModel(
-        kernel,
-        workspace({
-          features: [
-            {
-              ...LINE,
-              // `geo/modelgeojson/reproject.go` moves these alongside the
-              // geometry; browser mode cannot reach them, and leaving them in
-              // degrees inside a metric model puts a directional source
-              // millions of metres from its own receivers.
-              properties: { rls19_directional_sources: [] },
-            },
+  // `geo/modelgeojson/reproject.go` moves these alongside the geometry: left
+  // in degrees inside a metric model, a directional source lies millions of
+  // metres from its own receivers.
+  it("moves the coordinates a source carries in its properties", async () => {
+    const kernel = fakeKernel(shiftBy(1000, 2000));
+    const properties = {
+      rls19_directional_sources: [
+        {
+          id: "east",
+          centerline: [
+            [1, 2, 55],
+            [3, 4, 56],
           ],
-        }),
-      ),
-    ).rejects.toThrow(/rls19_directional_sources/);
+          centerline_elevations: [55, 56],
+        },
+        {
+          id: "west",
+          centerline: null,
+          coordinates: [
+            [5, 6],
+            [7, 8],
+          ],
+        },
+      ],
+      schall03_track_features: [{ kind: "haltestelle", x: 9, y: 10 }],
+      traffic_day_pkw: 900,
+    };
+    const before = structuredClone(properties);
 
-    // Refused before anything was projected, so there is no half-moved model.
-    expect(transform).not.toHaveBeenCalled();
+    const model = await resolveComputeModel(
+      kernel,
+      workspace({ features: [{ ...LINE, properties }] }),
+    );
+
+    expect(model.features[0]?.properties).toEqual({
+      rls19_directional_sources: [
+        {
+          id: "east",
+          centerline: [
+            [1001, 2002, 55],
+            [1003, 2004, 56],
+          ],
+          centerline_elevations: [55, 56],
+        },
+        {
+          id: "west",
+          centerline: null,
+          coordinates: [
+            [1005, 2006],
+            [1007, 2008],
+          ],
+        },
+      ],
+      schall03_track_features: [{ kind: "haltestelle", x: 1009, y: 2010 }],
+      traffic_day_pkw: 900,
+    });
+    // The store's own feature is not written through.
+    expect(properties).toEqual(before);
   });
 
-  it("refuses a schall03 track feature for the same reason", async () => {
-    const kernel = fakeKernel(unmoved);
+  // The run reads a directional line's coordinate written as text too
+  // (`parseCoordinateNumber`), so it has to move; a facade's is none.
+  it("moves a directional line written as text, and no facade", async () => {
+    const model = await resolveComputeModel(
+      fakeKernel(shiftBy(1000, 2000)),
+      workspace({
+        features: [
+          {
+            ...LINE,
+            properties: {
+              rls19_directional_sources: [
+                {
+                  centerline: [
+                    ["1", " 2.5 ", "55"],
+                    [3, "4"],
+                    ["x", "4"],
+                  ],
+                },
+              ],
+              facade: { from: ["1", "2"], to: [3, 4] },
+            },
+          },
+        ],
+      }),
+    );
 
-    await expect(
-      resolveComputeModel(
-        kernel,
-        workspace({
-          features: [
-            { ...LINE, properties: { schall03_track_features: [{ x: 1 }] } },
+    expect(model.features[0]?.properties).toEqual({
+      rls19_directional_sources: [
+        {
+          centerline: [
+            [1001, 2002.5, "55"],
+            [1003, 2004],
+            ["x", "4"],
           ],
-        }),
-      ),
-    ).rejects.toThrow(/schall03_track_features/);
+        },
+      ],
+      facade: { from: ["1", "2"], to: [1003, 2004] },
+    });
+  });
+
+  // The CLI takes the zone from the centre of the features' geometry
+  // (`Model.Bounds`), so a coordinate out of a property must not reach the
+  // batch whose centre decides it.
+  it("settles the zone over the geometries alone", async () => {
+    const kernel = fakeKernel(shiftBy(1000, 2000));
+
+    await resolveComputeModel(
+      kernel,
+      workspace({
+        features: [
+          {
+            ...LINE,
+            properties: {
+              rls19_directional_sources: [{ centerline: [[90, 91]] }],
+              schall03_track_features: [{ x: 92, y: 93 }],
+            },
+          },
+        ],
+        receivers: [
+          {
+            id: "F1",
+            heightM: 4,
+            properties: { facade: { from: [94, 95], to: [96, 97] } },
+            geometry: { type: "Point", coordinates: [5, 6] },
+          },
+        ],
+        calcArea: null,
+      }),
+    );
+
+    expect(kernel.requests).toEqual([
+      {
+        source_crs: "EPSG:4326",
+        target_crs: "auto",
+        coordinates: [1, 2, 3, 4, 5, 6],
+      },
+      {
+        source_crs: "EPSG:4326",
+        target_crs: "EPSG:25832",
+        coordinates: [90, 91, 92, 93, 94, 95, 96, 97],
+      },
+    ]);
+  });
+
+  it("asks for no second batch over an already metric workspace", async () => {
+    const kernel = fakeKernel(unmoved);
+    const input = workspace({
+      crs: "EPSG:25832",
+      features: [
+        {
+          ...LINE,
+          properties: {
+            rls19_directional_sources: [{ centerline: [[90, 91]] }],
+          },
+        },
+      ],
+    });
+
+    const model = await resolveComputeModel(kernel, input);
+
+    expect(model.features).toBe(input.features);
+    expect(kernel.requests).toHaveLength(1);
+  });
+
+  // As in Go: the extraction or the validation refuses them in its own words.
+  it.each([
+    ["no array", { rls19_directional_sources: { centerline: [[1, 2]] } }],
+    ["an empty array", { rls19_directional_sources: [] }],
+    ["null", { rls19_directional_sources: null }],
+    [
+      "entries that are no objects",
+      { schall03_track_features: [null, [1, 2], "x"] },
+    ],
+    ["an entry with no line", { rls19_directional_sources: [{ id: "a" }] }],
+    [
+      "a line that is none",
+      { rls19_directional_sources: [{ centerline: "x" }] },
+    ],
+    ["half a point", { schall03_track_features: [{ x: 1 }, { x: "1", y: 2 }] }],
+    ["an array of facades", { facade: [{ from: [1, 2] }] }],
+  ])("carries %s through untouched", async (_what, properties) => {
+    const kernel = fakeKernel(shiftBy(1000, 2000));
+
+    const model = await resolveComputeModel(
+      kernel,
+      workspace({ features: [{ ...LINE, properties }] }),
+    );
+
+    expect(model.features[0]?.properties).toEqual(properties);
+    expect(kernel.requests).toHaveLength(1);
   });
 
   it("refuses an answer that is not the batch it sent", async () => {
@@ -405,17 +560,22 @@ describe("projectWorkspace", () => {
     expect(input.features[0]).toBe(LINE);
   });
 
-  it("does not refuse geometry carried in a property", async () => {
-    // The refusal belongs to `resolveComputeModel`, because it is about
-    // computing. `ModelLayers` never draws `rls19_directional_sources`, and
-    // throwing here would blank the map for a model whose geometry projects
-    // perfectly well.
+  it("moves the geometry carried in a property along", async () => {
+    // A road split or a window placed in the compute CRS comes back through
+    // here, and nothing of it may stay behind.
     const kernel = fakeKernel(shiftBy(1, 1));
 
     const model = await projectWorkspace(
       kernel.transform,
       workspace({
-        features: [{ ...LINE, properties: { rls19_directional_sources: [] } }],
+        features: [
+          {
+            ...LINE,
+            properties: {
+              rls19_directional_sources: [{ centerline: [[10, 20]] }],
+            },
+          },
+        ],
       }),
       "EPSG:4326",
     );
@@ -424,6 +584,66 @@ describe("projectWorkspace", () => {
       [2, 3],
       [4, 5],
     ]);
+    expect(model.features[0]?.properties).toEqual({
+      rls19_directional_sources: [{ centerline: [[11, 21]] }],
+    });
+  });
+});
+
+// The Go list is read out of its source, so that a property added there, or a
+// member of one, fails here until the browser moves it too.
+describe("PROPERTY_GEOMETRIES", () => {
+  const PACKAGE = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../backend/internal/geo/modelgeojson",
+  );
+
+  /** A Go string literal, or the package constant holding one. */
+  function goString(token: string): string {
+    const literal = /^"([^"]*)"$/.exec(token)?.[1];
+    if (literal !== undefined) return literal;
+    for (const file of readdirSync(PACKAGE).filter((f) => f.endsWith(".go"))) {
+      const value = new RegExp(
+        `^\\s*(?:const\\s+)?${token}\\s*=\\s*"([^"]*)"`,
+        "m",
+      ).exec(readFileSync(resolve(PACKAGE, file), "utf8"))?.[1];
+      if (value !== undefined) return value;
+    }
+    throw new Error(`no string constant ${token} in ${PACKAGE}`);
+  }
+
+  function goList(): PropertyGeometry[] {
+    const source = readFileSync(resolve(PACKAGE, "reproject.go"), "utf8");
+    const body =
+      /^var propertyGeometries = \[\]propertyGeometry\{\n([\s\S]*?)^\}/m.exec(
+        source,
+      )?.[1];
+    if (body === undefined) throw new Error("no propertyGeometries list");
+
+    return body
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const strings = (list: string) =>
+          list.split(",").map((token) => goString(token.trim()));
+        const entry =
+          /^\s*\{container: ([^,]+)(, singleton: true)?(?:, nested: \[\]string\{([^}]+)\})?(, text: true)?(?:, pointXY: \[2\]string\{([^}]+)\})?\},$/.exec(
+            line,
+          );
+        if (entry === null) throw new Error(`cannot read ${line}`);
+        const [, container = "", singleton, nested, text, pointXY] = entry;
+        return {
+          container: goString(container),
+          ...(singleton === undefined ? {} : { singleton: true }),
+          ...(nested === undefined ? {} : { nested: strings(nested) }),
+          ...(text === undefined ? {} : { text: true }),
+          ...(pointXY === undefined ? {} : { pointXY: strings(pointXY) }),
+        } as unknown as PropertyGeometry;
+      });
+  }
+
+  it("is the list modelgeojson.Reproject moves", () => {
+    expect(PROPERTY_GEOMETRIES).toEqual(goList());
   });
 });
 

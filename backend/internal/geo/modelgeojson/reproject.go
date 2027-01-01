@@ -3,6 +3,8 @@ package modelgeojson
 import (
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/aconiq/backend/internal/geo"
@@ -86,7 +88,9 @@ func (m Model) Bounds() (geo.BBox, bool) {
 //
 // **Adding a coordinate-bearing property to the v1 schema means adding it
 // here.** Nothing detects the omission automatically; it shows up as geometry
-// in the wrong hemisphere.
+// in the wrong hemisphere. Browser mode moves the same properties from a list of
+// its own, PROPERTY_GEOMETRIES in frontend/src/model/compute-crs.ts, and its test
+// reads the one below and fails until the two agree.
 type propertyGeometry struct {
 	// container is the top-level property holding the object or objects.
 	container string
@@ -97,6 +101,10 @@ type propertyGeometry struct {
 	// (a GeoJSON-shaped nesting of [x, y] pairs; a bare [x, y] pair is the
 	// smallest such tree).
 	nested []string
+	// text marks nested trees whose x and y may be written as text, because the
+	// extraction reads them so (parseCoordinateNumber). Where it is not set,
+	// text is not a coordinate, and whoever reads the property refuses it.
+	text bool
 	// pointXY names a pair of scalar members holding one coordinate.
 	pointXY [2]string
 }
@@ -104,7 +112,7 @@ type propertyGeometry struct {
 // propertyGeometries lists every property whose coordinates move with the
 // model, in either of propertyGeometry's two forms.
 var propertyGeometries = []propertyGeometry{
-	{container: "rls19_directional_sources", nested: []string{"centerline", "coordinates"}},
+	{container: "rls19_directional_sources", nested: []string{"centerline", "coordinates"}, text: true},
 	{container: "schall03_track_features", pointXY: [2]string{"x", "y"}},
 	{container: "facade", singleton: true, nested: []string{facadeFromMember, facadeToMember}},
 }
@@ -207,6 +215,10 @@ func reprojectPropertyEntry(entry map[string]any, spec propertyGeometry, pipelin
 			continue
 		}
 
+		if spec.text {
+			value = withNumericPairs(value)
+		}
+
 		moved, err := transformCoordinates(value, pipeline)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", member, err)
@@ -223,6 +235,49 @@ func reprojectPropertyEntry(entry map[string]any, spec propertyGeometry, pipelin
 	}
 
 	return next, nil
+}
+
+// withNumericPairs returns the coordinate tree with the x and y of a position
+// that are written as text made numbers. A position one of whose two is not a
+// finite number stays as it is, for the extraction to refuse.
+func withNumericPairs(coords any) any {
+	values, ok := coords.([]any)
+	if !ok {
+		return coords
+	}
+
+	out := make([]any, len(values))
+
+	if len(values) >= 2 {
+		x, xOK := ordinate(values[0])
+		y, yOK := ordinate(values[1])
+
+		if xOK && yOK {
+			copy(out, values)
+			out[0], out[1] = x, y
+
+			return out
+		}
+	}
+
+	for i, value := range values {
+		out[i] = withNumericPairs(value)
+	}
+
+	return out
+}
+
+func ordinate(value any) (float64, bool) {
+	switch typed := value.(type) {
+	case float64:
+		return typed, true
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
+
+		return parsed, err == nil && !math.IsInf(parsed, 0) && !math.IsNaN(parsed)
+	default:
+		return 0, false
+	}
 }
 
 // reprojectPointXY moves a pair of scalar members. A pair where either member

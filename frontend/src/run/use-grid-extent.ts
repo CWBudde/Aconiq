@@ -18,10 +18,9 @@
  * than through a kernel handle because the dialog has none and API mode has
  * no kernel at all; in browser mode it is the very same kernel call.
  *
- * The whole workspace goes into the batch, not just the features that decide
- * the extent. `crstransform.resolveTarget` picks the UTM zone from the centre
- * of the batch it is given, so projecting a subset could land the preview in
- * a different zone than the run.
+ * The whole workspace is projected, not just the features that decide the
+ * extent. The UTM zone is picked from the centre of all its geometries, so
+ * projecting a subset could land the preview in a different zone than the run.
  *
  * The grid is laid over the sources the run computes, not every source in
  * the store: a run leaves out its rejected sources and those its standard
@@ -29,7 +28,9 @@
  * normative Schall 03 run — and both `aconiq run` and a browser run build the
  * automatic grid from what remains. Which those are is the run's answer
  * (`reviewSources`, through `useSourceReview`), handed in as `leftOut`; while
- * it is not in, `null` keeps every source, as the preview always did.
+ * it is not in, `null` keeps every source, as the preview always did. Which
+ * lines a source has is the standard's, too: an RLS-19 run computes a road's
+ * directional sources instead of its geometry, and no other standard does.
  *
  * It re-projects when the model changes and never when a parameter does:
  * resolution and padding are arithmetic on top of this, which is what lets
@@ -70,6 +71,7 @@ export type GridExtentState =
 export function useGridExtent(
   enabled: boolean,
   leftOut: ReadonlySet<string> | null = null,
+  standardId?: string,
 ): GridExtentState {
   const features = useModelStore((s) => s.features);
   const receivers = useModelStore((s) => s.receivers);
@@ -110,7 +112,10 @@ export function useGridExtent(
     // Asked before the transform, not after: an empty model has no coordinate
     // to send, and "there is nothing to lay a grid over" is true in every CRS.
     if (
-      resolveGridExtent({ features: computed({ features }), calcArea }) === null
+      resolveGridExtent(
+        { features: computed({ features }), calcArea },
+        standardId,
+      ) === null
     ) {
       setState({ status: "no-extent" });
       return;
@@ -124,12 +129,12 @@ export function useGridExtent(
       (model) => {
         if (requestRef.current !== request) return;
         // The whole workspace was projected, as the run projects it — the
-        // zone is picked from the centre of the batch — and only then are
+        // zone is picked from the centre of it all — and only then are
         // the sources it leaves out set aside, as the run sets them aside.
-        const extent = resolveGridExtent({
-          features: computed(model),
-          calcArea: model.calcArea,
-        });
+        const extent = resolveGridExtent(
+          { features: computed(model), calcArea: model.calcArea },
+          standardId,
+        );
         setState(
           extent === null
             ? { status: "no-extent" }
@@ -145,7 +150,7 @@ export function useGridExtent(
         setState({ status: "failed" });
       },
     );
-  }, [enabled, features, receivers, calcArea, crs, leftOutKey]);
+  }, [enabled, features, receivers, calcArea, crs, leftOutKey, standardId]);
 
   return state;
 }

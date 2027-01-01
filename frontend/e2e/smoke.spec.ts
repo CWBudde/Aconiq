@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { appPath, message, navLink, useLocale, waitForPage } from "./app";
@@ -249,6 +251,45 @@ test.describe("Locale", () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/Aconiq\/results$/);
   });
+});
+
+test("a road with directional sources runs over their grid", async ({
+  page,
+}) => {
+  // The grid `aconiq run` lays over this model, which the Go tests write.
+  const fixture = fileURLToPath(
+    new URL(
+      "../../backend/internal/standards/modules/testdata/parity/road_directional",
+      import.meta.url,
+    ),
+  );
+  const grid = JSON.parse(
+    readFileSync(`${fixture}.grid.golden.json`, "utf8"),
+  ) as { compute_crs: string; width: number; height: number };
+
+  await useLocale(page, "en");
+  await page.goto(appPath("/import"));
+  await waitForPage(page);
+  await page.setInputFiles('input[type="file"]', `${fixture}.geojson`);
+  await page.getByRole("button", { name: /^Import \d+ /i }).click();
+  await navLink(page, message("en", "nav_run")).click();
+  await waitForPage(page);
+  await page
+    .getByRole("button", { name: message("en", "action_new_run") })
+    .click();
+  await page.locator('[id$="grid_padding_m"]').fill("50");
+  await expect(
+    page.getByText(`${String(grid.width)} × ${String(grid.height)}`),
+  ).toBeVisible({ timeout: 15_000 });
+
+  const start = page.getByRole("button", {
+    name: message("en", "action_start_run"),
+  });
+  await expect(start).toBeEnabled({ timeout: 15_000 });
+  await start.click();
+  await expect(page.getByRole("dialog")).toBeHidden({ timeout: 60_000 });
+  await expect(page.getByText(`compute_crs=${grid.compute_crs}`)).toBeVisible();
+  await expect(page.getByText(/ output_hash=[0-9a-f]{64}/)).toBeVisible();
 });
 
 test.describe("The result raster and its contours", () => {

@@ -158,6 +158,40 @@ describe("sourcesCarryHeights", () => {
     ).toBe(true);
   });
 
+  // The run computes those lines instead of the road's own, and reads a height
+  // off the entry only.
+  it("looks at a road's directional sources and not at the road", () => {
+    const over = (entry: Record<string, unknown>, own = road(line)) => ({
+      ...own,
+      properties: {
+        ...own.properties,
+        rls19_directional_sources: [{ centerline: line, ...entry }],
+      },
+    });
+    expect(
+      sourcesCarryHeights([over({ centerline: RAMP.geometry.coordinates })]),
+    ).toBe(true);
+    expect(
+      sourcesCarryHeights([
+        over({ centerline: null, coordinates: RAMP.geometry.coordinates }),
+      ]),
+    ).toBe(true);
+    expect(sourcesCarryHeights([over({ elevation_m: 5 })])).toBe(true);
+    expect(sourcesCarryHeights([over({ centerline_elevations: [0, 3] })])).toBe(
+      true,
+    );
+    expect(sourcesCarryHeights([over({ centerline: [["0", "0", 55]] })])).toBe(
+      true,
+    );
+    expect(sourcesCarryHeights([over({ centerline: [["0", "0"]] })])).toBe(
+      false,
+    );
+    expect(sourcesCarryHeights([over({}, RAMP)])).toBe(false);
+    expect(
+      sourcesCarryHeights([over({}, road(line, { elevation_m: 5 }))]),
+    ).toBe(false);
+  });
+
   it("leaves out what the run does", () => {
     expect(sourcesCarryHeights([RAMP], new Set(["road"]))).toBe(false);
   });

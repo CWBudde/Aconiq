@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -55,7 +56,12 @@ import (
 //   - road_terrain lies on a hill, at heights above sea level, beside a DTM in a
 //     third CRS: the model is in degrees, the run computes in UTM and the raster
 //     is in Gauss-Krüger, so a target that queries it in the wrong one, or not
-//     at all, computes other levels.
+//     at all, computes other levels;
+//   - road_directional carries a road whose rls19_directional_sources lie some
+//     300 m from its own line, which the browser refused. The model's centre is
+//     west of 12° E by its geometries and east of it by the directional lines
+//     too, so a target that settles the zone over those computes in UTM 33N.
+//     Its automatic grid is pinned beside it, in road_directional.grid.golden.json.
 //
 // Each fixture also carries `id` twice — at feature level and in properties —
 // because the Go normalizer prefers the property while the frontend normalizer
@@ -87,6 +93,7 @@ var parityFixtures = []parityFixture{
 	{name: "road_geographic", projectCRS: "EPSG:4326"},
 	{name: "road_elevated", projectCRS: "EPSG:25832"},
 	{name: "road_terrain", projectCRS: "EPSG:4326", terrainCRS: "EPSG:31467"},
+	{name: "road_directional", projectCRS: "EPSG:4326"},
 }
 
 // parityRunParams is the parameter map both targets must be driven with. Every
@@ -526,6 +533,144 @@ func loadUnprojectedParityScene(t *testing.T, name string) parityScene {
 		barriers:    scene.Barriers,
 		receivers:   receivers,
 		config:      scene.Config,
+	}
+}
+
+// parityGridSnapshot is the automatic grid of a fixture, as the frontend reads it.
+type parityGridSnapshot struct {
+	ComputeCRS  string  `json:"compute_crs"`
+	OriginX     float64 `json:"origin_x"`
+	OriginY     float64 `json:"origin_y"`
+	ResolutionM float64 `json:"resolution_m"`
+	Width       int     `json:"width"`
+	Height      int     `json:"height"`
+}
+
+// automaticParityGrid lays the grid `aconiq run` lays over a model without a
+// calculation area.
+func automaticParityGrid(t *testing.T, model modelgeojson.Model, projectCRS string) parityGridSnapshot {
+	t.Helper()
+
+	computeModel, projection, err := ResolveComputeModel(model, projectCRS)
+	if err != nil {
+		t.Fatalf("resolve compute model: %v", err)
+	}
+
+	scene, err := ExtractRLS19RoadScene(computeModel, parityRunParams, []string{"line", "area"}, discardLog{})
+	if err != nil {
+		t.Fatalf("extract scene: %v", err)
+	}
+
+	_, layout, err := buildRLS19RoadReceivers(scene.Sources, scene.parkingExtent, nil, scene.options)
+	if err != nil {
+		t.Fatalf("build the grid: %v", err)
+	}
+
+	return parityGridSnapshot{
+		ComputeCRS:  projection.ComputeCRS,
+		OriginX:     parityRound6(layout.Geo.OriginX),
+		OriginY:     parityRound6(layout.Geo.OriginY),
+		ResolutionM: layout.Geo.PixelSizeM,
+		Width:       layout.Width,
+		Height:      layout.Height,
+	}
+}
+
+// withoutDirectionalSources is the model a target sees that reads a road's own
+// line where its directional sources count.
+func withoutDirectionalSources(model modelgeojson.Model) modelgeojson.Model {
+	out := model
+	out.Features = slices.Clone(model.Features)
+
+	for i, feature := range out.Features {
+		properties := maps.Clone(feature.Properties)
+		delete(properties, "rls19_directional_sources")
+		out.Features[i].Properties = properties
+	}
+
+	return out
+}
+
+func TestDirectionalParityFixtureGridMatchesItsGolden(t *testing.T) {
+	t.Parallel()
+
+	fixture := parityFixtureNamed(t, "road_directional")
+	model := loadParityModel(t, filepath.Join("testdata", "parity", fixture.name+".geojson"), fixture.projectCRS)
+
+	golden.AssertJSONSnapshot(t,
+		filepath.Join("testdata", "parity", fixture.name+".grid.golden.json"),
+		automaticParityGrid(t, model, fixture.projectCRS))
+}
+
+// TestDirectionalParityFixtureSeesTheWrongLine keeps road_directional able to
+// tell a target that reads the road's own line: in the levels, in the grid, and
+// in the zone when the property coordinates count towards the model's centre.
+func TestDirectionalParityFixtureSeesTheWrongLine(t *testing.T) {
+	t.Parallel()
+
+	fixture := parityFixtureNamed(t, "road_directional")
+	model := loadParityModel(t, filepath.Join("testdata", "parity", fixture.name+".geojson"), fixture.projectCRS)
+	ownLine := withoutDirectionalSources(model)
+
+	scene := loadParityScene(t, fixture)
+	if len(scene.roadSources) != 3 {
+		t.Fatalf("extracted %d road sources, want two directional ones and the plain road", len(scene.roadSources))
+	}
+
+	computeModel, _, err := ResolveComputeModel(ownLine, fixture.projectCRS)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wrong, err := ExtractRLS19RoadScene(computeModel, parityRunParams, []string{"line", "area"}, discardLog{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	misread := scene
+	misread.roadSources = wrong.Sources
+
+	wrongLevels := levelsByID(misread.compute(t))
+	for id, level := range levelsByID(scene.compute(t)) {
+		if math.Abs(level-wrongLevels[id]) < 3 {
+			t.Errorf("receiver %q reads %.3f dB over the directional lines and %.3f dB over the road's own", id, level, wrongLevels[id])
+		}
+	}
+
+	grid := automaticParityGrid(t, model, fixture.projectCRS)
+	wrongGrid := automaticParityGrid(t, ownLine, fixture.projectCRS)
+
+	if grid.Width == wrongGrid.Width || grid.Height == wrongGrid.Height || grid.OriginX == wrongGrid.OriginX {
+		t.Errorf("the grid over the directional lines %+v does not differ throughout from the one over the road's own %+v", grid, wrongGrid)
+	}
+
+	bounds, _ := model.Bounds()
+	if centre := (bounds.MinX + bounds.MaxX) / 2; centre >= 12 {
+		t.Errorf("the geometries' centre is at %.4f° E, want it west of 12°", centre)
+	}
+
+	eastOfAll := bounds.MaxX
+
+	for _, feature := range model.Features {
+		directional, _ := feature.Properties["rls19_directional_sources"].([]any)
+		for _, entry := range directional {
+			spec, err := parseRLS19DirectionalSourceSpec(entry, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, point := range spec.Geometry.Centerline {
+				eastOfAll = max(eastOfAll, point.X)
+			}
+		}
+	}
+
+	if centre := (bounds.MinX + eastOfAll) / 2; centre <= 12 {
+		t.Errorf("with the directional lines the centre is at %.4f° E, want it east of 12°", centre)
+	}
+
+	if grid.ComputeCRS != "EPSG:25832" {
+		t.Errorf("computed in %s, want EPSG:25832", grid.ComputeCRS)
 	}
 }
 

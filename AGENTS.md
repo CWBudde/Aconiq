@@ -143,6 +143,8 @@ worth knowing before writing browser-mode code:
 - **`transform`** is the frontend's only map projection. It takes a batch of flat, interleaved
   coordinates and a `target_crs` of `"auto"`, and makes the CRS decision `aconiq run` makes — so
   browser mode and the CLI resolve the same UTM zone, and refuse the same site in the same words.
+  The zone is that of the batch's centre, and the CLI's that of the model's geometries: so
+  `compute-crs.ts` sends those alone, and the coordinates out of properties after them.
   The frontend must not grow a second transverse-Mercator implementation.
 - **`standards`** publishes what the kernel can actually run, in the same JSON shape
   `GET /api/v1/standards` answers with. Both go through `internal/standards/descriptorjson`, so

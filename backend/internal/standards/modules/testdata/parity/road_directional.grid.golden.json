@@ -1,0 +1,8 @@
+{
+  "compute_crs": "EPSG:25832",
+  "origin_x": 704156.123465,
+  "origin_y": 5804306.477324,
+  "resolution_m": 10,
+  "width": 89,
+  "height": 21
+}

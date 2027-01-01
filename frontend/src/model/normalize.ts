@@ -405,12 +405,12 @@ const GO_NUMBER = new RegExp(
 );
 
 /**
- * The finite number the Go code reads in a property, or NaN.
+ * The finite number the Go code reads in a property or a coordinate, or NaN.
  *
  * `Number` alone is no substitute: it reads "0x10", true and [8], which Go
  * refuses, and not "1_000" or "0x1p3", which Go accepts.
  */
-function goNumber(value: unknown): number {
+export function goNumber(value: unknown): number {
   if (typeof value === "number") return value;
   if (typeof value !== "string") return Number.NaN;
 

@@ -44,9 +44,9 @@ const OPEN_HOUSE = {
 };
 
 /**
- * About 4 km by 3 km, some 130 000 receivers on the default grid: on one core
- * a run that is still going when the edit below has been checked, and within
- * the 250 000 receivers a grid may hold.
+ * About 4 km by 3 km, some 130 000 receivers on the default grid: a run of a
+ * few seconds on one core, which reports often on its way, and within the
+ * 250 000 receivers a grid may hold.
  */
 const WIDE_AREA = {
   type: "Feature",
@@ -155,6 +155,67 @@ async function breakWorker(page: Page, name: string): Promise<void> {
   }`);
 }
 
+/**
+ * Keeps a run from ending before the test lets it, whatever the speed of the
+ * machine.
+ *
+ * The run is the real one and computes its first half freely. Go reports its
+ * progress from inside the computation, on the compute Worker's only thread,
+ * and the report at the half does not return: it spins, so that the Worker
+ * stays as busy as the rest of the run would keep it and answers nobody. Its
+ * only way to hear from the test is a synchronous request, which the route
+ * below answers. Once released, the run computes its second half.
+ *
+ * The hook goes in with `wasm_exec.js`, which the kernel's Worker loads before
+ * it takes a call; the validation Worker loads the same file and is left alone.
+ */
+async function holdRunAtHalf(page: Page): Promise<{
+  /** Resolves once the run stands at its half. */
+  held: () => Promise<void>;
+  release: () => void;
+}> {
+  let asked = false;
+  let released = false;
+  await page.route("**/run-released", (route) => {
+    asked = true;
+    return route.fulfill({ body: String(released) });
+  });
+  await page.route("**/wasm_exec.js", async (route) => {
+    const response = await route.fetch();
+    const hook = `
+      if (self.name === "aconiq-kernel") {
+        const post = self.postMessage.bind(self);
+        const released = () => {
+          const request = new XMLHttpRequest();
+          request.open("GET", "/run-released", false);
+          request.send();
+          return request.responseText === "true";
+        };
+        let held = false;
+        self.postMessage = (message) => {
+          post(message);
+          if (held || message.kind !== "progress") return;
+          if (message.done < message.total / 2) return;
+          held = true;
+          while (!released()) {
+            const next = Date.now() + 50;
+            while (Date.now() < next);
+          }
+        };
+      }`;
+    await route.fulfill({
+      response,
+      body: `${await response.text()}\n${hook}`,
+    });
+  });
+  return {
+    held: () => expect.poll(() => asked, { timeout: 30_000 }).toBe(true),
+    release: () => {
+      released = true;
+    },
+  };
+}
+
 test.describe("Validation findings", () => {
   test("browser mode shows the Go validator's findings in German", async ({
     page,
@@ -199,9 +260,10 @@ test.describe("Validation findings", () => {
 
   test("an edit is checked while a run computes", async ({ page }) => {
     test.setTimeout(90_000);
-    // One core for the run: it lasts longer, and leaves the machine to the
-    // specs beside this one. What its Worker reports is kept, because no page
-    // but the closed dialog shows how far a browser-mode run has got.
+    const hold = await holdRunAtHalf(page);
+    // One core for the run: a single Worker to hold, which leaves the machine
+    // to the specs beside this one. What its Worker reports is kept, because no
+    // page but the closed dialog shows how far a browser-mode run has got.
     await page.addInitScript(`{
       Object.defineProperty(navigator, "hardwareConcurrency", { value: 1 });
       const Native = window.Worker;
@@ -279,13 +341,16 @@ test.describe("Validation findings", () => {
       { timeout: 30_000 },
     );
 
-    // And the run was computing all along: it is not done, and goes on.
-    const atAnswer = await run();
-    expect(atAnswer.total).toBeGreaterThan(100_000);
-    expect(atAnswer.done).toBeLessThan(atAnswer.total);
+    // And the run was computing all along: it is not past its half now, so it
+    // was not at the answer, and it goes on.
+    await hold.held();
+    const atHalf = await run();
+    expect(atHalf.total).toBeGreaterThan(100_000);
+    expect(atHalf.done).toBeLessThan(atHalf.total);
+    hold.release();
     await expect
       .poll(async () => (await run()).done, { timeout: 30_000 })
-      .toBeGreaterThan(atAnswer.done);
+      .toBeGreaterThan(atHalf.done);
   });
 });
 

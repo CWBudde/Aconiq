@@ -752,14 +752,11 @@ byte at both refusal sites. Four things it leaves live:
   keeps it on the right side of the invariant that governs the map: it is a projection _of_ the
   model, never a source _for_ it.
 
-- [ ] **Property geometry is unreachable in browser mode.** `rls19_directional_sources` and
-      `schall03_track_features` carry coordinates in the project CRS inside a feature's properties
-      (`geo/modelgeojson/reproject.go`'s `propertyGeometries`), and the batched `aconiq.transform`
-      contract takes a flat coordinate array, so browser mode cannot move them. `compute-crs.ts`
-      refuses such a model rather than projecting around it — leaving them in degrees inside a
-      metric model puts a directional source millions of metres from its own receivers. Reaching
-      them needs either a nested-batch transform contract or a second collection pass that walks
-      the property trees; neither is worth building until a browser-mode model can express one.
+- [x] **Browser mode moves the coordinates held in properties** (#201): directional sources,
+      `schall03_track_features` and facade ends, from a list a test holds to `propertyGeometries` in
+      `geo/modelgeojson/reproject.go`. One constraint stays live. They go to the transform after the
+      geometries and into the CRS those were answered in, because `"auto"` takes the zone from the
+      centre of its batch and `aconiq run` from the geometries alone.
 - [ ] **`aconiq compare` still runs the preview chain, by explicit opt-in.** The SoundPLAN import
       produces the `rail_*` preview vocabulary only, so `compare_test.go` and `cmdoutput_test.go`
       now pass `--param schall03_engine=preview` rather than reaching it by accident. The ~25 dB
@@ -1860,9 +1857,8 @@ before the pages they protect are cut apart.
       are still reported by count and not edited, so a rail model's Zugarten still have to be
       written into the model file by hand. That is a decision rather than a gap: a form for them is
       a second model editor, and half of one is how an Fz composition silently loses a vehicle.
-      `schall03_track_features` carries coordinates in its properties besides, which puts it in
-      `PROPERTY_GEOMETRIES` — browser mode cannot move those and refuses a model that carries one
-      outright — so an editor for it would be filling in a model that half the app cannot run.
+      `schall03_track_features` carries coordinates in its properties besides; browser mode moves
+      them since #201, but runs no rail standard.
       (2026-09-19) — ticked as a decision taken, not a gap closed. The choice is pinned by the
       comment at `map/feature-editor.test.tsx:1300`; an open box implied an editor was still owed.
 - [x] **The receiver's Gebietskategorie** (#52). The receiver panel writes
@@ -2296,11 +2292,19 @@ before the pages they protect are cut apart.
 - [ ] In a private Chromium window a run of up to about a thousand receivers can still cost the oldest
       one although it fits. It is not packed, because LevelDB gives back the space of a record under
       64 KiB only when it compacts, too late to put an evicted run back.
-- [ ] `e2e/validation.spec.ts` ("an edit is checked while a run computes") failed once on a machine under
-      heavy load (2026-12-31): the run had ended before the edit was checked. Alone it passed 20 of 20.
-- [ ] **Browser mode refuses `rls19_directional_sources` in every CRS**, although its message says a
-      metric project CRS helps. The scene export can read them since #193; what is missing is
-      projecting their coordinates (`compute-crs.ts`) and a grid extent that covers them.
+- [x] **`e2e/validation.spec.ts` no longer races the run** (#201): the run is held at its half, busy,
+      until the edit has been checked. Under load it failed 7 of 60 times before and 0 of 60 after.
+- [x] **Browser mode computes `rls19_directional_sources`** (#201), with the CLI's levels, zone and
+      automatic grid, which covers those lines and not the road's own; the lane offset below is the
+      exception. The parity fixture is
+      `road_directional`.
+- [ ] The map neither draws nor edits directional lines. It zooms to the road's own line, so a run's
+      raster can lie beside what is drawn, and moving the road leaves them where they are.
+- [ ] **The two modes' automatic grids differ for a road with `lane_count`.** `aconiq run` lays the grid
+      over the line offset by its lanes (`EffectiveCenterline`), the browser and the run dialog's
+      preview over the line as drawn: 1.75 m apart for two lanes, and a row or column more or less
+      where the extent is close to a multiple of the spacing. Aligning them moves the receivers of
+      browser runs.
 - [x] **Browser mode stores one IndexedDB record per run** (#192), with its raster in the same
       transaction, so nothing can be orphaned. Two constraints stay live. Chromium charges a write
       against the space that was free _before_ its transaction, so whatever is deleted to make room

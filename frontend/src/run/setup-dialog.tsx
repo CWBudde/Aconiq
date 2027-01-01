@@ -428,6 +428,7 @@ function RunSetupForm({
   const gridExtent = useGridExtent(
     receiverMode === "auto-grid",
     reviewedOutSources,
+    effectiveStandardId,
   );
 
   // Asked of the capability, not of the mode: cancelling here means

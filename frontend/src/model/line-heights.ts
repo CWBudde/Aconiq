@@ -1,3 +1,4 @@
+import { directionalSources } from "./directional-sources";
 import type { Geometry, ModelFeature, Position } from "./types";
 
 /** A position with the height GeoJSON allows it and `Position` does not name. */
@@ -141,15 +142,21 @@ export function sourcesCarryHeights(
   const isHeight = (value: unknown) => value != null && Number(value) !== 0;
   const anyZ = (tree: unknown): boolean =>
     Array.isArray(tree) &&
-    (typeof tree[0] === "number" ? isHeight(tree[2]) : tree.some(anyZ));
+    // A position, its x written as text or not; the run reads both.
+    (Array.isArray(tree[0]) ? tree.some(anyZ) : isHeight(tree[2]));
+  const stated = (properties: Record<string, unknown> = {}): boolean => {
+    const { elevation_m: elevation, [PROP_ELEVATIONS]: list } = properties;
+    return isHeight(elevation) || (Array.isArray(list) && list.some(isHeight));
+  };
 
   return features.some((feature) => {
     if (feature.kind !== "source" || leftOut?.has(feature.id)) return false;
-    const { elevation_m: elevation, [PROP_ELEVATIONS]: list } =
-      feature.properties ?? {};
+    const directional = directionalSources(feature);
+    if (directional !== null) {
+      return directional.some(({ entry, line }) => stated(entry) || anyZ(line));
+    }
     return (
-      isHeight(elevation) ||
-      (Array.isArray(list) && list.some(isHeight)) ||
+      stated(feature.properties) ||
       (feature.geometry.type.endsWith("LineString") &&
         anyZ(feature.geometry.coordinates))
     );
