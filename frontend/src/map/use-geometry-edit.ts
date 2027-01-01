@@ -82,6 +82,21 @@ const EDITABLE: Record<string, string> = {
   Polygon: "polygon",
 };
 
+/** Why the map cannot reshape the selected feature. */
+export type ReshapeObstacle =
+  /** Made of several parts. */
+  | "parts"
+  /** A polygon with a courtyard or another hole. */
+  | "hole"
+  /** Refused by terra-draw, whose reason is on the console. */
+  | "refused";
+
+/** What in the geometry itself keeps terra-draw from holding it. */
+function obstacleIn({ type, coordinates }: Geometry): ReshapeObstacle | null {
+  if (EDITABLE[type] === undefined) return "parts";
+  return type === "Polygon" && coordinates.length > 1 ? "hole" : null;
+}
+
 /** The decimals of a degree terra-draw accepts by default: a tenth of a millimetre. */
 const TERRA_DRAW_DECIMALS = 9;
 
@@ -177,12 +192,16 @@ export interface GeometryEditOptions {
   disabled: boolean;
 }
 
+/**
+ * Arms select mode on the selected feature. Answers why it could not, which is
+ * null wherever it could, or has not been tried yet.
+ */
 export function useGeometryEdit({
   display,
   featureId,
   selectionEpoch,
   disabled,
-}: GeometryEditOptions): void {
+}: GeometryEditOptions): ReshapeObstacle | null {
   const {
     activeMode,
     instanceEpoch,
@@ -342,17 +361,26 @@ export function useGeometryEdit({
   // acted on directly: re-arming *is* the arming effect, and duplicating its
   // add/select here would be a second place for terra-draw's copy to come from.
   const [resyncEpoch, setResyncEpoch] = useState(0);
+  // A selected feature that could not be armed, as the store held it: another
+  // geometry may be one that can be.
+  const unarmedRef = useRef<{
+    id: string;
+    receiver: boolean;
+    geometry: Geometry;
+  } | null>(null);
   useEffect(() => {
     const session = sessionRef.current;
-    if (!session) return;
-    const current = storedGeometry(session.id, session.receiver);
+    const held = session ?? unarmedRef.current;
+    if (!held) return;
+    const current = storedGeometry(held.id, held.receiver);
+    const known = session?.written.geometry ?? unarmedRef.current?.geometry;
     // Gone from the model entirely: the page clears the selection for that, and
     // re-arming on nothing would only thrash.
-    if (current === null || current === session.written.geometry) return;
+    if (current === null || current === known) return;
     // Anything still held is measured against a shape the model no longer has,
     // so it is dropped rather than landed: committing it on the way out would
     // undo the undo that got us here.
-    session.pending = null;
+    if (session) session.pending = null;
     setResyncEpoch((epoch) => epoch + 1);
     // The store's arrays, so this runs on every model edit and on nothing else.
     // The comparison above is what separates this session's own writes — which
@@ -360,13 +388,19 @@ export function useGeometryEdit({
     // from the edits that make terra-draw's copy stale.
   }, [features, receivers]);
 
-  const armed =
-    activeMode === "select" &&
-    !disabled &&
-    featureId !== null &&
-    display.status === "ready";
+  const selecting = activeMode === "select" && !disabled && featureId !== null;
+  const armed = selecting && display.status === "ready";
+
+  // The stored geometry terra-draw refused, by reference: a changed one has yet
+  // to be refused. Not the id, which says nothing about the shape.
+  const [refused, setRefused] = useState<Geometry | null>(null);
+  const selected = selecting
+    ? (features.find((f) => f.id === featureId) ??
+      receivers.find((r) => r.id === featureId))
+    : undefined;
 
   useEffect(() => {
+    unarmedRef.current = null;
     // `armed` carries `featureId !== null`, and the compiler follows the alias
     // — so `featureId` is a string from here down without a second check.
     if (!armed) return;
@@ -389,7 +423,16 @@ export function useGeometryEdit({
     // coordinates for the same shape.
     const stored = storedGeometry(featureId, receiverSession);
     const mode = EDITABLE[geometry.type];
-    if (stored === null || mode === undefined) return;
+    if (stored === null) return;
+    const unarmed = {
+      id: featureId,
+      receiver: receiverSession,
+      geometry: stored,
+    };
+    if (mode === undefined || obstacleIn(geometry) !== null) {
+      unarmedRef.current = unarmed;
+      return;
+    }
 
     const shape = forTerraDraw(geometry);
     const origins = originsOf(shape as Geometry, stored);
@@ -405,7 +448,12 @@ export function useGeometryEdit({
         geometry: shape,
       },
     ]);
-    if (!accepted) return;
+    // No answer is no refusal: there is no terra-draw while the map is rebuilt.
+    if (accepted !== undefined) setRefused(accepted ? null : stored);
+    if (!accepted) {
+      unarmedRef.current = unarmed;
+      return;
+    }
 
     sessionRef.current = {
       id: featureId,
@@ -442,4 +490,10 @@ export function useGeometryEdit({
     removeFeatures,
     endSession,
   ]);
+
+  if (selected === undefined) return null;
+  return (
+    obstacleIn(selected.geometry) ??
+    (selected.geometry === refused ? "refused" : null)
+  );
 }
