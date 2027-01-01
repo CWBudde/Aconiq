@@ -142,7 +142,8 @@ export function sourcesCarryHeights(
   const isHeight = (value: unknown) => value != null && Number(value) !== 0;
   const anyZ = (tree: unknown): boolean =>
     Array.isArray(tree) &&
-    (typeof tree[0] === "number" ? isHeight(tree[2]) : tree.some(anyZ));
+    // A position, its x written as text or not; the run reads both.
+    (Array.isArray(tree[0]) ? tree.some(anyZ) : isHeight(tree[2]));
   const stated = (properties: Record<string, unknown> = {}): boolean => {
     const { elevation_m: elevation, [PROP_ELEVATIONS]: list } = properties;
     return isHeight(elevation) || (Array.isArray(list) && list.some(isHeight));

@@ -369,6 +369,46 @@ describe("resolveComputeModel", () => {
     expect(properties).toEqual(before);
   });
 
+  // The run reads a directional line's coordinate written as text too
+  // (`parseCoordinateNumber`), so it has to move; a facade's is none.
+  it("moves a directional line written as text, and no facade", async () => {
+    const model = await resolveComputeModel(
+      fakeKernel(shiftBy(1000, 2000)),
+      workspace({
+        features: [
+          {
+            ...LINE,
+            properties: {
+              rls19_directional_sources: [
+                {
+                  centerline: [
+                    ["1", " 2.5 ", "55"],
+                    [3, "4"],
+                    ["x", "4"],
+                  ],
+                },
+              ],
+              facade: { from: ["1", "2"], to: [3, 4] },
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(model.features[0]?.properties).toEqual({
+      rls19_directional_sources: [
+        {
+          centerline: [
+            [1001, 2002.5, "55"],
+            [1003, 2004],
+            ["x", "4"],
+          ],
+        },
+      ],
+      facade: { from: ["1", "2"], to: [1003, 2004] },
+    });
+  });
+
   // The CLI takes the zone from the centre of the features' geometry
   // (`Model.Bounds`), so a coordinate out of a property must not reach the
   // batch whose centre decides it.
@@ -587,15 +627,16 @@ describe("PROPERTY_GEOMETRIES", () => {
         const strings = (list: string) =>
           list.split(",").map((token) => goString(token.trim()));
         const entry =
-          /^\s*\{container: ([^,]+)(, singleton: true)?(?:, nested: \[\]string\{([^}]+)\})?(?:, pointXY: \[2\]string\{([^}]+)\})?\},$/.exec(
+          /^\s*\{container: ([^,]+)(, singleton: true)?(?:, nested: \[\]string\{([^}]+)\})?(, text: true)?(?:, pointXY: \[2\]string\{([^}]+)\})?\},$/.exec(
             line,
           );
         if (entry === null) throw new Error(`cannot read ${line}`);
-        const [, container = "", singleton, nested, pointXY] = entry;
+        const [, container = "", singleton, nested, text, pointXY] = entry;
         return {
           container: goString(container),
           ...(singleton === undefined ? {} : { singleton: true }),
           ...(nested === undefined ? {} : { nested: strings(nested) }),
+          ...(text === undefined ? {} : { text: true }),
           ...(pointXY === undefined ? {} : { pointXY: strings(pointXY) }),
         } as unknown as PropertyGeometry;
       });

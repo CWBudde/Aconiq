@@ -212,7 +212,7 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 - **breaking** `aconiq import --terrain` refuses a GeoTIFF that names another CRS than the
   project's, with exit code 2 and before anything is imported. It used to store any raster, and a
   mismatch only showed in a later run. Convert the file, for example with `gdalwarp -t_srs
-  EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with the same
+EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with the same
   coordinates are one CRS here: ETRS89 and WGS84 (EPSG:25832 and 32632), and codes that differ in
   axis order only (EPSG:3044, EPSG:5677). A file that names no CRS is imported as before, with a
   note that it could not be checked. The import prints the terrain's CRS, and `--json` has it as
@@ -376,6 +376,9 @@ with results produced after them.
   not the road's own, in API mode too when the standard is RLS-19. The facade view, placing a window
   and splitting another road refused such a model as well, in both modes, and work now. The map still
   draws only the road's own line.
+- **numeric** A coordinate written as text (`"9.73"`) in `rls19_directional_sources` is projected like a
+  number. In a project CRS in degrees `aconiq run` left it where it was, which put the line far from
+  the model and made its levels wrong without a word.
 - **numeric** Browser mode picks the UTM zone of a model in degrees from its geometries alone, as
   `aconiq run` does. The ends of the building edges that facade receivers and windows name counted
   towards the model's centre before. That changes the zone only where such an edge lies outside the
@@ -408,6 +411,7 @@ with results produced after them.
   Without a terrain model the receivers stand at height 0. A model whose road heights are above sea
   level then computes too low; the run dialog and the run log warn of it, and so does the log of
   `aconiq run`. Import a terrain for such a model.
+
 - The model editor reports a source's number that no RLS-19 run can read, such as `"50 km/h"`, a
   lane count, traffic share, building height or street width out of its range, and road heights that
   do not fit the line. On a road these are warnings. It no longer checks a rail source, which an

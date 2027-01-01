@@ -1,3 +1,4 @@
+import { effectiveSourceType } from "./types";
 import type { ModelFeature } from "./types";
 
 /** One line of a road, with the entry that states it. */
@@ -22,7 +23,9 @@ export function directionalSources(
   feature: ModelFeature,
 ): DirectionalSource[] | null {
   const listed = feature.properties?.["rls19_directional_sources"];
-  if (feature.sourceType === "area" || !Array.isArray(listed)) return null;
+  if (effectiveSourceType(feature) === "area" || !Array.isArray(listed)) {
+    return null;
+  }
 
   return listed.flatMap((entry: unknown) => {
     if (typeof entry !== "object" || entry === null) return [];

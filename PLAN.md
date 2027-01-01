@@ -2295,7 +2295,8 @@ before the pages they protect are cut apart.
 - [x] **`e2e/validation.spec.ts` no longer races the run** (#201): the run is held at its half, busy,
       until the edit has been checked. Under load it failed 7 of 60 times before and 0 of 60 after.
 - [x] **Browser mode computes `rls19_directional_sources`** (#201), with the CLI's levels, zone and
-      automatic grid, which covers those lines and not the road's own. The parity fixture is
+      automatic grid, which covers those lines and not the road's own; the lane offset below is the
+      exception. The parity fixture is
       `road_directional`.
 - [ ] The map neither draws nor edits directional lines. It zooms to the road's own line, so a run's
       raster can lie beside what is drawn, and moving the road leaves them where they are.
@@ -2304,8 +2305,6 @@ before the pages they protect are cut apart.
       preview over the line as drawn: 1.75 m apart for two lanes, and a row or column more or less
       where the extent is close to a multiple of the spacing. Aligning them moves the receivers of
       browser runs.
-- [ ] A coordinate written as text in a directional source is read but not projected, in the CLI as in
-      the browser, so in a CRS in degrees such a line is silently in the wrong place.
 - [x] **Browser mode stores one IndexedDB record per run** (#192), with its raster in the same
       transaction, so nothing can be orphaned. Two constraints stay live. Chromium charges a write
       against the space that was free _before_ its transaction, so whatever is deleted to make room

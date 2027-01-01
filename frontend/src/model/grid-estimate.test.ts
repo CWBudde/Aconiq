@@ -274,6 +274,21 @@ describe("resolveGridExtent over directional sources", () => {
     ).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
   });
 
+  it("knows a Parkplatz by its outline where a draft names no source type", () => {
+    const { sourceType: _unnamed, ...lot } = LOT;
+    expect(
+      resolveGridExtent({
+        features: [
+          {
+            ...lot,
+            properties: { rls19_directional_sources: [{ centerline: EAST }] },
+          },
+        ],
+        calcArea: null,
+      }),
+    ).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+  });
+
   // In API mode the dialog previews every standard's grid, and no other one
   // reads the property.
   it("keeps the road's own line for another standard", () => {

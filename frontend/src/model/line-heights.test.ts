@@ -180,6 +180,12 @@ describe("sourcesCarryHeights", () => {
     expect(sourcesCarryHeights([over({ centerline_elevations: [0, 3] })])).toBe(
       true,
     );
+    expect(sourcesCarryHeights([over({ centerline: [["0", "0", 55]] })])).toBe(
+      true,
+    );
+    expect(sourcesCarryHeights([over({ centerline: [["0", "0"]] })])).toBe(
+      false,
+    );
     expect(sourcesCarryHeights([over({}, RAMP)])).toBe(false);
     expect(
       sourcesCarryHeights([over({}, road(line, { elevation_m: 5 }))]),

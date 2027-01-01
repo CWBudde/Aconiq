@@ -2,6 +2,7 @@ package modelgeojson_test
 
 import (
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/aconiq/backend/internal/geo"
@@ -609,4 +610,52 @@ func TestNormalizeWithCRSMovesCoordinatesEmbeddedInProperties(t *testing.T) {
 
 	track, _ := tracks[0].(map[string]any)
 	expectPair("track feature", []any{track["x"], track["y"]}, want(10.0, 53.55))
+}
+
+// TestReprojectMovesADirectionalLineWrittenAsText: an RLS-19 run reads a
+// directional source's coordinate written as text, so one left behind would put
+// the line at 10 m east, 53 m north. A facade's endpoint is no such number:
+// validation refuses it, and has to see it as it was written.
+func TestReprojectMovesADirectionalLineWrittenAsText(t *testing.T) {
+	t.Parallel()
+
+	model := func(line, from string) modelgeojson.Model {
+		out, err := modelgeojson.Normalize([]byte(`{"type": "FeatureCollection", "features": [{
+      "type": "Feature",
+      "properties": {"id": "road", "kind": "source", "source_type": "line",
+        "facade": {"from": `+from+`},
+        "rls19_directional_sources": [{"centerline": `+line+`}]},
+      "geometry": {"type": "LineString", "coordinates": [[10.0, 53.55], [10.001, 53.55]]}
+    }]}`), "EPSG:4326", "text.geojson")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		moved, err := modelgeojson.Reproject(out, "EPSG:25832")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return moved
+	}
+	lineOf := func(m modelgeojson.Model) []any {
+		sources, _ := m.Features[0].Properties["rls19_directional_sources"].([]any)
+		entry, _ := sources[0].(map[string]any)
+		line, _ := entry["centerline"].([]any)
+
+		return line
+	}
+
+	text := model(`[["10.0", " 53.55 ", "7"], [10.001, "53.55"], ["x", "53.55"], ["inf", "53.55"]]`, `["10.0", "53.55"]`)
+	numbers := lineOf(model(`[[10.0, 53.55, "7"], [10.001, 53.55]]`, `[10.0, 53.55]`))
+
+	want := append(numbers, []any{"x", "53.55"}, []any{"inf", "53.55"})
+	if got := lineOf(text); !reflect.DeepEqual(got, want) {
+		t.Errorf("line = %v, want %v", got, want)
+	}
+
+	facade, _ := text.Features[0].Properties["facade"].(map[string]any)
+	if want := []any{"10.0", "53.55"}; !reflect.DeepEqual(facade["from"], want) {
+		t.Errorf("facade.from = %v, want it as written: %v", facade["from"], want)
+	}
 }

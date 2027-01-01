@@ -24,6 +24,7 @@
 import type { AconiqKernel } from "@/wasm/kernel";
 import { AUTO_TARGET_CRS } from "@/wasm/types";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
+import { goNumber } from "./normalize";
 import type { CalcArea, ModelFeature, ModelReceiver } from "./types";
 
 /**
@@ -86,6 +87,8 @@ export interface PropertyGeometry {
   singleton?: true;
   /** The members of each object that hold a coordinate tree. */
   nested?: readonly string[];
+  /** Whether x and y may be written as text there, because the run reads it. */
+  text?: true;
   /** A pair of scalar members holding one coordinate. */
   pointXY?: readonly [string, string];
 }
@@ -103,6 +106,7 @@ export const PROPERTY_GEOMETRIES: readonly PropertyGeometry[] = [
   {
     container: "rls19_directional_sources",
     nested: ["centerline", "coordinates"],
+    text: true,
   },
   { container: "schall03_track_features", pointXY: ["x", "y"] },
   { container: "facade", singleton: true, nested: ["from", "to"] },
@@ -491,7 +495,9 @@ function mapEntry(
   const moved = { ...entry };
 
   for (const member of spec.nested ?? []) {
-    if (member in moved) moved[member] = mapCoordinates(moved[member], visit);
+    if (member in moved) {
+      moved[member] = mapCoordinates(moved[member], visit, spec.text);
+    }
   }
 
   if (spec.pointXY !== undefined) {
@@ -516,18 +522,28 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * Rebuilds a GeoJSON coordinate tree with every `[x, y]` pair replaced by what
  * `visit` returns for it. A third ordinate is an absolute elevation in metres
  * and is carried through untouched, exactly as the Go side does.
+ *
+ * With `text`, an x or y written as text counts as the number Go reads in it.
  */
-function mapCoordinates(coords: unknown, visit: CoordinateVisit): unknown {
+function mapCoordinates(
+  coords: unknown,
+  visit: CoordinateVisit,
+  text = false,
+): unknown {
   if (!Array.isArray(coords)) return coords;
 
   const values: unknown[] = coords;
-  const [first, second] = values;
+  const [first, second] = text ? values.slice(0, 2).map(goNumber) : values;
 
-  if (typeof first === "number" && typeof second === "number") {
+  if (isNumber(first) && isNumber(second)) {
     const replacement = visit(first, second);
     if (replacement === null) return coords;
     return [replacement[0], replacement[1], ...values.slice(2)];
   }
 
-  return values.map((element) => mapCoordinates(element, visit));
+  return values.map((element) => mapCoordinates(element, visit, text));
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === "number" && !Number.isNaN(value);
 }
