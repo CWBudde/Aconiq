@@ -2313,12 +2313,21 @@ before the pages they protect are cut apart.
       drags ended (`map/reshape-queue.ts`). An edit session outlives its own writes: a write sends the
       display model back to "projecting", and ending the session there broke off the drag under the
       pointer.
-- [ ] A drag whose projection fails is lost without a word: its handles stay until the selection
-      changes, over the model's old shape. In browser mode, cancelling a run fails the projections that
-      wait for the compute Worker. A request that is never answered holds up every drag after it.
+- [x] **The map names a drag that could not be projected into a metric model** (#206), with the reason,
+      until the notice is closed or the feature's shape changes. The handles keep the dragged shape, so
+      the next drag of the feature writes both. The notices and the editor share one column.
+- [ ] The reasons in that notice are English and made for developers: "Failed to fetch", "the Aconiq
+      kernel run was cancelled", a hint to run `just wasm-build`. The one for a drawn shape shows the
+      same.
+- [ ] An undone drag can come back: two drags of a feature are on their way, the second fails, an undo
+      drops the first, and the handles still hold both, so the next drag of the feature writes them.
+- [ ] The undo button does nothing while the first drag is on its way, because the undo stack is empty;
+      Ctrl+Z takes that drag back.
+- [ ] A projection request that is never answered holds up every drag after it.
 - [ ] A save or a run started while a drag is on its way takes the model without it, and the run dialog
       does not say so.
-- [ ] Ctrl+Y with nothing to redo drops the drags on their way, because `historyMoves` counts it.
+- [x] Ctrl+Y with nothing to redo leaves the drags on their way alone (#206). Ctrl+Z with an empty stack
+      still drops them, because the user means the drag that is not there yet.
 - [x] **The editor says when a self-crossing outline holds its corners back** (#205). Terra-draw checks
       only the drag of a corner; deleting or adding one, or moving the whole shape, is always taken.
 - [x] **Both modes lay the same automatic grid for a road with `lane_count`** (#202). The browser run and
