@@ -9,7 +9,7 @@
  * feature's geometry is handed to terra-draw, selected, dragged by the user, and
  * read back into the model.
  *
- * Five things are load-bearing.
+ * Six things are load-bearing.
  *
  * **The geometry comes from the display model, not from the store.** Terra-draw
  * draws on MapLibre and therefore in WGS84; the store may hold metres. The
@@ -230,6 +230,10 @@ export function useGeometryEdit({
   const sealHistory = useModelStore((s) => s.sealHistory);
 
   const sessionRef = useRef<EditSession | null>(null);
+  // Deselected on the map. The page does not learn of that, so this keeps the
+  // feature from being armed again before it is selected again, when a drag of it
+  // has landed and the display model is ready once more.
+  const deselectedRef = useRef(false);
 
   // Re-arming on a model edit the session did not make. Bumped rather than
   // acted on directly: re-arming *is* the arming effect, and duplicating its
@@ -334,7 +338,9 @@ export function useGeometryEdit({
         if (geometry) checkCrossing(id, session.drawn, geometry);
       },
       onDeselect: (id) => {
-        if (sessionRef.current?.id === id) endSession(id);
+        if (sessionRef.current?.id !== id) return;
+        deselectedRef.current = true;
+        endSession(id);
       },
     });
   }, [subscribeSelection, getFeature, endGesture, endSession, checkCrossing]);
@@ -383,6 +389,7 @@ export function useGeometryEdit({
   // ends with what it was armed for and not with the display model.
   useEffect(() => {
     if (!selecting) return;
+    deselectedRef.current = false;
     return () => {
       endSession(featureId);
     };
@@ -407,6 +414,7 @@ export function useGeometryEdit({
     // `selecting` carries `featureId !== null`, and the compiler follows the
     // alias — so `featureId` is a string from here down without a second check.
     if (!selecting || sessionRef.current !== null) return;
+    if (deselectedRef.current) return;
     unarmedRef.current = null;
 
     const state = useModelStore.getState();

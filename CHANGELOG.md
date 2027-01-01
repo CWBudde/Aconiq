@@ -375,10 +375,11 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
-- In a model in a metric CRS, every drag on the map reaches the model, as one undo step, in the order
-  the drags ended. A drag is projected back before it is written; one that ended before the answer to
-  the last was in replaced that one, so a feature dragged just before the next one stayed where it
-  was. An answer that arrived during a drag broke that drag off, and could make two undo steps of it.
+- In a model in a metric CRS, a drag on the map is no longer lost to the next one. Each is projected
+  back before it is written, and one that ended before the answer to the last was in replaced that
+  one: a feature dragged just before the next one stayed where it was. An answer that arrived during a
+  drag broke that drag off, and could make two undo steps of it. Now each drag is one undo step, in
+  the order they ended.
 - The editor says when the outline of the selected area crosses or touches itself while it can be
   reshaped on the map. A corner then moves only to where the outline no longer does; until now it just
   stayed where it was. Deleting a corner with a right-click works all the same.

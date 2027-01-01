@@ -1285,7 +1285,22 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
     leave();
     await answer(0);
     await expectAt(ringOf("A")[3], to, METRIC);
+    expect(copyOf("A")).toBeUndefined();
     expectSteps("A");
+  });
+
+  it("arms a feature on its way while the map waits for another that landed", async () => {
+    await dragged("A", corner(3));
+    await select("B");
+    const first = await dragged("B", cornerB(3));
+    wayThere.current = new Promise(() => {});
+    await answer(0);
+    await select("A");
+    expect(copyOf("A")).toBeUndefined();
+    await select("B");
+    const again = await dragged("B", first);
+    for (const i of [1, 2]) await answer(i);
+    await expectAt(ringOf("B")[3], again, METRIC);
   });
 
   it("lands in order when the page was left and opened again between", async () => {
@@ -1381,19 +1396,27 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
     expect(held().canUndo).toBe(false);
   });
 
-  it("drops a drag over a shape another writer replaced, and waits for no answer to it", async () => {
-    await dragged("A", corner(3));
-    await select("B");
-    await dragged("B", cornerB(3));
-    const other = building("A", [without(FOOTPRINT, 3)]);
-    act(() => {
-      held().updateFeature(other);
-    });
-    await answer(1);
-    await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
-    await answer(0);
-    expect(held().features[0]).toBe(other);
-  });
+  it.each([
+    [0, 1],
+    [1, 0],
+  ])(
+    "drops a drag over a shape another writer replaced, answered in the order %i, %i",
+    async (...order) => {
+      await dragged("A", corner(3));
+      await select("B");
+      await dragged("B", cornerB(3));
+      const other = building("A", [without(FOOTPRINT, 3)]);
+      act(() => {
+        held().updateFeature(other);
+      });
+      for (const i of order) {
+        await answer(i);
+        expect(held().features[0]).toBe(other);
+        // B does not wait for the answer to a drag that is dropped anyway.
+        if (i === 1) await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
+      }
+    },
+  );
 
   it("lands over a change of a property made meanwhile", async () => {
     await dragged("A", corner(3));

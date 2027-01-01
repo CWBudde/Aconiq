@@ -60,8 +60,8 @@ export interface InverseProjection {
 }
 
 /**
- * Projects a WGS84 geometry into `crs`, the one the store is in, and calls
- * `deliver` with it or `fail`; neither if the store has left that CRS meanwhile.
+ * Projects a WGS84 geometry into `crs`, the one the store is in, and hands it to
+ * `deliver`, or to nobody if the store has left that CRS meanwhile.
  */
 export function projectIntoModel(
   geometry: Geometry,
