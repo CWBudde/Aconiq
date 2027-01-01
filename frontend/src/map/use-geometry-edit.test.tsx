@@ -1418,6 +1418,31 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
     },
   );
 
+  it("lands at once when the feature it waited for is deleted", async () => {
+    await dragged("A", corner(3));
+    await select("B");
+    await dragged("B", cornerB(3));
+    await answer(1);
+    expect(ringOf("B")[3]).toEqual(FOOTPRINT_B[3]);
+    await act(async () => {
+      held().removeFeature("A");
+      await Promise.resolve();
+    });
+    // A's answer is still out.
+    await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
+
+    // The drag was written after the deletion, and is undone before it.
+    act(() => {
+      held().undo();
+    });
+    expect(held().features.map((f) => f.id)).toEqual(["B"]);
+    expect(ringOf("B")[3]).toEqual(FOOTPRINT_B[3]);
+    act(() => {
+      held().undo();
+    });
+    expect(held().features.map((f) => f.id)).toEqual(["A", "B"]);
+  });
+
   it("lands over a change of a property made meanwhile", async () => {
     await dragged("A", corner(3));
     act(() => {

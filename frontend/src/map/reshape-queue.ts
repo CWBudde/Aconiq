@@ -143,13 +143,17 @@ function writeAnswered(): void {
   }
 }
 
-// An undo takes the step before a drag that has not landed, and a write after it
-// would take the redo of that away; so the drag counts as undone with it. What is
-// projected for a CRS the model has left must not be written either.
 useModelStore.subscribe((now, before) => {
-  if (now.historyMoves === before.historyMoves && now.crs === before.crs) {
+  // An undo takes the step before a drag that has not landed, and a write after
+  // it would take the redo of that away; so the drag counts as undone with it.
+  // What is projected for a CRS the model has left must not be written either.
+  if (now.historyMoves !== before.historyMoves || now.crs !== before.crs) {
+    for (const reshape of queue) reshape.dropped = true;
+    queue = [];
     return;
   }
-  for (const reshape of queue) reshape.dropped = true;
-  queue = [];
+  // Another edit may have replaced or removed the shape the others wait for. They
+  // are written after it and not within it, where it is not on the undo stack yet.
+  const first = queue[0];
+  if (first !== undefined && !isCurrent(first)) queueMicrotask(writeAnswered);
 });
