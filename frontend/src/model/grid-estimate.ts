@@ -23,6 +23,7 @@
  * Fed degrees, these functions answer confidently and absurdly.
  */
 
+import { directionalSources } from "./directional-sources";
 import { goNumber } from "./normalize";
 import type { CalcArea, ModelFeature } from "./types";
 import type { SourceExtent } from "@/wasm/types";
@@ -158,6 +159,24 @@ export function extentOfCoordinates(
 /** The extent over a set of features' geometry, as it is drawn. */
 export function getFeatureBBox(features: ModelFeature[]): GridExtent | null {
   return extentOfCoordinates(features.map((f) => f.geometry.coordinates));
+}
+
+/**
+ * The extent over a model's sources as they are drawn, a road's directional
+ * lines in place of its geometry. Not where an RLS-19 grid is laid: that is
+ * moved by the lanes, and the kernel's to say ({@link resolveGridExtent}).
+ */
+export function drawnSourceExtent(features: ModelFeature[]): GridExtent | null {
+  return extentOfCoordinates(
+    features
+      .filter((feature) => feature.kind === "source")
+      .flatMap(
+        (feature): unknown[] =>
+          directionalSources(feature)?.map(({ line }) => line) ?? [
+            feature.geometry.coordinates,
+          ],
+      ),
+  );
 }
 
 /** An extent as the kernel answers it. */

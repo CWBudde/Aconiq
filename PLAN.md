@@ -2305,6 +2305,11 @@ before the pages they protect are cut apart.
       constraint stays live: the preview also covers a model the run still refuses, read by
       `RLS19DraftSourceExtent`, which has to equal the run's extent for every model the run accepts.
       The import page's hint whether a terrain lies under the model still goes by the lines as drawn.
+- [ ] The browser counts an automatic grid's cells without the CLI's step rule (`gridShape`;
+      `geo.GridReceiverSet.Generate` adds the spacing up again and again and allows 1e-9 m). An
+      extent less than that short of a multiple of the spacing gets a row or column less than in
+      `aconiq run`. It concerns every automatic grid, lanes or not, and no random extent in
+      centimetres showed it.
 - [x] **Browser mode stores one IndexedDB record per run** (#192), with its raster in the same
       transaction, so nothing can be orphaned. Two constraints stay live. Chromium charges a write
       against the space that was free _before_ its transaction, so whatever is deleted to make room

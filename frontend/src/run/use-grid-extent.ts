@@ -54,6 +54,7 @@ import { useEffect, useRef, useState } from "react";
 import { backend } from "@/api/backend";
 import { resolveComputeModel } from "@/model/compute-crs";
 import {
+  drawnSourceExtent,
   getFeatureBBox,
   gridExtentFrom,
   resolveGridExtent,
@@ -128,9 +129,15 @@ export function useGridExtent(
 
     // Asked before the transform, not after: an empty model has no coordinate
     // to send, and "there is nothing to lay a grid over" is true in every CRS.
+    // A road may have its only coordinates in its directional lines.
+    const sources = computed({ features });
     if (
-      resolveGridExtent(calcArea, getFeatureBBox(computed({ features }))) ===
-      null
+      resolveGridExtent(
+        calcArea,
+        standardId === RLS19_ROAD
+          ? drawnSourceExtent(sources)
+          : getFeatureBBox(sources),
+      ) === null
     ) {
       setState({ status: "no-extent" });
       return;
@@ -148,11 +155,11 @@ export function useGridExtent(
       // Stale answers are dropped below; a stale question is not worth asking.
       if (area !== null || requestRef.current !== request) return area;
 
-      const sources = computed(model);
-      if (standardId !== RLS19_ROAD) return getFeatureBBox(sources);
+      const projected = computed(model);
+      if (standardId !== RLS19_ROAD) return getFeatureBBox(projected);
       const { extent, unreadable } = await rls19SourceExtentWithKernel({
         crs: model.projection.computeCRS,
-        model: featuresToGeoJSON(sources),
+        model: featuresToGeoJSON(projected),
       });
       if (unreadable !== undefined) throw new Error(unreadable);
       return gridExtentFrom(extent);

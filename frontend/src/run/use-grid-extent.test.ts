@@ -261,6 +261,34 @@ describe("useGridExtent over the sources the run computes", () => {
     });
   });
 
+  it("covers the directional lines of a road drawn without a coordinate", async () => {
+    loadModel({
+      features: [
+        {
+          ...ROAD,
+          properties: {
+            rls19_directional_sources: [
+              {
+                centerline: [
+                  [500, 10],
+                  [600, 20],
+                ],
+              },
+            ],
+          },
+          geometry: { type: "LineString", coordinates: [] },
+        },
+      ],
+    });
+    const { result } = renderHook(() => useGridExtent(true));
+    await waitFor(() => {
+      expect(result.current).toEqual({
+        status: "ready",
+        extent: { minX: 1000, minY: 20, maxX: 1200, maxY: 40 },
+      });
+    });
+  });
+
   it("has no extent when the run leaves out every source", async () => {
     loadModel({ features: [LONG_RAIL] });
     const { result } = renderHook(() => useGridExtent(true, new Set(["rail"])));

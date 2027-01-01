@@ -1,6 +1,5 @@
-import { directionalSources } from "./directional-sources";
 import {
-  extentOfCoordinates,
+  drawnSourceExtent,
   resolveGridExtent,
   type GridExtent,
 } from "./grid-estimate";
@@ -28,30 +27,13 @@ export const TERRAIN_CRS = [
 ] as const;
 
 /**
- * The sources as they are drawn, a road's directional lines in place of its
- * geometry.
- *
- * Not where a grid is laid: an RLS-19 run moves a road by its lanes, mostly by
- * a few metres, and pads the grid, by 20 m unless told otherwise.
- * {@link terrainExtent} counts neither, because it serves a hint, which is not
- * worth projecting the whole workspace and asking the kernel for.
- */
-function drawnSourceExtent(features: ModelFeature[]): GridExtent | null {
-  return extentOfCoordinates(
-    features
-      .filter((feature) => feature.kind === "source")
-      .flatMap(
-        (feature): unknown[] =>
-          directionalSources(feature)?.map(({ line }) => line) ?? [
-            feature.geometry.coordinates,
-          ],
-      ),
-  );
-}
-
-/**
  * About where a run puts receivers: the calculation area or the sources as
  * drawn, and the placed receivers.
+ *
+ * Not where a grid is laid: an RLS-19 run moves a road by its lanes, mostly by
+ * a few metres, and pads the grid, by 20 m unless told otherwise. Neither is
+ * counted, because this serves a hint, which is not worth projecting the whole
+ * workspace and asking the kernel for.
  */
 export function terrainExtent(model: {
   features: ModelFeature[];
