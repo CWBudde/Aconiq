@@ -275,7 +275,8 @@ describe("resolveGridExtent over directional sources", () => {
   });
 
   it("knows a Parkplatz by its outline where a draft names no source type", () => {
-    const { sourceType: _unnamed, ...lot } = LOT;
+    const lot = { ...LOT };
+    delete lot.sourceType;
     expect(
       resolveGridExtent({
         features: [

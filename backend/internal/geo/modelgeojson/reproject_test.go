@@ -647,9 +647,10 @@ func TestReprojectMovesADirectionalLineWrittenAsText(t *testing.T) {
 	}
 
 	text := model(`[["10.0", " 53.55 ", "7"], [10.001, "53.55"], ["x", "53.55"], ["inf", "53.55"]]`, `["10.0", "53.55"]`)
-	numbers := lineOf(model(`[[10.0, 53.55, "7"], [10.001, 53.55]]`, `[10.0, 53.55]`))
+	want := lineOf(model(`[[10.0, 53.55, "7"], [10.001, 53.55]]`, `[10.0, 53.55]`))
 
-	want := append(numbers, []any{"x", "53.55"}, []any{"inf", "53.55"})
+	want = append(want, []any{"x", "53.55"}, []any{"inf", "53.55"})
+
 	if got := lineOf(text); !reflect.DeepEqual(got, want) {
 		t.Errorf("line = %v, want %v", got, want)
 	}
