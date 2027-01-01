@@ -1,0 +1,78 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "road-directional",
+      "properties": {
+        "id": "road-directional",
+        "kind": "source",
+        "source_type": "line",
+        "gradient_percent": 2,
+        "rls19_directional_sources": [
+          {
+            "id": "east",
+            "centerline": [
+              [11.9985, 52.352],
+              [12.004, 52.35205],
+              [12.01, 52.352]
+            ],
+            "traffic_day_pkw": 1200
+          },
+          {
+            "direction": "west",
+            "centerline": null,
+            "coordinates": [
+              [12.01, 52.3521],
+              [11.9985, 52.3521]
+            ],
+            "speed_pkw_kph": 80
+          }
+        ]
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [11.994, 52.35],
+          [11.996, 52.35]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "road-plain",
+      "properties": {
+        "id": "road-plain",
+        "kind": "source",
+        "source_type": "line"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [11.9988, 52.3514],
+          [12.0002, 52.3514]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "rec-south",
+      "properties": {
+        "id": "rec-south",
+        "kind": "receiver",
+        "height_m": 4
+      },
+      "geometry": { "type": "Point", "coordinates": [12.001, 52.3517] }
+    },
+    {
+      "type": "Feature",
+      "id": "rec-north",
+      "properties": {
+        "id": "rec-north",
+        "kind": "receiver",
+        "height_m": 8
+      },
+      "geometry": { "type": "Point", "coordinates": [12.0005, 52.3526] }
+    }
+  ]
+}
