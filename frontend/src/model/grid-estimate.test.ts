@@ -3,6 +3,7 @@ import {
   DEFAULT_GRID_PADDING_M,
   DEFAULT_GRID_RESOLUTION_M,
   getFeatureBBox,
+  gridExtentFrom,
   gridShape,
   gridSizingFromParams,
   RECEIVER_WARNING_THRESHOLD,
@@ -106,34 +107,80 @@ describe("getFeatureBBox", () => {
 });
 
 describe("resolveGridExtent", () => {
+  const SOURCES = { minX: 0, minY: 0, maxX: 1000, maxY: 500 };
+
   it("takes the calculation area when there is one", () => {
-    const extent = resolveGridExtent({
-      features: [ROAD],
-      calcArea: calcArea([
-        [
-          [-50, -50],
-          [50, -50],
-          [50, 50],
-          [-50, 50],
-          [-50, -50],
-        ],
-      ]),
-    });
-    expect(extent).toEqual({ minX: -50, minY: -50, maxX: 50, maxY: 50 });
+    const area = calcArea([
+      [
+        [-50, -50],
+        [50, -50],
+        [50, 50],
+        [-50, 50],
+        [-50, -50],
+      ],
+    ]);
+    const extent = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+    expect(resolveGridExtent(area, SOURCES)).toEqual(extent);
+    expect(resolveGridExtent(area, null)).toEqual(extent);
   });
 
-  it("takes the sources' bounding box when there is no calculation area", () => {
+  it("takes the sources' extent when there is no calculation area", () => {
+    expect(resolveGridExtent(null, SOURCES)).toEqual(SOURCES);
+  });
+
+  it("falls through to the sources for a degenerate calculation area", () => {
+    // An area whose ring holds no usable coordinate is not an instruction to
+    // produce no grid — which is what `computeRLS19Road` did before this
+    // moved, and has to go on doing.
+    expect(resolveGridExtent(calcArea([[]]), SOURCES)).toEqual(SOURCES);
+  });
+
+  it("is null with neither a calculation area nor a source", () => {
+    expect(resolveGridExtent(null, null)).toBeNull();
+  });
+});
+
+describe("gridExtentFrom", () => {
+  it("is the kernel's box, and null where it has none", () => {
+    expect(gridExtentFrom({ min_x: 1, min_y: 2, max_x: 3, max_y: 4 })).toEqual({
+      minX: 1,
+      minY: 2,
+      maxX: 3,
+      maxY: 4,
+    });
+    expect(gridExtentFrom(null)).toBeNull();
+  });
+});
+
+// What a terrain has to lie under. Where a road has directional sources,
+// `aconiq run` computes those lines and the road's own geometry does not count.
+// Which entries hold a line follows `parseRLS19DirectionalSourceSpec`. Where a
+// grid is laid is the kernel's answer: `rls19_source_extent_test.go`, and
+// `api/browser-parity.test.ts` for the run and its preview.
+describe("terrainExtent", () => {
+  const extentOf = (...features: ModelFeature[]) =>
+    terrainExtent({ features, receivers: [], calcArea: null });
+
+  function directional(value: unknown): ModelFeature {
+    return { ...ROAD, properties: { rls19_directional_sources: value } };
+  }
+  const EAST = [
+    [5000, 100],
+    [5400, 110],
+  ];
+  const WEST = [
+    [5400, 120],
+    [5000, 130],
+  ];
+  const OWN = { minX: 0, minY: 0, maxX: 1000, maxY: 500 };
+
+  it("covers the directional lines and not the road's own", () => {
     expect(
-      resolveGridExtent({ features: [ROAD, LOT], calcArea: null }),
-    ).toEqual({
-      minX: 0,
-      minY: 0,
-      maxX: 1000,
-      maxY: 500,
-    });
+      extentOf(directional([{ centerline: EAST }, { coordinates: WEST }])),
+    ).toEqual({ minX: 5000, minY: 100, maxX: 5400, maxY: 130 });
   });
 
-  it("ignores everything that is not a source", () => {
+  it("covers the sources and nothing else of the model", () => {
     const building: ModelFeature = {
       id: "b",
       kind: "building",
@@ -151,52 +198,17 @@ describe("resolveGridExtent", () => {
         ],
       },
     };
-    expect(
-      resolveGridExtent({ features: [LOT, building], calcArea: null }),
-    ).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+    expect(extentOf(ROAD, LOT)).toEqual(OWN);
+    expect(extentOf(LOT, building)).toEqual({
+      minX: 0,
+      minY: 0,
+      maxX: 200,
+      maxY: 100,
+    });
+    expect(extentOf()).toBeNull();
   });
 
-  it("falls through to the sources for a degenerate calculation area", () => {
-    // An area whose ring holds no usable coordinate is not an instruction to
-    // produce no grid — which is what `computeRLS19Road` did before this
-    // moved, and has to go on doing.
-    expect(
-      resolveGridExtent({ features: [LOT], calcArea: calcArea([[]]) }),
-    ).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
-  });
-
-  it("is null with neither a calculation area nor a source", () => {
-    expect(resolveGridExtent({ features: [], calcArea: null })).toBeNull();
-  });
-});
-
-// Where a road has directional sources, `aconiq run` computes those lines and
-// lays its grid over them; the road's own geometry does not count. Which
-// entries hold a line follows `parseRLS19DirectionalSourceSpec`.
-describe("resolveGridExtent over directional sources", () => {
-  function directional(value: unknown): ModelFeature {
-    return { ...ROAD, properties: { rls19_directional_sources: value } };
-  }
-  const EAST = [
-    [5000, 100],
-    [5400, 110],
-  ];
-  const WEST = [
-    [5400, 120],
-    [5000, 130],
-  ];
-  const OWN = { minX: 0, minY: 0, maxX: 1000, maxY: 500 };
-
-  it("covers the directional lines and not the road's own", () => {
-    expect(
-      resolveGridExtent({
-        features: [directional([{ centerline: EAST }, { coordinates: WEST }])],
-        calcArea: null,
-      }),
-    ).toEqual({ minX: 5000, minY: 100, maxX: 5400, maxY: 130 });
-  });
-
-  it("is what a terrain has to lie under, with the placed receivers", () => {
+  it("covers the placed receivers too", () => {
     expect(
       terrainExtent({
         features: [directional([{ centerline: EAST }])],
@@ -213,63 +225,50 @@ describe("resolveGridExtent over directional sources", () => {
   });
 
   it("covers the other sources beside them", () => {
-    expect(
-      resolveGridExtent({
-        features: [directional([{ centerline: EAST }]), LOT],
-        calcArea: null,
-      }),
-    ).toEqual({ minX: 0, minY: 0, maxX: 5400, maxY: 110 });
+    expect(extentOf(directional([{ centerline: EAST }]), LOT)).toEqual({
+      minX: 0,
+      minY: 0,
+      maxX: 5400,
+      maxY: 110,
+    });
   });
 
   it("reads centerline before coordinates, and coordinates where it is null", () => {
     expect(
-      resolveGridExtent({
-        features: [
-          directional([
-            { centerline: EAST, coordinates: [[-9000, -9000]] },
-            { centerline: null, coordinates: WEST },
-          ]),
-        ],
-        calcArea: null,
-      }),
+      extentOf(
+        directional([
+          { centerline: EAST, coordinates: [[-9000, -9000]] },
+          { centerline: null, coordinates: WEST },
+        ]),
+      ),
     ).toEqual({ minX: 5000, minY: 100, maxX: 5400, maxY: 130 });
   });
 
   it("reads a coordinate written as text, as the run does", () => {
     expect(
-      resolveGridExtent({
-        features: [
-          directional([
-            {
-              centerline: [
-                ["5000", " 100 "],
-                [5400, "110"],
-              ],
-            },
-          ]),
-        ],
-        calcArea: null,
-      }),
+      extentOf(
+        directional([
+          {
+            centerline: [
+              ["5000", " 100 "],
+              [5400, "110"],
+            ],
+          },
+        ]),
+      ),
     ).toEqual({ minX: 5000, minY: 100, maxX: 5400, maxY: 110 });
   });
 
   it("keeps the road's own line where the property is null", () => {
-    expect(
-      resolveGridExtent({ features: [directional(null)], calcArea: null }),
-    ).toEqual(OWN);
+    expect(extentOf(directional(null))).toEqual(OWN);
   });
 
   it("keeps a Parkplatz's own outline, which has no directional sources", () => {
     expect(
-      resolveGridExtent({
-        features: [
-          {
-            ...LOT,
-            sourceType: "area",
-            properties: { rls19_directional_sources: [{ centerline: EAST }] },
-          },
-        ],
-        calcArea: null,
+      extentOf({
+        ...LOT,
+        sourceType: "area",
+        properties: { rls19_directional_sources: [{ centerline: EAST }] },
       }),
     ).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
   });
@@ -278,27 +277,11 @@ describe("resolveGridExtent over directional sources", () => {
     const lot = { ...LOT };
     delete lot.sourceType;
     expect(
-      resolveGridExtent({
-        features: [
-          {
-            ...lot,
-            properties: { rls19_directional_sources: [{ centerline: EAST }] },
-          },
-        ],
-        calcArea: null,
+      extentOf({
+        ...lot,
+        properties: { rls19_directional_sources: [{ centerline: EAST }] },
       }),
     ).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
-  });
-
-  // In API mode the dialog previews every standard's grid, and no other one
-  // reads the property.
-  it("keeps the road's own line for another standard", () => {
-    expect(
-      resolveGridExtent(
-        { features: [directional([{ centerline: EAST }])], calcArea: null },
-        "cnossos-road",
-      ),
-    ).toEqual(OWN);
   });
 });
 

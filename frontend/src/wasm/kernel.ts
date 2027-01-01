@@ -55,6 +55,8 @@ import {
   type ReceiverGround,
   type ReceiverIndicators,
   type ReceiverOutput,
+  type SourceExtentRequest,
+  type SourceExtentResponse,
   type TerrainCRS,
   type TerrainInfo,
   type TransformRequest,
@@ -299,6 +301,14 @@ export interface ValidationKernel {
    * read them again.
    */
   terrainCRS(data: Uint8Array): Promise<TerrainCRS>;
+  /**
+   * The extent an automatic RLS-19 grid is padded from, by
+   * `modules.RLS19DraftSourceExtent`: the roads where their lanes put them, and
+   * the Parkplätze. It is the `source_extent` {@link AconiqKernel.rls19RoadScene}
+   * answers, and answers for a model that run would still refuse, too. Send the
+   * sources the run computes, in its compute CRS.
+   */
+  rls19SourceExtent(req: SourceExtentRequest): Promise<SourceExtentResponse>;
 }
 
 // Singleton promise — the kernel is only loaded once.

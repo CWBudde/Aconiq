@@ -79,6 +79,8 @@ interface Window {
     customReceivers: (json: string) => Promise<string>;
     /** See `AconiqKernel.rls19RoadScene`. */
     rls19RoadScene: (json: string) => Promise<string>;
+    /** See `ValidationKernel.rls19SourceExtent`. */
+    rls19SourceExtent: (json: string) => Promise<string>;
     /** See `AconiqKernel.receiverGround`. */
     receiverGround: (json: string) => Promise<string>;
     /** See `AconiqKernel.reviewSources`. */

@@ -15,10 +15,11 @@
  * CLI would, or accept a site the CLI refuses.
  *
  * It runs once, over the whole workspace, before any scene is built. The scene
- * holds a Parkplatz's area in m², and `resolveGridExtent` feeds a receiver grid
- * whose padding and resolution are metres by contract. Both need the model
- * already in metres. This mirrors `modules.ResolveComputeModel`, which projects the model and
- * then lets extraction run unchanged.
+ * holds a Parkplatz's area in m² and the extent the automatic grid is laid over,
+ * with roads moved by their lanes in metres, and the grid's padding and
+ * resolution are metres by contract. All of it needs the model already in
+ * metres. This mirrors `modules.ResolveComputeModel`, which projects the model
+ * and then lets extraction run unchanged.
  */
 
 import type { AconiqKernel } from "@/wasm/kernel";
