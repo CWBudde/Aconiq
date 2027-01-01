@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_GRID_PADDING_M,
@@ -6,6 +9,7 @@ import {
   gridExtentFrom,
   gridShape,
   gridSizingFromParams,
+  MAX_GRID_RECEIVERS,
   RECEIVER_WARNING_THRESHOLD,
   resolutionForReceiverBudget,
   resolveGridExtent,
@@ -341,6 +345,88 @@ describe("gridShape", () => {
     expect(
       gridShape(extent, { resolutionM: 10, paddingM: Number.NaN }),
     ).toBeNull();
+  });
+});
+
+/**
+ * What `aconiq run` lays over each extent, written by
+ * `grid_cells_golden_test.go` out of the loop that builds its grid.
+ */
+const GRID_CELLS = JSON.parse(
+  readFileSync(
+    resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../../backend/internal/standards/modules/testdata/parity/grid_cells.golden.json",
+    ),
+    "utf8",
+  ),
+) as {
+  max_receivers: number;
+  cases: {
+    name: string;
+    min_x: number;
+    min_y: number;
+    max_x: number;
+    max_y: number;
+    resolution_m: number;
+    padding_m: number;
+    width: number;
+    height: number;
+  }[];
+};
+
+describe("gridShape against aconiq run", () => {
+  it.each(GRID_CELLS.cases)("counts the cells of $name", (c) => {
+    expect(
+      gridShape(
+        { minX: c.min_x, minY: c.min_y, maxX: c.max_x, maxY: c.max_y },
+        { resolutionM: c.resolution_m, paddingM: c.padding_m },
+      ),
+    ).toEqual({
+      width: c.width,
+      height: c.height,
+      count: c.width * c.height,
+      originX: c.min_x - c.padding_m,
+      originY: c.min_y - c.padding_m,
+    });
+  });
+
+  it("counts cell by cell up to the CLI's cap", () => {
+    expect(MAX_GRID_RECEIVERS).toBe(GRID_CELLS.max_receivers);
+  });
+});
+
+// The run dialog counts on every keystroke. A count that walked these extents
+// would run for hours, or for ever, so the test would time out rather than fail.
+describe("gridShape of a grid no run computes", () => {
+  const site = {
+    minX: 550000,
+    minY: 5800000,
+    maxX: 560000,
+    maxY: 5810000,
+  };
+
+  it("counts a tiny spacing over a large extent by division", () => {
+    const shape = gridShape(site, { resolutionM: 1e-5, paddingM: 0 });
+    expect(shape?.width).toBe(1_000_000_001);
+    expect(shape?.height).toBe(1_000_000_001);
+  });
+
+  it("ends where adding the spacing changes nothing", () => {
+    // 1e-11 is less than half the distance between doubles at 550 000, and the
+    // division still counts so few cells that they would be added up.
+    const point = { ...site, maxX: site.minX, maxY: site.minY };
+    const shape = gridShape(point, { resolutionM: 1e-11, paddingM: 0 });
+    expect(shape?.width).toBe(101);
+    expect(shape?.height).toBe(101);
+  });
+
+  it("ends for the smallest spacing and the largest padding there are", () => {
+    const counts = [
+      gridShape(site, { resolutionM: Number.MIN_VALUE, paddingM: 20 }),
+      gridShape(site, { resolutionM: 10, paddingM: Number.MAX_VALUE }),
+    ].map((shape) => shape?.count);
+    expect(counts).toEqual([Infinity, Infinity]);
   });
 });
 

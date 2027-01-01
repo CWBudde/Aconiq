@@ -294,6 +294,53 @@ describe("LglnImport", () => {
   });
 });
 
+describe("LglnImport over a road with directional lines", () => {
+  it("fills the box so that it takes them in", () => {
+    useModelStore.getState().loadModel({
+      features: [
+        osmInside,
+        {
+          id: "road",
+          kind: "source",
+          sourceType: "line",
+          properties: {
+            rls19_directional_sources: [
+              {
+                centerline: [
+                  [9.7, 52.3],
+                  ["9.71", "52.31"],
+                ],
+              },
+            ],
+          },
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [9.73, 52.37],
+              [9.74, 52.37],
+            ],
+          },
+        },
+      ],
+      receivers: [],
+      calcArea: null,
+    });
+    renderPanel({ initial: { south: "", west: "", north: "", east: "" } });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: m.action_use_model_extent() }),
+    );
+
+    const value = (label: string) =>
+      screen.getByLabelText<HTMLInputElement>(label).value;
+    expect([value(m.label_west()), value(m.label_south())]).toEqual([
+      "9.700000",
+      "52.300000",
+    ]);
+    expect(value(m.label_east())).toBe("9.740000");
+  });
+});
+
 describe("ImportPage with an LGLN load", () => {
   function renderPage() {
     const router = createMemoryRouter(

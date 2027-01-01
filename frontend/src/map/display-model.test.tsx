@@ -1,7 +1,9 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
+import { APIRequestError, TransformRefusal } from "@/api/api-error";
 import { useModelStore } from "@/model/model-store";
+import { drawnDirectionalLines } from "@/model/directional-sources";
 import type { CalcArea, ModelFeature, ModelReceiver } from "@/model/types";
 import { DISPLAY_CRS, useDisplayModel } from "./display-model";
 
@@ -158,6 +160,159 @@ describe("useDisplayModel", () => {
     expect(state.requests).toHaveLength(1);
     expect(state.requests[0]?.source_crs).toBe("EPSG:25832");
     expect(state.requests[0]?.target_crs).toBe(DISPLAY_CRS);
+  });
+
+  describe("a road's directional lines", () => {
+    const road = (id: string, lines: unknown[]): ModelFeature => ({
+      ...METRIC_FEATURE,
+      id,
+      properties: {
+        rls19_directional_sources: lines.map((centerline) => ({ centerline })),
+      },
+    });
+    const GOOD = [
+      [667000, 5643000],
+      ["667100", "5643100"],
+    ];
+    const projectedLines = async (features: ModelFeature[]) => {
+      useModelStore.getState().loadModel({
+        features,
+        receivers: [],
+        calcArea: null,
+        crs: "EPSG:25832",
+      });
+      const { result } = renderHook(() => useDisplayModel());
+      await waitFor(() => {
+        expect(result.current.status).not.toBe("projecting");
+      });
+      if (result.current.status !== "ready") {
+        throw new Error(result.current.status);
+      }
+      return result.current.features.map(drawnDirectionalLines);
+    };
+    const GOOD_DRAWN = [
+      [6.67, 56.43],
+      [6.671, 56.431],
+    ];
+
+    it("move with the model, written as text or not", async () => {
+      expect(await projectedLines([road("road", [GOOD, "nonsense"])])).toEqual([
+        [GOOD_DRAWN],
+      ]);
+    });
+
+    it("leave out one the projection refuses, and nothing else", async () => {
+      // The kernel answers a batch whole or not at all: it refuses an easting
+      // of 1e9 in EPSG:25832, and the map then drew nothing.
+      state.respond = (req) =>
+        req.coordinates.some((value) => Math.abs(value) > 1e8)
+          ? Promise.reject(new TransformRefusal("produced non-finite result"))
+          : state.scaled(req);
+      const far = [
+        [1e9, 5643000],
+        [667100, 5643100],
+      ];
+
+      expect(
+        await projectedLines([
+          road("bad", [GOOD, far]),
+          METRIC_FEATURE,
+          road("good", [GOOD, GOOD]),
+        ]),
+      ).toEqual([[GOOD_DRAWN], [], [GOOD_DRAWN, GOOD_DRAWN]]);
+    });
+
+    it("are left out alone where something nobody draws is refused", async () => {
+      state.respond = (req) =>
+        req.coordinates.some((value) => Math.abs(value) > 1e8)
+          ? Promise.reject(new TransformRefusal("produced non-finite result"))
+          : state.scaled(req);
+      const far = [
+        [1e9, 5643000],
+        [667100, 5643100],
+      ];
+      // A Parkplatz has no directional lines, whatever the property says, and
+      // `coordinates` is not read beside a `centerline`.
+      const lot: ModelFeature = {
+        ...road("lot", [far]),
+        sourceType: "area",
+      };
+      const unread: ModelFeature = {
+        ...METRIC_FEATURE,
+        properties: {
+          rls19_directional_sources: [{ centerline: GOOD, coordinates: far }],
+        },
+      };
+
+      expect(await projectedLines([lot])).toEqual([[]]);
+      expect(await projectedLines([lot, unread])).toEqual([[], [GOOD_DRAWN]]);
+    });
+
+    it("are not left out because a question about them got no answer", async () => {
+      const far = [
+        [1e9, 5643000],
+        [667100, 5643100],
+      ];
+      for (const lost of [
+        new TypeError("Failed to fetch"),
+        new Error("the Aconiq kernel worker stopped"),
+        new APIRequestError({ code: "internal_error", message: "restarting" }),
+      ]) {
+        // Refused, then the model without its lines, then the lines: the
+        // connection is gone when the first half of them is asked about.
+        let asked = 0;
+        state.respond = (req) => {
+          asked += 1;
+          if (asked > 3) return Promise.reject(lost);
+          return req.coordinates.some((value) => Math.abs(value) > 1e8)
+            ? Promise.reject(new TransformRefusal("produced non-finite result"))
+            : state.scaled(req);
+        };
+        useModelStore.getState().loadModel({
+          features: [road("road", [GOOD, far])],
+          receivers: [],
+          calcArea: null,
+          crs: "EPSG:25832",
+        });
+        const { result, unmount } = renderHook(() => useDisplayModel());
+        await waitFor(() => {
+          expect(result.current.status).not.toBe("projecting");
+        });
+        expect(result.current).toMatchObject({ status: "failed", error: lost });
+        unmount();
+      }
+    });
+
+    it("are not asked about one by one where the first question got no answer", async () => {
+      state.respond = () => Promise.reject(new TypeError("Failed to fetch"));
+      useModelStore.getState().loadModel({
+        features: [road("road", [GOOD])],
+        receivers: [],
+        calcArea: null,
+        crs: "EPSG:25832",
+      });
+      const { result } = renderHook(() => useDisplayModel());
+      await waitFor(() => {
+        expect(result.current.status).toBe("failed");
+      });
+      expect(state.requests).toHaveLength(1);
+    });
+
+    it("do not hide that the model itself cannot be projected", async () => {
+      state.respond = () => Promise.reject(new TransformRefusal("no such CRS"));
+      useModelStore.getState().loadModel({
+        features: [road("road", [GOOD])],
+        receivers: [],
+        calcArea: null,
+        crs: "EPSG:3035",
+      });
+      const { result } = renderHook(() => useDisplayModel());
+      await waitFor(() => {
+        expect(result.current.status).toBe("failed");
+      });
+      if (result.current.status !== "failed") throw new Error("not failed");
+      expect(result.current.error.message).toBe("no such CRS");
+    });
   });
 
   it("never writes the projected model back into the store", async () => {

@@ -22,9 +22,19 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { isTransformRefusal } from "@/api/api-error";
 import { backend } from "@/api/backend";
 import { projectWorkspace } from "@/model/compute-crs";
-import type { CoordinateTransform } from "@/model/compute-crs";
+import type {
+  ComputeModel,
+  CoordinateTransform,
+  Workspace,
+} from "@/model/compute-crs";
+import {
+  directionalSources,
+  PROP_DIRECTIONAL_SOURCES,
+} from "@/model/directional-sources";
+import type { DirectionalSource } from "@/model/directional-sources";
 import { useModelStore } from "@/model/model-store";
 import type { CalcArea, ModelFeature, ModelReceiver } from "@/model/types";
 
@@ -50,6 +60,112 @@ export type DisplayModel =
   /** No projector in this mode — see `BackendCapabilities.canReprojectForDisplay`. */
   | { status: "unsupported"; sourceCRS: string }
   | { status: "failed"; sourceCRS: string; error: Error };
+
+/**
+ * The workspace in {@link DISPLAY_CRS}, without the directional lines that have
+ * no place in it.
+ *
+ * The transform answers a batch whole or not at all, and refuses one position
+ * too far off for the CRS. In a road's own geometry that is a model the map
+ * cannot draw; in one of its directional lines it is a line to leave out. Only a
+ * refusal says so: a lost connection or Worker fails the projection, as ever.
+ */
+async function projectForDisplay(
+  transform: CoordinateTransform,
+  workspace: Workspace,
+): Promise<ComputeModel> {
+  try {
+    return await projectWorkspace(transform, workspace, DISPLAY_CRS);
+  } catch (error) {
+    if (
+      !isTransformRefusal(error) ||
+      !workspace.features.some(listsDirectionalSources)
+    ) {
+      throw error;
+    }
+
+    const projectWith = (kept: readonly DirectionalSource[]) =>
+      projectWorkspace(
+        transform,
+        { ...workspace, features: withDirectional(workspace.features, kept) },
+        DISPLAY_CRS,
+      );
+    // Rejects with the reason if it is not the lines.
+    const without = await projectWith([]);
+    const lines = workspace.features.flatMap(
+      (feature) => directionalSources(feature) ?? [],
+    );
+    const kept = await projectableLines(transform, workspace.crs, lines);
+    return kept.length === 0 ? without : projectWith(kept);
+  }
+}
+
+function listsDirectionalSources(feature: ModelFeature): boolean {
+  return feature.properties?.[PROP_DIRECTIONAL_SOURCES] != null;
+}
+
+/**
+ * The features with no other directional lines than those in `kept`, and of an
+ * entry nothing but the line that is read: what nobody draws, such as the
+ * property of a Parkplatz, must not be refused either.
+ */
+function withDirectional(
+  features: readonly ModelFeature[],
+  kept: readonly DirectionalSource[],
+): ModelFeature[] {
+  const entries = new Set(kept.map(({ entry }) => entry));
+  return features.map((feature) => {
+    if (!listsDirectionalSources(feature)) return feature;
+    const listed = directionalSources(feature) ?? [];
+    return {
+      ...feature,
+      properties: {
+        ...feature.properties,
+        [PROP_DIRECTIONAL_SOURCES]: lineEntries(
+          listed.filter(({ entry }) => entries.has(entry)),
+        ),
+      },
+    };
+  });
+}
+
+/** Entries that state these lines and nothing else. */
+function lineEntries(lines: readonly DirectionalSource[]) {
+  return lines.map(({ line }) => ({ centerline: line }));
+}
+
+/** The lines the transform takes, found by halving: one bad one is usual. */
+async function projectableLines(
+  transform: CoordinateTransform,
+  crs: string,
+  lines: readonly DirectionalSource[],
+): Promise<readonly DirectionalSource[]> {
+  if (lines.length === 0) return [];
+  const road: ModelFeature = {
+    id: "lines",
+    kind: "source",
+    sourceType: "line",
+    properties: { [PROP_DIRECTIONAL_SOURCES]: lineEntries(lines) },
+    geometry: { type: "LineString", coordinates: [] },
+  };
+  try {
+    await projectWorkspace(
+      transform,
+      { features: [road], receivers: [], calcArea: null, crs },
+      DISPLAY_CRS,
+    );
+    return lines;
+  } catch (error) {
+    if (!isTransformRefusal(error)) throw error;
+    if (lines.length === 1) return [];
+    const half = Math.ceil(lines.length / 2);
+    const parts = await Promise.all([
+      projectableLines(transform, crs, lines.slice(0, half)),
+      projectableLines(transform, crs, lines.slice(half)),
+    ]);
+    return parts.flat();
+  }
+}
 
 /**
  * The store's model in {@link DISPLAY_CRS}.
@@ -93,11 +209,12 @@ export function useDisplayModel(): DisplayModel {
     const transform: CoordinateTransform = (req) =>
       backend.transformCoordinates(req);
 
-    void projectWorkspace(
-      transform,
-      { features, receivers, calcArea, crs },
-      DISPLAY_CRS,
-    ).then(
+    void projectForDisplay(transform, {
+      features,
+      receivers,
+      calcArea,
+      crs,
+    }).then(
       (model) => {
         if (requestRef.current !== request) return;
         setProjected({

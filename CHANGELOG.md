@@ -27,6 +27,12 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   Levels of earlier browser runs do not change; a rerun over a terrain gives others.
   The coordinate system is read from the file and selected when the file names one. Picking another
   one stays possible and shows a warning. A file over 50 MB is refused when it is chosen.
+- The map draws a road's `rls19_directional_sources`, the lines an RLS-19 run computes instead of the
+  road's own. They are dashed and thinner than the road, belong to the sources' layer toggle, and are
+  highlighted with their road; a click on one opens it. Zooming to the model or to such a road takes
+  them in, and so does the box the LGLN import takes from the model. They cannot be edited on the map:
+  the road's editor says so, and warns after a change of the road's own line that they stayed where
+  they were.
 - The app checks the model with the Go validator that decides what a save accepts, run in the
   browser as the WASM kernel's `validateModel`, in API and browser mode. The editor and the import
   preview now also report what only a save or `aconiq validate` reported before, such as unclosed
@@ -369,6 +375,20 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- The map highlights a selected feature, and opens it on a click, whatever its id is. Both worked only
+  for an id that is a whole number, and the click also where the file repeats the id in
+  `properties.id`; otherwise a click opened nothing and a feature picked from the list was not marked.
+- Selecting a feature in the map's select mode is no longer an edit. It wrote an undo step in a WGS84
+  model at once, and in a metric one when the selection was cleared, moving the feature by up to a
+  tenth of a millimetre.
+- **Browser mode counts the columns and rows of an automatic receiver grid as `aconiq run` does.** The
+  CLI adds the spacing up again and again and keeps a position up to 1e-9 m past the edge; the browser
+  divided the extent by the spacing, which comes out one apart now and then. A new browser run can
+  therefore have a row or a column more than an older one, for any road, when the padded extent is a
+  multiple of the spacing or a hair short of it: rarely at whole metres, more often at a spacing such
+  as 0.1 m. At one such as 0.3 or 2.3 m it can also have one less. With another number of columns a
+  receiver id names another place. The level at a given point does not change, and neither do stored
+  runs or `aconiq run`. The run dialog previews the same count.
 - **numeric** **Browser mode lays the automatic receiver grid where `aconiq run` lays it for roads with
   a `lane_count` of 2 or more.** An RLS-19 run moves such a road to the right of its drawn line; the
   CLI laid its grid around the moved line, browser mode around the drawn one. Both now use the moved

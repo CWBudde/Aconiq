@@ -16,12 +16,13 @@ import { PROP_ACOUSTICS_REVIEWED } from "@/model/source-acoustics";
  *
  * Layer ordering (bottom to top):
  *   basemap → result raster → result contours → calc area → buildings →
- *   barriers → review flags → sources → receivers → result receivers →
- *   focus flash
+ *   barriers → review flags → directional lines → sources → receivers →
+ *   result receivers → focus flash
  *
  * The review flags sit directly under the sources they belong to, so a flagged
- * road reads as a red line on a violet casing rather than as a violet line. The
- * focus flash is on top of everything and is added lazily by `feature-focus.tsx`
+ * road reads as a red line on a violet casing rather than as a violet line, and
+ * the directional lines under their road, which keeps the click where the two
+ * meet. The focus flash is on top of everything and is added lazily by `feature-focus.tsx`
  * rather than in that one pass — see {@link FLASH_LAYERS}.
  *
  * Everything but the result raster gets that order from the order it is added
@@ -39,6 +40,8 @@ export const SOURCE_IDS = {
   barriers: "model-barriers",
   groundZones: "model-ground-zones",
   sources: "model-sources",
+  /** One feature per road that has directional lines, under the road's id. */
+  directionalLines: "model-directional-lines",
   receivers: "model-receivers",
   calcArea: "calc-area",
   resultReceivers: "result-receivers",
@@ -59,6 +62,7 @@ export const LAYER_IDS = {
   sourcesPoint: "sources-point",
   sourcesLine: "sources-line",
   sourcesArea: "sources-area-fill",
+  sourcesDirectionalLine: "sources-directional-line",
   sourcesReviewLine: "sources-review-line",
   sourcesReviewPoint: "sources-review-point",
   sourcesProposedLine: "sources-proposed-line",
@@ -307,6 +311,36 @@ export const SOURCE_LAYERS: LayerSpecification[] = [
         SELECTION_COLOR,
         "#ffffff",
       ],
+    },
+  },
+];
+
+/**
+ * The lines an RLS-19 run computes instead of a road's own, drawn where the
+ * model has them (`drawnDirectionalLines`): thinner than the road and
+ * dashed, so that the two are told apart without their colour, which says that
+ * both are the same source.
+ */
+export const DIRECTIONAL_LINE_LAYERS: LayerSpecification[] = [
+  {
+    id: LAYER_IDS.sourcesDirectionalLine,
+    type: "line",
+    source: SOURCE_IDS.directionalLines,
+    paint: {
+      "line-color": [
+        "case",
+        ["boolean", ["feature-state", SELECTED_STATE_KEY], false],
+        SELECTION_COLOR,
+        "#e63946",
+      ],
+      "line-width": [
+        "case",
+        ["boolean", ["feature-state", SELECTED_STATE_KEY], false],
+        3,
+        2,
+      ],
+      "line-opacity": ["case", REJECTED_SOURCE, REJECTED_OPACITY, 1],
+      "line-dasharray": [4, 2.5],
     },
   },
 ];
@@ -583,6 +617,7 @@ export const MODEL_LAYER_GROUPS: LayerGroup[] = [
     label: m.label_sources,
     layerIds: [
       LAYER_IDS.sourcesArea,
+      LAYER_IDS.sourcesDirectionalLine,
       LAYER_IDS.sourcesLine,
       LAYER_IDS.sourcesPoint,
     ],

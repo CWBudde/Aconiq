@@ -410,3 +410,60 @@ test.describe("The result raster and its contours", () => {
     ).toEqual([]);
   });
 });
+
+test.describe("Directional lines on the map", () => {
+  // jsdom draws nothing: that MapLibre takes the lines, brings them into view
+  // and names their road in a click, for an id that is no number, shows here.
+  test("a click on one opens its road", async ({ page }) => {
+    await useLocale(page, "en");
+    await page.goto(appPath("/import"));
+    await waitForPage(page);
+
+    // The one drawn in the middle of all three is a directional line, its
+    // coordinates are text, and the road itself lies 60 m south of it.
+    const line = (y: number) => [
+      [10.5, y],
+      [10.503, y],
+    ];
+    await page.setInputFiles('input[type="file"]', {
+      name: "directional.geojson",
+      mimeType: "application/geo+json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              id: "ring-road",
+              properties: {
+                kind: "source",
+                source_type: "line",
+                rls19_directional_sources: [
+                  { centerline: line(51.5).map((p) => p.map(String)) },
+                  "no entry",
+                  { centerline: line(51.5006) },
+                ],
+              },
+              geometry: { type: "LineString", coordinates: line(51.4994) },
+            },
+          ],
+        }),
+      ),
+    });
+    await page.getByRole("button", { name: /^Import \d+ /i }).click();
+    await navLink(page, message("en", "nav_model")).click();
+    await waitForPage(page);
+
+    const canvas = page.locator("canvas.maplibregl-canvas");
+    const editor = page.getByRole("dialog");
+    await expect(async () => {
+      await canvas.click({ timeout: 1000 });
+      await expect(editor).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 30_000 });
+
+    await expect(editor.getByText("ring-road")).toBeVisible();
+    await expect(
+      editor.getByText(message("en", "msg_directional_lines_note")),
+    ).toBeVisible();
+  });
+});

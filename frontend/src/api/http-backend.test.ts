@@ -5,6 +5,7 @@ import {
   ERROR_CODE_NOT_FOUND,
   asAPIRequestError,
   isSourceReviewRefusal,
+  isTransformRefusal,
 } from "./api-error";
 import type {
   ModelResponse,
@@ -526,6 +527,29 @@ describe("httpBackend.transformCoordinates", () => {
     // `aconiq run` prints for the same site.
     expect(apiError?.message).toContain("is geographic");
     expect(apiError?.hint).toContain("zones 31 to 34");
+    expect(isTransformRefusal(error)).toBe(true);
+  });
+
+  it("does not read a failure to ask as a refused projection", async () => {
+    const ask = () =>
+      httpBackend
+        .transformCoordinates({
+          source_crs: "EPSG:25832",
+          target_crs: "EPSG:4326",
+          coordinates: [550000, 5800000],
+        })
+        .then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+
+    stubFetch(jsonResponse(envelope("internal_error", "restarting"), 500));
+    expect(isTransformRefusal(await ask())).toBe(false);
+
+    vi.stubGlobal("fetch", () =>
+      Promise.reject(new TypeError("Failed to fetch")),
+    );
+    expect(isTransformRefusal(await ask())).toBe(false);
   });
 });
 

@@ -430,9 +430,9 @@ geometry conventions from feature properties.
 - The coordinates of directional sources are in the project CRS, like the
   feature's geometry. An RLS-19 run computes these lines instead of that
   geometry, in the CLI and in browser mode, and lays its automatic receiver grid
-  over them. The app's map draws the feature's geometry only, and the editor
-  cannot change the directional lines: moving the road on the map leaves them
-  where they are.
+  over them. The app's map draws both, these lines dashed and without the
+  offset `lane_count` gives them, and cannot change them: moving the road on
+  the map leaves them where they are.
 - If directional sources would resolve to different `surface_type` values, the
   input must already be harmonized to a single shared surface choice that
   reflects the larger per-direction correction.

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type maplibregl from "maplibre-gl";
+import { drawnDirectionalLines } from "@/model/directional-sources";
 import { useMap } from "./use-map";
 import type { DisplayModel } from "./display-model";
 import { type Bounds, computeGeometryBounds, toLngLatBounds } from "./extent";
@@ -81,8 +82,8 @@ export function FeatureFocus({ display, request }: FeatureFocusProps): null {
 
     servedRef.current = request;
 
-    const geometry = focusGeometry(request.featureId, display);
-    if (!geometry) {
+    const geometries = focusGeometries(request.featureId, display);
+    if (geometries.length === 0) {
       // Ready, and the id still names nothing drawn: the feature does not
       // exist. Served above, so this is not retried on every reprojection.
       console.warn(
@@ -91,7 +92,9 @@ export function FeatureFocus({ display, request }: FeatureFocusProps): null {
       return;
     }
 
-    const bounds = computeGeometryBounds(geometry.coordinates);
+    const bounds = computeGeometryBounds(
+      geometries.map(({ coordinates }) => coordinates),
+    );
     if (!bounds) return;
 
     const lngLat = toLngLatBounds(padDegenerate(bounds));
@@ -119,7 +122,7 @@ export function FeatureFocus({ display, request }: FeatureFocusProps): null {
       console.error("FeatureFocus: could not move the view", error);
     }
 
-    flash(map, geometry, timersRef, duration, reduced);
+    flash(map, geometries, timersRef, duration, reduced);
   }, [map, request, display]);
 
   // Covers unmount and the map being rebuilt under a basemap switch: a timer
@@ -141,20 +144,31 @@ export function FeatureFocus({ display, request }: FeatureFocusProps): null {
   return null;
 }
 
-/** The geometry behind an id, looked up the way `selectionTarget` looks up its source. */
-function focusGeometry(
+interface DrawnGeometry {
+  type: string;
+  coordinates: unknown;
+}
+
+/**
+ * What the map draws for an id, looked up the way `selectionTargets` looks up
+ * its sources: one geometry, and a road's directional lines with it.
+ */
+function focusGeometries(
   featureId: string,
   display: DisplayModel,
-): { type: string; coordinates: unknown } | null {
-  if (display.status !== "ready") return null;
+): DrawnGeometry[] {
+  if (display.status !== "ready") return [];
 
   const feature = display.features.find((f) => f.id === featureId);
-  if (feature) return feature.geometry;
+  if (feature) {
+    const lines = drawnDirectionalLines(feature);
+    return lines.length === 0
+      ? [feature.geometry]
+      : [feature.geometry, { type: "MultiLineString", coordinates: lines }];
+  }
 
   const receiver = display.receivers.find((r) => r.id === featureId);
-  if (receiver) return receiver.geometry;
-
-  return null;
+  return receiver ? [receiver.geometry] : [];
 }
 
 /**
@@ -193,7 +207,7 @@ function padDegenerate(bounds: Bounds): Bounds {
  */
 function flash(
   map: maplibregl.Map,
-  geometry: { type: string; coordinates: unknown },
+  geometries: DrawnGeometry[],
   timersRef: { current: number[] },
   cameraDuration: number,
   reduced: boolean,
@@ -212,13 +226,11 @@ function flash(
   const shown = withMap("show the focus halo", () => {
     setFlashData(map, {
       type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          properties: {},
-          geometry: geometry as unknown as GeoJSON.Geometry,
-        },
-      ],
+      features: geometries.map((geometry) => ({
+        type: "Feature",
+        properties: {},
+        geometry: geometry as unknown as GeoJSON.Geometry,
+      })),
     });
     for (const [layerId, property] of FLASH_OPACITY_PROPERTIES) {
       map.setPaintProperty(layerId, `${property}-transition`, {

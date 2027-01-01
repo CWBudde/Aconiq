@@ -105,6 +105,7 @@ function eventSourceId(event: unknown): unknown {
 const MODEL_LAYERS = [
   LAYER_IDS.sourcesPoint,
   LAYER_IDS.sourcesLine,
+  LAYER_IDS.sourcesDirectionalLine,
   LAYER_IDS.sourcesArea,
   LAYER_IDS.buildingsFill,
   LAYER_IDS.barrierLine,

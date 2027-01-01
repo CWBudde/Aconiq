@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 
 import { getNodeKernel, kernelSkipReason } from "@/wasm/kernel-node";
 import { projectWorkspace } from "@/model/compute-crs";
+import { drawnDirectionalLines } from "@/model/directional-sources";
 import type { ModelFeature } from "@/model/types";
 import { DISPLAY_CRS } from "./display-model";
 
@@ -78,6 +79,54 @@ describe.skipIf(skipReason !== null)("display projection vs. PROJ", () => {
       expect(coordinates[0]).toBeCloseTo(entry.lon, 7);
       expect(coordinates[1]).toBeCloseTo(entry.lat, 7);
     }
+  });
+
+  it("moves a road's directional lines with it, text or not", async () => {
+    const kernel = await getNodeKernel();
+    const [from, to] = metricCases();
+    if (!from || !to) throw new Error("two EPSG:25832 cases are needed");
+
+    const projected = await projectWorkspace(
+      (req) => kernel.transform(req),
+      {
+        features: [
+          {
+            id: "road",
+            kind: "source",
+            sourceType: "line",
+            properties: {
+              rls19_directional_sources: [
+                {
+                  centerline: [
+                    [from.easting, from.northing],
+                    [String(to.easting), String(to.northing)],
+                  ],
+                },
+              ],
+            },
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [from.easting, from.northing],
+                [from.easting + 100, from.northing],
+              ],
+            },
+          },
+        ],
+        receivers: [],
+        calcArea: null,
+        crs: "EPSG:25832",
+      },
+      DISPLAY_CRS,
+    );
+
+    const [road] = projected.features;
+    if (!road) throw new Error("the road was not projected");
+    const [line] = drawnDirectionalLines(road);
+    expect(line?.[0]?.[0]).toBeCloseTo(from.lon, 7);
+    expect(line?.[0]?.[1]).toBeCloseTo(from.lat, 7);
+    expect(line?.[1]?.[0]).toBeCloseTo(to.lon, 7);
+    expect(line?.[1]?.[1]).toBeCloseTo(to.lat, 7);
   });
 
   it("would fail if source and target were swapped", async () => {

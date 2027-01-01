@@ -29,6 +29,12 @@ export const ERROR_CODE_NOT_FOUND = "not_found";
 export const ERROR_CODE_BAD_REQUEST = "bad_request";
 
 /**
+ * A site or a pair of CRS the projector does not cover. Mirrors
+ * `errorCodeCRSNotProjectable` in the transform handler.
+ */
+export const ERROR_CODE_CRS_NOT_PROJECTABLE = "crs_not_projectable";
+
+/**
  * The project loaded but holds no model yet. Mirrors `errorCodeModelNotFound`
  * in `backend/internal/api/httpv1/handler.go`, which answers 404 with it.
  *
@@ -110,6 +116,33 @@ export function isSourceReviewRefusal(
   error: unknown,
 ): error is SourceReviewRefusal {
   return error instanceof Error && error.name === "SourceReviewRefusal";
+}
+
+/**
+ * The kernel's own refusal of a projection, in its words: a CRS it does not
+ * know, or a coordinate that has no place in the target. Browser mode's
+ * counterpart to the envelope `POST /api/v1/transform` refuses with; ask
+ * {@link isTransformRefusal}, which knows both.
+ */
+export class TransformRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TransformRefusal";
+  }
+}
+
+/**
+ * Whether `error` says that these coordinates cannot be projected, and not
+ * that nobody could be asked: a dropped connection, a failing server and a
+ * lost Worker say nothing about a coordinate.
+ */
+export function isTransformRefusal(error: unknown): boolean {
+  const code = asAPIRequestError(error)?.code;
+  return (
+    error instanceof TransformRefusal ||
+    code === ERROR_CODE_BAD_REQUEST ||
+    code === ERROR_CODE_CRS_NOT_PROJECTABLE
+  );
 }
 
 /**

@@ -429,6 +429,24 @@ async function loadedMap(
 
 const POINTER = { point: { x: 10, y: 10 } };
 
+describe("MapView directional lines", () => {
+  it("takes a click on one for a click on its road", async () => {
+    const onFeatureClick = vi.fn();
+    const map = await loadedMap(
+      { onFeatureClick },
+      { [LAYER_IDS.sourcesDirectionalLine]: [hit("road-1")] },
+    );
+
+    act(() => {
+      map.fire("mousemove", POINTER);
+      map.fire("click", POINTER);
+    });
+
+    expect(onFeatureClick.mock.calls[0]?.[0]).toEqual([hit("road-1")]);
+    expect(map.getCanvas().style.cursor).toBe("pointer");
+  });
+});
+
 describe("MapView result receivers", () => {
   /*
    * A receiver drawn by `ResultLayers` is a click target like any model

@@ -672,8 +672,8 @@ describe("replaceBuildingsInBBox", () => {
   });
 });
 
-// Neither the map nor the editor shows a road's directional lines, so an edit
-// that lost one would go unseen until the next run.
+// Nothing in the app edits a road's directional lines, and the map only draws
+// them: no edit of the road may change what a run computes them from.
 describe("directional sources nobody edits", () => {
   const properties = {
     rls19_directional_sources: [
@@ -736,6 +736,9 @@ describe("directional sources nobody edits", () => {
       ],
     });
     expect(saved()).toMatchObject(properties);
+    expect(JSON.stringify(saved()?.["rls19_directional_sources"])).toBe(
+      JSON.stringify(properties.rls19_directional_sources),
+    );
 
     useModelStore.getState().undo();
     useModelStore.getState().undo();

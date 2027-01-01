@@ -9,7 +9,7 @@ import { MapContext } from "./use-map";
 import { useDisplayModel } from "./display-model";
 import { ModelLayers } from "./model-layers";
 import { useMapStore } from "./map-store";
-import { LAYER_IDS, SOURCE_IDS } from "./layers";
+import { LAYER_IDS, MODEL_LAYER_GROUPS, SOURCE_IDS } from "./layers";
 
 /**
  * What the map does with a model it cannot draw in the CRS the model is in.
@@ -65,7 +65,7 @@ vi.mock("@/api/backend", () => ({
  * silently clamped view, it is an exception out of the caller's effect.
  */
 class FakeMap {
-  readonly sources = new Map<string, { data: unknown }>();
+  readonly sources = new Map<string, { data: unknown; promoteId?: string }>();
   readonly layers = new Set<string>();
   /** Add order, which a Set does not keep — the z-order is the paint order. */
   readonly layerOrder: string[] = [];
@@ -89,8 +89,8 @@ class FakeMap {
     };
   }
 
-  addSource(id: string, source: { data: unknown }) {
-    this.sources.set(id, { data: source.data });
+  addSource(id: string, source: { data: unknown; promoteId?: string }) {
+    this.sources.set(id, { ...source });
   }
 
   getLayer(id: string) {
@@ -550,6 +550,27 @@ describe("ModelLayers selection", () => {
     expect(selectionState(map, SOURCE_IDS.receivers, "R1")).toBe(true);
   });
 
+  it("has MapLibre find a feature by its id, text or not", () => {
+    // MapLibre keeps no GeoJSON id it cannot read as an integer: "road-1" was
+    // neither highlighted nor named in a click. A promoted property is kept.
+    loadWGS84();
+    const map = new FakeMap();
+
+    renderLayers(map, "road");
+
+    for (const [source, ids] of [
+      [SOURCE_IDS.sources, ["road"]],
+      [SOURCE_IDS.buildings, ["bld-1"]],
+      [SOURCE_IDS.receivers, ["R1"]],
+    ] as const) {
+      expect(map.sources.get(source)?.promoteId).toBe("id");
+      expect(
+        drawn(map, source).features.map((f) => f.properties?.["id"] as string),
+      ).toEqual(ids);
+    }
+    expect(useModelStore.getState().features[0]?.properties).toBeUndefined();
+  });
+
   it("moves the mark rather than leaving two features highlighted", () => {
     loadWGS84();
     const map = new FakeMap();
@@ -608,5 +629,177 @@ describe("ModelLayers selection", () => {
     await waitFor(() => {
       expect(selectionState(map, SOURCE_IDS.sources, "road")).toBe(true);
     });
+  });
+});
+
+describe("ModelLayers directional lines", () => {
+  const LINES = [
+    {
+      centerline: [
+        [10, 50.9],
+        [10.01, 50.9],
+      ],
+    },
+    "no entry",
+    {
+      centerline: [
+        ["10.01", "51.2"],
+        ["10", "51.2"],
+      ],
+    },
+  ];
+  const DRAWN = [
+    [
+      [10, 50.9],
+      [10.01, 50.9],
+    ],
+    [
+      [10.01, 51.2],
+      [10, 51.2],
+    ],
+  ];
+  const ROAD: ModelFeature = {
+    ...WGS84_FEATURE,
+    properties: { rls19_directional_sources: LINES, review_status: "rejected" },
+  };
+  const PLAIN: ModelFeature = { ...WGS84_FEATURE, id: "plain" };
+
+  function load(features: ModelFeature[], crs = "EPSG:4326") {
+    useModelStore
+      .getState()
+      .loadModel({ features, receivers: [], calcArea: null, crs });
+  }
+
+  it("are one feature per road, and change nothing of the road's own", () => {
+    load([ROAD, PLAIN]);
+    const map = new FakeMap();
+
+    renderLayers(map);
+
+    expect(map.sources.get(SOURCE_IDS.directionalLines)?.promoteId).toBe("id");
+    expect(drawn(map, SOURCE_IDS.directionalLines).features).toEqual([
+      {
+        type: "Feature",
+        id: "road",
+        properties: { id: "road", review_status: "rejected" },
+        geometry: { type: "MultiLineString", coordinates: DRAWN },
+      },
+    ]);
+    expect(
+      drawn(map, SOURCE_IDS.sources).features.map((f) => f.geometry),
+    ).toEqual([ROAD.geometry, PLAIN.geometry]);
+  });
+
+  it("are drawn where a metric model has them", async () => {
+    load(
+      [
+        {
+          ...METRIC_FEATURE,
+          properties: {
+            rls19_directional_sources: [
+              null,
+              {
+                coordinates: [
+                  [667000, 5643000],
+                  ["667100", "5643100"],
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      "EPSG:25832",
+    );
+    const map = new FakeMap();
+
+    renderLayers(map);
+
+    await waitFor(() => {
+      expect(drawn(map, SOURCE_IDS.directionalLines).features).toHaveLength(1);
+    });
+    expect(
+      drawn(map, SOURCE_IDS.directionalLines).features[0]?.geometry,
+    ).toEqual({
+      type: "MultiLineString",
+      coordinates: [
+        [
+          [6.67, 56.43],
+          [6.671, 56.431],
+        ],
+      ],
+    });
+  });
+
+  it("come into view with the model", () => {
+    load([ROAD]);
+    const map = new FakeMap();
+
+    renderLayers(map);
+
+    expect(map.fitBoundsCalls).toEqual([
+      [
+        [10, 50.9],
+        [10.01, 51.2],
+      ],
+    ]);
+  });
+
+  it("are highlighted with their road, and only then", () => {
+    load([ROAD, PLAIN]);
+    const map = new FakeMap();
+    const { rerender } = renderLayers(map, "road");
+    const show = (id: string | null) => {
+      rerender(
+        <MapContext value={map as unknown as MapLibreMap}>
+          <Harness selectedFeatureId={id} />
+        </MapContext>,
+      );
+    };
+    const marks = () =>
+      [SOURCE_IDS.sources, SOURCE_IDS.directionalLines].map((source) =>
+        selectionState(map, source, "road"),
+      );
+
+    expect(marks()).toEqual([true, true]);
+
+    show("plain");
+    expect(marks()).toEqual([undefined, undefined]);
+    // No state is left for lines that are not there.
+    expect(map.featureStates.has(`${SOURCE_IDS.directionalLines}/plain`)).toBe(
+      false,
+    );
+
+    show("road");
+    expect(marks()).toEqual([true, true]);
+    show(null);
+    expect(marks()).toEqual([undefined, undefined]);
+  });
+
+  it("are hidden and shown with the sources", () => {
+    const sources = MODEL_LAYER_GROUPS.find((group) => group.id === "sources");
+    expect(sources?.layerIds).toContain(LAYER_IDS.sourcesDirectionalLine);
+
+    // As the layers come back after a basemap switch.
+    useMapStore.setState({ layerVisibility: { sources: false } });
+    load([ROAD]);
+    const map = new FakeMap();
+    renderLayers(map);
+    expect(
+      map.layout.get(`${LAYER_IDS.sourcesDirectionalLine}/visibility`),
+    ).toBe("none");
+  });
+
+  it("lie under the road's own line", () => {
+    load([ROAD]);
+    const map = new FakeMap();
+    renderLayers(map);
+
+    const at = (id: string) => map.layerOrder.indexOf(id);
+    expect(at(LAYER_IDS.sourcesDirectionalLine)).toBeGreaterThan(
+      at(LAYER_IDS.sourcesProposedPoint),
+    );
+    expect(at(LAYER_IDS.sourcesDirectionalLine)).toBeLessThan(
+      at(LAYER_IDS.sourcesArea),
+    );
   });
 });

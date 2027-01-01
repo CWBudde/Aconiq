@@ -1249,6 +1249,39 @@ describe("MapPage", () => {
       });
     });
 
+    it.each(["EPSG:4326", "EPSG:25832"])(
+      "writes nothing when a feature in %s is only selected",
+      async (crs) => {
+        // Terra-draw reports a change for the selection too: it keeps
+        // `selected` among the feature's properties.
+        useModelStore.getState().loadModel({
+          features: [source],
+          receivers: [],
+          calcArea: null,
+          crs,
+        });
+        const loaded = useModelStore.getState().features;
+        renderPageAt("/model?select=src-1");
+        armSelect();
+        await waitFor(() => {
+          expect(draw.instance?.selectFeature).toHaveBeenCalled();
+        });
+
+        const asked = projection.requests.length;
+        act(() => {
+          draw.instance?.emit("change", ["src-1"], "update");
+          draw.instance?.emit("deselect", "src-1");
+        });
+        await act(async () => {
+          await Promise.resolve();
+        });
+
+        expect(projection.requests).toHaveLength(asked);
+        expect(useModelStore.getState().features).toBe(loaded);
+        expect(useModelStore.getState().canUndo).toBe(false);
+      },
+    );
+
     it("starts a new undo step for a second drag of the same feature", async () => {
       // The stack cannot see that a gesture ended: a second drag carries the
       // same key and looks like a continuation. `sealHistory` on deselect is

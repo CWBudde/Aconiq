@@ -2297,19 +2297,25 @@ before the pages they protect are cut apart.
 - [x] **Browser mode computes `rls19_directional_sources`** (#201), with the CLI's levels, zone and
       automatic grid, which covers those lines and not the road's own. The parity fixture is
       `road_directional`.
-- [ ] The map neither draws nor edits directional lines. It zooms to the road's own line, so a run's
-      raster can lie beside what is drawn, and moving the road leaves them where they are.
+- [x] **The map draws directional lines** (#203), dashed, read-only and where the model has them, so
+      without the offset `lane_count` gives them. Framing a road or the model takes them in, and the
+      editor says that an RLS-19 run computes them and warns once the road was moved without them.
+      One constraint stays live: MapLibre keeps a GeoJSON `id` only if it is an integer, so a model
+      source on the map promotes the id from a property (`ID_PROPERTY`); without it a highlight
+      paints nothing and a click names nothing.
+- [ ] Directional lines cannot be edited in the app, and moving their road does not move them.
+- [ ] Most imported features cannot be reshaped on the map: terra-draw takes only ids of 36
+      characters, those the app gives to what is drawn in it, and nothing says so. An `idStrategy` in
+      `use-draw.ts` would make every imported road and building draggable at once.
 - [x] **Both modes lay the same automatic grid for a road with `lane_count`** (#202). The browser run and
       the run dialog's preview take the extent from `modules.rls19GridPoints`, where `aconiq run`
       collects its grid's points, so the receivers of older browser runs of such roads are others. One
       constraint stays live: the preview also covers a model the run still refuses, read by
       `RLS19DraftSourceExtent`, which has to equal the run's extent for every model the run accepts.
       The import page's hint whether a terrain lies under the model still goes by the lines as drawn.
-- [ ] The browser counts an automatic grid's cells without the CLI's step rule (`gridShape`;
-      `geo.GridReceiverSet.Generate` adds the spacing up again and again and allows 1e-9 m). An
-      extent less than that short of a multiple of the spacing gets a row or column less than in
-      `aconiq run`. It concerns every automatic grid, lanes or not, and no random extent in
-      centimetres showed it.
+- [x] **The browser counts an automatic grid's cells as the CLI lays them** (#203), by adding the
+      spacing up with the same 1e-9 m of tolerance. `grid_cells.golden.json`, written by Go and read
+      by the frontend, fails when either side changes its rule.
 - [x] **Browser mode stores one IndexedDB record per run** (#192), with its raster in the same
       transaction, so nothing can be orphaned. Two constraints stay live. Chromium charges a write
       against the space that was free _before_ its transaction, so whatever is deleted to make room

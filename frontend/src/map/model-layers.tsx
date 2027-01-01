@@ -1,7 +1,13 @@
 import { useEffect, useRef } from "react";
 import type maplibregl from "maplibre-gl";
 import { useMap } from "./use-map";
-import type { CalcArea, ModelFeature, ModelReceiver } from "@/model/types";
+import type {
+  CalcArea,
+  GeoJSONFeatureCollection,
+  ModelFeature,
+  ModelReceiver,
+} from "@/model/types";
+import { drawnDirectionalLines } from "@/model/directional-sources";
 import { featuresToSourceGroups, receiversToGeoJSON } from "@/model/to-geojson";
 import { computeWorkspaceBounds, toLngLatBounds } from "./extent";
 import type { DisplayModel } from "./display-model";
@@ -13,12 +19,33 @@ import {
   GROUND_ZONE_LAYERS,
   BARRIER_LAYERS,
   SOURCE_LAYERS,
+  DIRECTIONAL_LINE_LAYERS,
   REVIEW_LAYERS,
   RECEIVER_LAYERS,
   CALC_AREA_LAYERS,
   MODEL_LAYER_GROUPS,
 } from "./layers";
 import { useMapStore } from "./map-store";
+
+/**
+ * The property MapLibre takes a model feature's id from. It keeps a GeoJSON
+ * `id` only as an integer, and most ids here are text: a feature state written
+ * for one would paint nothing, and a click on it would name nothing.
+ */
+const ID_PROPERTY = "id";
+
+/** The collection with each feature's id where {@link ID_PROPERTY} names it. */
+function withIdProperty(
+  collection: GeoJSONFeatureCollection,
+): GeoJSONFeatureCollection {
+  return {
+    ...collection,
+    features: collection.features.map((feature) => ({
+      ...feature,
+      properties: { ...feature.properties, [ID_PROPERTY]: feature.id },
+    })),
+  };
+}
 
 const EMPTY_COLLECTION: GeoJSON.FeatureCollection = {
   type: "FeatureCollection",
@@ -86,11 +113,12 @@ export function ModelLayers({
 
     const entries = [
       [SOURCE_IDS.calcArea, calcAreaGeoJSON],
-      [SOURCE_IDS.groundZones, groups.groundZones],
-      [SOURCE_IDS.buildings, groups.buildings],
-      [SOURCE_IDS.barriers, groups.barriers],
-      [SOURCE_IDS.sources, groups.sources],
-      [SOURCE_IDS.receivers, receiversToGeoJSON(receivers)],
+      [SOURCE_IDS.groundZones, withIdProperty(groups.groundZones)],
+      [SOURCE_IDS.buildings, withIdProperty(groups.buildings)],
+      [SOURCE_IDS.barriers, withIdProperty(groups.barriers)],
+      [SOURCE_IDS.directionalLines, directionalLinesToGeoJSON(features)],
+      [SOURCE_IDS.sources, withIdProperty(groups.sources)],
+      [SOURCE_IDS.receivers, withIdProperty(receiversToGeoJSON(receivers))],
     ] as const;
 
     for (const [sourceId, data] of entries) {
@@ -104,6 +132,7 @@ export function ModelLayers({
           map.addSource(sourceId, {
             type: "geojson",
             data: data as unknown as GeoJSON.GeoJSON,
+            promoteId: ID_PROPERTY,
           });
         }
       } catch (error) {
@@ -130,6 +159,7 @@ export function ModelLayers({
       // Under the sources, so a flagged road reads as a red line on a violet
       // casing rather than as a violet line.
       ...REVIEW_LAYERS,
+      ...DIRECTIONAL_LINE_LAYERS,
       ...SOURCE_LAYERS,
       ...RECEIVER_LAYERS,
     ];
@@ -200,35 +230,40 @@ interface SelectionTarget {
 }
 
 /**
- * The (source, id) pair MapLibre needs, or null when the id names nothing that
- * is currently drawn.
+ * The (source, id) pairs MapLibre needs: one, a second for a road's directional
+ * lines, and none when the id names nothing that is currently drawn.
  *
- * Null covers more than a typo: a feature the editor is open on is not drawn
+ * None covers more than a typo: a feature the editor is open on is not drawn
  * while the display model is projecting, and a selected feature can be deleted
  * out from under the panel. Both must clear the highlight rather than leave a
  * state key on a feature that no longer exists — `setFeatureState` stores the
  * state whether or not the feature is there, so a stale write comes back as a
  * highlight on whatever id is reused next.
  */
-function selectionTarget(
+function selectionTargets(
   selectedFeatureId: string | null,
   features: ModelFeature[],
   receivers: ModelReceiver[],
-): SelectionTarget | null {
-  if (selectedFeatureId == null || selectedFeatureId === "") return null;
+): SelectionTarget[] {
+  if (selectedFeatureId == null || selectedFeatureId === "") return [];
 
   const feature = features.find((f) => f.id === selectedFeatureId);
   if (feature) {
     const source = SOURCE_ID_FOR_KIND[feature.kind];
-    return source === null ? null : { source, id: feature.id };
+    if (source === null) return [];
+    const targets = [{ source, id: feature.id }];
+    if (drawnDirectionalLines(feature).length > 0) {
+      targets.push({ source: SOURCE_IDS.directionalLines, id: feature.id });
+    }
+    return targets;
   }
 
   const receiver = receivers.find((r) => r.id === selectedFeatureId);
   if (receiver) {
-    return { source: SOURCE_IDS.receivers, id: receiver.id };
+    return [{ source: SOURCE_IDS.receivers, id: receiver.id }];
   }
 
-  return null;
+  return [];
 }
 
 /**
@@ -239,9 +274,9 @@ function selectionTarget(
  * writes `feature-state` and never a model property, which is also why it
  * survives an undo of the edit the panel is making.
  *
- * `to-geojson.ts` puts the model id on the emitted feature's `id` member, which
- * is what makes the pair addressable at all — a GeoJSON source with no feature
- * ids accepts every `setFeatureState` call and paints none of them.
+ * {@link ID_PROPERTY} is what makes the pair addressable at all — a GeoJSON
+ * source with no feature ids accepts every `setFeatureState` call and paints
+ * none of them.
  */
 function useFeatureSelection(
   map: maplibregl.Map | null,
@@ -249,18 +284,18 @@ function useFeatureSelection(
   features: ModelFeature[],
   receivers: ModelReceiver[],
 ): void {
-  const appliedRef = useRef<SelectionTarget | null>(null);
+  const appliedRef = useRef<SelectionTarget[]>([]);
 
   useEffect(() => {
     if (!map) return;
 
-    const target = selectionTarget(selectedFeatureId, features, receivers);
-    const applied = appliedRef.current;
+    const targets = selectionTargets(selectedFeatureId, features, receivers);
 
-    if (
-      applied &&
-      (!target || applied.id !== target.id || applied.source !== target.source)
-    ) {
+    for (const applied of appliedRef.current) {
+      const kept = targets.some(
+        ({ source, id }) => source === applied.source && id === applied.id,
+      );
+      if (kept) continue;
       try {
         map.removeFeatureState(applied, SELECTED_STATE_KEY);
       } catch (error) {
@@ -269,19 +304,19 @@ function useFeatureSelection(
           error,
         );
       }
-      appliedRef.current = null;
     }
+    appliedRef.current = [];
 
-    if (!target) return;
-
-    try {
-      map.setFeatureState(target, { [SELECTED_STATE_KEY]: true });
-      appliedRef.current = target;
-    } catch (error) {
-      console.error(
-        `ModelLayers: could not select "${target.id}" on the map`,
-        error,
-      );
+    for (const target of targets) {
+      try {
+        map.setFeatureState(target, { [SELECTED_STATE_KEY]: true });
+        appliedRef.current.push(target);
+      } catch (error) {
+        console.error(
+          `ModelLayers: could not select "${target.id}" on the map`,
+          error,
+        );
+      }
     }
   }, [map, selectedFeatureId, features, receivers]);
 }
@@ -356,6 +391,32 @@ function isMapStyleReady(map: maplibregl.Map): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The directional lines of the roads that have some, one feature per road under
+ * the road's id: a click on a line names its road, and the road's highlight
+ * reaches all of them.
+ */
+function directionalLinesToGeoJSON(
+  features: ModelFeature[],
+): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: features.flatMap((feature) => {
+      const coordinates = drawnDirectionalLines(feature);
+      if (coordinates.length === 0) return [];
+      return {
+        type: "Feature" as const,
+        id: feature.id,
+        properties: {
+          [ID_PROPERTY]: feature.id,
+          review_status: feature.properties?.["review_status"],
+        },
+        geometry: { type: "MultiLineString" as const, coordinates },
+      };
+    }),
+  };
 }
 
 function calcAreaToGeoJSON(

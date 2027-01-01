@@ -88,6 +88,15 @@ export const DEFAULT_GRID_PADDING_M = 20;
  */
 export const RECEIVER_WARNING_THRESHOLD = 20_000;
 
+/** The most receivers an automatic grid may hold: `geo.MaxGridReceivers`. */
+export const MAX_GRID_RECEIVERS = 250_000;
+
+/**
+ * How far past its maximum an extent still takes a receiver, in metres:
+ * `gridBoundTolerance` in `geo/receivers.go`.
+ */
+const GRID_BOUND_TOLERANCE = 1e-9;
+
 /**
  * Reads a numeric run parameter, falling back where the field is empty or
  * holds something that is not a number.
@@ -210,9 +219,42 @@ export function resolveGridExtent(
   return area ?? sourceExtent;
 }
 
+/** The cells between two bounds by division, as `CellCount` counts them. */
+function quotientCells(min: number, max: number, spacing: number): number {
+  return Math.floor((max - min + GRID_BOUND_TOLERANCE) / spacing) + 1;
+}
+
+/**
+ * The cells between two bounds as `geo.GridReceiverSet.Generate` lays them: the
+ * spacing added up again and again, rounding and all, which a division misses
+ * by one now and then. `null` where the sum stops growing, which never ends.
+ *
+ * Only for bounds {@link quotientCells} counts few cells between. A step is at
+ * least two thirds of the spacing, or nothing, so that bounds the loop too.
+ */
+function steppedCells(
+  min: number,
+  max: number,
+  spacing: number,
+): number | null {
+  const bound = max + GRID_BOUND_TOLERANCE;
+  let cells = 0;
+  for (let at = min; at <= bound; cells++) {
+    const next = at + spacing;
+    if (next === at) return null;
+    at = next;
+  }
+  return cells;
+}
+
 /**
  * The grid an extent produces at a given resolution and padding, or `null`
  * when the resolution cannot describe one.
+ *
+ * It counts the columns and rows `aconiq run` lays. Beyond
+ * {@link MAX_GRID_RECEIVERS}, which neither target computes, it divides: the
+ * run dialog counts on every keystroke, and "0.00001" typed over a whole city
+ * must not walk it.
  *
  * A resolution of zero — a field the user has just cleared, or a `--param 0` —
  * makes the cell count infinite, which as a loop bound freezes the tab. The
@@ -235,8 +277,16 @@ export function gridShape(
   // `Math.max(1, …)`: an extent smaller than one cell, or one turned inside
   // out by a negative padding, still yields the single receiver a run has to
   // have something to compute.
-  const width = Math.max(1, Math.floor((maxX - minX) / resolutionM) + 1);
-  const height = Math.max(1, Math.floor((maxY - minY) / resolutionM) + 1);
+  let width = Math.max(1, quotientCells(minX, maxX, resolutionM));
+  let height = Math.max(1, quotientCells(minY, maxY, resolutionM));
+  if (width * height <= MAX_GRID_RECEIVERS) {
+    const columns = steppedCells(minX, maxX, resolutionM);
+    const rows = steppedCells(minY, maxY, resolutionM);
+    if (columns !== null && rows !== null) {
+      width = Math.max(1, columns);
+      height = Math.max(1, rows);
+    }
+  }
 
   return { width, height, count: width * height, originX: minX, originY: minY };
 }

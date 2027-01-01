@@ -26,6 +26,9 @@ snapshots". They are written by a Go test and read by a frontend test:
   `parity_golden_test.go` and read by
   `frontend/src/api/browser-parity.test.ts`, which checks that browser mode
   builds the same scene out of the same model that the CLI does.
+  `grid_cells.golden.json` there is written by `grid_cells_golden_test.go` and
+  read by `frontend/src/model/grid-estimate.test.ts`, which checks that the
+  browser counts the cells of an automatic grid as the CLI does.
 - `backend/internal/results/testdata/csv-parity/` —
   `receiver_table.golden.json` (the input), `receiver_table.golden.csv` (the
   bytes) and `float_spelling.golden.json`, written by
