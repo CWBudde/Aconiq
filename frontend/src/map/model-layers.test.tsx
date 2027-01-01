@@ -65,7 +65,7 @@ vi.mock("@/api/backend", () => ({
  * silently clamped view, it is an exception out of the caller's effect.
  */
 class FakeMap {
-  readonly sources = new Map<string, { data: unknown }>();
+  readonly sources = new Map<string, { data: unknown; promoteId?: string }>();
   readonly layers = new Set<string>();
   /** Add order, which a Set does not keep — the z-order is the paint order. */
   readonly layerOrder: string[] = [];
@@ -89,8 +89,8 @@ class FakeMap {
     };
   }
 
-  addSource(id: string, source: { data: unknown }) {
-    this.sources.set(id, { data: source.data });
+  addSource(id: string, source: { data: unknown; promoteId?: string }) {
+    this.sources.set(id, { ...source });
   }
 
   getLayer(id: string) {
@@ -548,6 +548,27 @@ describe("ModelLayers selection", () => {
     renderLayers(map, "R1");
 
     expect(selectionState(map, SOURCE_IDS.receivers, "R1")).toBe(true);
+  });
+
+  it("has MapLibre find a feature by its id, text or not", () => {
+    // MapLibre keeps no GeoJSON id it cannot read as an integer: "road-1" was
+    // neither highlighted nor named in a click. A promoted property is kept.
+    loadWGS84();
+    const map = new FakeMap();
+
+    renderLayers(map, "road");
+
+    for (const [source, ids] of [
+      [SOURCE_IDS.sources, ["road"]],
+      [SOURCE_IDS.buildings, ["bld-1"]],
+      [SOURCE_IDS.receivers, ["R1"]],
+    ] as const) {
+      expect(map.sources.get(source)?.promoteId).toBe("id");
+      expect(
+        drawn(map, source).features.map((f) => f.properties?.["id"] as string),
+      ).toEqual(ids);
+    }
+    expect(useModelStore.getState().features[0]?.properties).toBeUndefined();
   });
 
   it("moves the mark rather than leaving two features highlighted", () => {

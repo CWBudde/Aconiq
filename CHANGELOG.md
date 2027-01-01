@@ -369,6 +369,9 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- The map highlights a selected feature, and opens it on a click, whatever its id is. Both worked only
+  for an id that is a whole number, and the click also where the file repeats the id in
+  `properties.id`; otherwise a click opened nothing and a feature picked from the list was not marked.
 - **Browser mode counts the columns and rows of an automatic receiver grid as `aconiq run` does.** The
   CLI adds the spacing up again and again and keeps a position up to 1e-9 m past the edge; the browser
   divided the extent by the spacing, which comes out one apart now and then. A new browser run can

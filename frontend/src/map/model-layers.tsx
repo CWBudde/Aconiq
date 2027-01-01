@@ -1,7 +1,12 @@
 import { useEffect, useRef } from "react";
 import type maplibregl from "maplibre-gl";
 import { useMap } from "./use-map";
-import type { CalcArea, ModelFeature, ModelReceiver } from "@/model/types";
+import type {
+  CalcArea,
+  GeoJSONFeatureCollection,
+  ModelFeature,
+  ModelReceiver,
+} from "@/model/types";
 import { featuresToSourceGroups, receiversToGeoJSON } from "@/model/to-geojson";
 import { computeWorkspaceBounds, toLngLatBounds } from "./extent";
 import type { DisplayModel } from "./display-model";
@@ -19,6 +24,26 @@ import {
   MODEL_LAYER_GROUPS,
 } from "./layers";
 import { useMapStore } from "./map-store";
+
+/**
+ * The property MapLibre takes a model feature's id from. It keeps a GeoJSON
+ * `id` only as an integer, and most ids here are text: a feature state written
+ * for one would paint nothing, and a click on it would name nothing.
+ */
+const ID_PROPERTY = "id";
+
+/** The collection with each feature's id where {@link ID_PROPERTY} names it. */
+function withIdProperty(
+  collection: GeoJSONFeatureCollection,
+): GeoJSONFeatureCollection {
+  return {
+    ...collection,
+    features: collection.features.map((feature) => ({
+      ...feature,
+      properties: { ...feature.properties, [ID_PROPERTY]: feature.id },
+    })),
+  };
+}
 
 const EMPTY_COLLECTION: GeoJSON.FeatureCollection = {
   type: "FeatureCollection",
@@ -86,11 +111,11 @@ export function ModelLayers({
 
     const entries = [
       [SOURCE_IDS.calcArea, calcAreaGeoJSON],
-      [SOURCE_IDS.groundZones, groups.groundZones],
-      [SOURCE_IDS.buildings, groups.buildings],
-      [SOURCE_IDS.barriers, groups.barriers],
-      [SOURCE_IDS.sources, groups.sources],
-      [SOURCE_IDS.receivers, receiversToGeoJSON(receivers)],
+      [SOURCE_IDS.groundZones, withIdProperty(groups.groundZones)],
+      [SOURCE_IDS.buildings, withIdProperty(groups.buildings)],
+      [SOURCE_IDS.barriers, withIdProperty(groups.barriers)],
+      [SOURCE_IDS.sources, withIdProperty(groups.sources)],
+      [SOURCE_IDS.receivers, withIdProperty(receiversToGeoJSON(receivers))],
     ] as const;
 
     for (const [sourceId, data] of entries) {
@@ -104,6 +129,7 @@ export function ModelLayers({
           map.addSource(sourceId, {
             type: "geojson",
             data: data as unknown as GeoJSON.GeoJSON,
+            promoteId: ID_PROPERTY,
           });
         }
       } catch (error) {
@@ -239,9 +265,9 @@ function selectionTarget(
  * writes `feature-state` and never a model property, which is also why it
  * survives an undo of the edit the panel is making.
  *
- * `to-geojson.ts` puts the model id on the emitted feature's `id` member, which
- * is what makes the pair addressable at all — a GeoJSON source with no feature
- * ids accepts every `setFeatureState` call and paints none of them.
+ * {@link ID_PROPERTY} is what makes the pair addressable at all — a GeoJSON
+ * source with no feature ids accepts every `setFeatureState` call and paints
+ * none of them.
  */
 function useFeatureSelection(
   map: maplibregl.Map | null,
