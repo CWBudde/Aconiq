@@ -650,6 +650,7 @@ func TestDirectionalParityFixtureSeesTheWrongLine(t *testing.T) {
 	}
 
 	eastOfAll := bounds.MaxX
+
 	for _, feature := range model.Features {
 		directional, _ := feature.Properties["rls19_directional_sources"].([]any)
 		for _, entry := range directional {
