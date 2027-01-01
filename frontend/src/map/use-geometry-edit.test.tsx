@@ -1488,6 +1488,44 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
     expect(held().features.map((f) => f.id)).toEqual(["A", "B"]);
   });
 
+  it("lands each after a redo that had nothing to redo", async () => {
+    await dragged("A", corner(2));
+    const from = corner(3);
+    grab(from, by(from));
+    const copy = copyOf("A");
+    expect(held().canRedo).toBe(false);
+    act(() => {
+      held().redo();
+    });
+    await settle();
+    // The same session: a new one would have taken the drag from the pointer.
+    expect(copyOf("A")).toEqual(copy);
+    drop(from, by(from));
+    await settle();
+    expect(asked.list).toHaveLength(2);
+    for (const i of [0, 1]) await answer(i);
+    await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+    await expectAt(ringOf("A")[3], by(from), METRIC);
+    expectSteps("A", "A");
+  });
+
+  it("drops what a redo finds on its way", async () => {
+    const renamed = { ...houses[1], heightM: 5 } as ModelFeature;
+    act(() => {
+      held().updateFeature(renamed);
+      held().undo();
+    });
+    const before = copyOf("A");
+    await dragged("A", corner(3));
+    act(() => {
+      held().redo();
+    });
+    await answer(0);
+    expect(held().features[0]).toBe(houses[0]);
+    expect(held().features[1]).toBe(renamed);
+    expect(copyOf("A")).toEqual(before);
+  });
+
   it("warns before the tab is closed while one is on its way", async () => {
     const warned = () =>
       !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));

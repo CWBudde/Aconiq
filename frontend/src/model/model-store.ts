@@ -84,9 +84,11 @@ interface ModelState {
   undo: () => void;
   redo: () => void;
   /**
-   * Counts every undo and redo asked for. An edit that waits for an answer
-   * compares it: one made before an undo must not land after it, where it would
-   * clear the redo stack as well.
+   * Counts the undos asked for and the redos made. An edit that waits for an
+   * answer compares it: one made before an undo must not land after it, where it
+   * would clear the redo stack as well. An undo counts with nothing on the stack
+   * too, because the user then means the edit that is not there yet. A redo with
+   * nothing to redo means nothing, and must not take that edit away.
    */
   historyMoves: number;
   /**
@@ -537,6 +539,7 @@ export const useModelStore = create<ModelState>((set, get) => {
     },
 
     redo: () => {
+      if (!commandStack.canRedo()) return;
       commandStack.redo();
       set((s) => ({ historyMoves: s.historyMoves + 1 }));
     },

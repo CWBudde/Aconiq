@@ -375,6 +375,7 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- Ctrl+Y with nothing to redo no longer drops the drags that are still being converted.
 - In a model in a metric CRS, a drag on the map is no longer lost to the next one. Each is projected
   back before it is written, and one that ended before the answer to the last was in replaced that
   one: a feature dragged just before the next one stayed where it was. An answer that arrived during a
