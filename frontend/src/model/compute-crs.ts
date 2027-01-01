@@ -76,24 +76,37 @@ export interface ComputeModel {
 }
 
 /**
- * Properties that carry coordinates of their own rather than in
- * `geometry.coordinates`.
- *
- * `backend/internal/geo/modelgeojson/reproject.go` moves these alongside the
- * geometry, because two standards vocabularies attach geometry to a feature
- * through its properties: RLS-19 directional sources carry their own
- * centerline, and Schall 03 track features carry a point each.
- *
- * Browser mode cannot move them — the transform takes a flat coordinate batch,
- * and these are nested inside arbitrary property objects — so a model carrying
- * one is refused rather than projected around. Skipping them silently would
- * leave geometry in degrees inside a model that is otherwise in metres, which
- * places a directional source millions of metres from its own receivers.
+ * A property whose coordinates are in the project CRS, beside
+ * `geometry.coordinates`, and the shape they take: `propertyGeometry` in
+ * `backend/internal/geo/modelgeojson/reproject.go`.
  */
-const PROPERTY_GEOMETRIES = [
-  "rls19_directional_sources",
-  "schall03_track_features",
-] as const;
+export interface PropertyGeometry {
+  /** The property holding an array of objects, or one object if `singleton`. */
+  container: string;
+  singleton?: true;
+  /** The members of each object that hold a coordinate tree. */
+  nested?: readonly string[];
+  /** A pair of scalar members holding one coordinate. */
+  pointXY?: readonly [string, string];
+}
+
+/**
+ * Every property whose coordinates move with the model, as
+ * `propertyGeometries` in `reproject.go` lists them; a test reads that list and
+ * fails when this one differs.
+ *
+ * Left behind, they would be degrees inside a model in metres: a directional
+ * source millions of metres from its own receivers, and a facade link the
+ * kernel calls moved.
+ */
+export const PROPERTY_GEOMETRIES: readonly PropertyGeometry[] = [
+  {
+    container: "rls19_directional_sources",
+    nested: ["centerline", "coordinates"],
+  },
+  { container: "schall03_track_features", pointXY: ["x", "y"] },
+  { container: "facade", singleton: true, nested: ["from", "to"] },
+];
 
 /**
  * Projects the workspace into the CRS a run computes in.
@@ -102,20 +115,15 @@ const PROPERTY_GEOMETRIES = [
  * `applied: false` — the same early return `modules.ResolveComputeModel` takes, so
  * a project in EPSG:25832 runs through exactly the code it ran through before.
  */
-export async function resolveComputeModel(
+export function resolveComputeModel(
   kernel: Pick<AconiqKernel, "transform">,
   workspace: Workspace,
 ): Promise<ComputeModel> {
-  refuseUnreachablePropertyGeometry(workspace.features);
-
   const hit = cachedProjection(workspace);
   if (hit !== null) {
     return hit;
   }
 
-  // `async` rather than a plain promise-returning function: it is what turns
-  // the refusal above into a rejection instead of a synchronous throw, which
-  // every caller and every test here expects.
   const projected = projectWorkspace(
     (req) => kernel.transform(req),
     workspace,
@@ -215,7 +223,7 @@ export function resetComputeModelCacheForTests(): void {
 }
 
 /**
- * Moves a whole workspace into `targetCRS`, one batch, one traversal each way.
+ * Moves a whole workspace into `targetCRS`, one traversal each way.
  *
  * The body `resolveComputeModel` used to be, with the target lifted out of it.
  * Two callers want the same traversal for different reasons: a run projects
@@ -223,11 +231,6 @@ export function resetComputeModelCacheForTests(): void {
  * Writing the second traversal separately is how the two would come to disagree
  * about the order they visit coordinates in — and a scatter that disagrees with
  * its collect silently moves a model to somewhere plausible.
- *
- * The property-geometry refusal deliberately does *not* live here. It is about
- * computing: a model carrying `rls19_directional_sources` cannot be projected
- * for a run, but its geometry draws fine, and refusing here would blank the map
- * for a model that has nothing wrong with what the map shows.
  */
 export async function projectWorkspace(
   transform: CoordinateTransform,
@@ -238,7 +241,7 @@ export async function projectWorkspace(
     transform,
     workspace.crs,
     targetCRS,
-    (visit) => walkWorkspace(workspace, visit),
+    (visit, visitProperty) => walkWorkspace(workspace, visit, visitProperty),
   );
 
   if (moved === null) {
@@ -308,7 +311,8 @@ export async function projectGeometry<G extends GeometryLike>(
 type CoordinateVisit = (x: number, y: number) => [number, number] | null;
 
 /**
- * One batch out, one batch back, and the same traversal run twice over it.
+ * The coordinates out, the answer back, and the same traversal run twice over
+ * them.
  *
  * `walk` is called once to collect and once to scatter, so the two passes
  * cannot disagree about the order they visit coordinates in — the defect that
@@ -316,23 +320,32 @@ type CoordinateVisit = (x: number, y: number) => [number, number] | null;
  * `moved` is `null` when the projection was a no-op, which is the caller's cue
  * to hand back whatever it already had rather than the rebuilt copy: the
  * workspace's own arrays, by reference, are what `useDisplayModel` relies on.
+ *
+ * The geometries go first, alone, and the coordinates out of properties follow
+ * into the CRS they were answered in. `"auto"` takes the zone from the centre
+ * of its batch, and `aconiq run` takes it from the geometries (`Model.Bounds`):
+ * in one batch a directional line could move the whole model to the next zone.
  */
 async function projectThrough<T>(
   transform: CoordinateTransform,
   sourceCRS: string,
   targetCRS: string,
-  walk: (visit: CoordinateVisit) => T,
+  walk: (visit: CoordinateVisit, visitProperty: CoordinateVisit) => T,
 ): Promise<{ moved: T | null; projection: ComputeProjection }> {
-  const collected: number[] = [];
-  walk((x, y) => {
-    collected.push(x, y);
-    return null;
-  });
+  const geometries: number[] = [];
+  const properties: number[] = [];
+  const collectInto =
+    (batch: number[]): CoordinateVisit =>
+    (x, y) => {
+      batch.push(x, y);
+      return null;
+    };
+  walk(collectInto(geometries), collectInto(properties));
 
   const response = await transform({
     source_crs: sourceCRS,
     target_crs: targetCRS,
-    coordinates: collected,
+    coordinates: geometries,
   });
 
   const projection: ComputeProjection = {
@@ -343,29 +356,50 @@ async function projectThrough<T>(
 
   if (!response.applied) return { moved: null, projection };
 
-  if (response.coordinates.length !== collected.length) {
-    throw new Error(
-      `The compute projection returned ${String(response.coordinates.length)} values for ${String(collected.length)} sent; the model was not projected.`,
-    );
-  }
+  const movedProperties =
+    properties.length === 0
+      ? []
+      : (
+          await transform({
+            source_crs: sourceCRS,
+            target_crs: response.target_crs,
+            coordinates: properties,
+          })
+        ).coordinates;
 
-  // The same traversal a second time, consuming from an index where the first
-  // pass appended.
-  let next = 0;
-  const moved = walk(() => {
-    const x = response.coordinates[next] ?? Number.NaN;
-    const y = response.coordinates[next + 1] ?? Number.NaN;
-    next += 2;
-    return [x, y];
-  });
+  const moved = walk(
+    scatterFrom(response.coordinates, geometries.length),
+    scatterFrom(movedProperties, properties.length),
+  );
 
   return { moved, projection };
 }
 
 /**
+ * The visit of the second traversal: it consumes the answer from an index where
+ * the first pass appended.
+ */
+function scatterFrom(answer: number[], sent: number): CoordinateVisit {
+  if (answer.length !== sent) {
+    throw new Error(
+      `The compute projection returned ${String(answer.length)} values for ${String(sent)} sent; the model was not projected.`,
+    );
+  }
+
+  let next = 0;
+  return () => {
+    const x = answer[next] ?? Number.NaN;
+    const y = answer[next + 1] ?? Number.NaN;
+    next += 2;
+    return [x, y];
+  };
+}
+
+/**
  * Visits every coordinate of the workspace in a fixed order — features in array
  * order, then receivers, then the calculation area's rings — and rebuilds it
- * from what `visit` returns.
+ * from what `visit` returns for a geometry's and `visitProperty` for one out of
+ * {@link PROPERTY_GEOMETRIES}.
  *
  * `visit` returning `null` means "leave this coordinate alone", which is what
  * the collecting pass returns for every one of them; it then discards the
@@ -377,10 +411,10 @@ async function projectThrough<T>(
 function walkWorkspace(
   workspace: Workspace,
   visit: CoordinateVisit,
+  visitProperty: CoordinateVisit,
 ): Omit<ComputeModel, "projection"> {
   return {
-    // A window carries a facade key as a receiver does; any feature's moves,
-    // as reproject.go moves it on every kind.
+    // Whatever its kind: reproject.go asks no feature which one it is.
     features: workspace.features.map((feature) => ({
       ...feature,
       geometry: {
@@ -392,7 +426,7 @@ function walkWorkspace(
       },
       ...(feature.properties === undefined
         ? undefined
-        : { properties: mapFacadeEndpoints(feature.properties, visit) }),
+        : { properties: mapProperties(feature.properties, visitProperty) }),
     })),
     receivers: workspace.receivers.map((receiver) => ({
       ...receiver,
@@ -405,7 +439,7 @@ function walkWorkspace(
       },
       ...(receiver.properties === undefined
         ? undefined
-        : { properties: mapFacadeEndpoints(receiver.properties, visit) }),
+        : { properties: mapProperties(receiver.properties, visitProperty) }),
     })),
     calcArea:
       workspace.calcArea === null
@@ -424,38 +458,58 @@ function walkWorkspace(
 }
 
 /**
- * The members of a `facade` property, a receiver's or a window's, that hold a
- * coordinate: the
- * endpoints of the building edge it was placed on, in the project CRS like
- * the rest of the model. `geo/modelgeojson/reproject.go` moves the same two
- * (its `propertyGeometries` facade entry); left behind, the kernel's
- * facade-link check would measure degrees against metres.
- */
-const FACADE_ENDPOINTS = ["from", "to"] as const;
-
-/**
- * A receiver's properties with its facade endpoints moved by `visit`, rebuilt
- * rather than written through. Anything that is not an object holding them is
- * carried through as it is, as the Go side carries a malformed facade:
+ * The properties with the coordinates {@link PROPERTY_GEOMETRIES} names moved,
+ * rebuilt rather than written through. What is not of the shape named there is
+ * carried through as it is, as `reprojectProperties` carries it: extraction or
  * validation reports it, and inventing a coordinate here would hide it.
  */
-function mapFacadeEndpoints(
+function mapProperties(
   properties: Record<string, unknown>,
   visit: CoordinateVisit,
 ): Record<string, unknown> {
-  const facade = properties.facade;
-  if (typeof facade !== "object" || facade === null || Array.isArray(facade)) {
-    return properties;
-  }
+  const moved = { ...properties };
 
-  const moved: Record<string, unknown> = { ...facade };
-  for (const member of FACADE_ENDPOINTS) {
-    if (member in moved) {
-      moved[member] = mapCoordinates(moved[member], visit);
+  for (const spec of PROPERTY_GEOMETRIES) {
+    const value = properties[spec.container];
+    if (spec.singleton === true) {
+      if (isObject(value)) moved[spec.container] = mapEntry(value, spec, visit);
+    } else if (Array.isArray(value)) {
+      moved[spec.container] = value.map((entry: unknown) =>
+        isObject(entry) ? mapEntry(entry, spec, visit) : entry,
+      );
     }
   }
 
-  return { ...properties, facade: moved };
+  return moved;
+}
+
+function mapEntry(
+  entry: Record<string, unknown>,
+  spec: PropertyGeometry,
+  visit: CoordinateVisit,
+): Record<string, unknown> {
+  const moved = { ...entry };
+
+  for (const member of spec.nested ?? []) {
+    if (member in moved) moved[member] = mapCoordinates(moved[member], visit);
+  }
+
+  if (spec.pointXY !== undefined) {
+    const [xMember, yMember] = spec.pointXY;
+    const x = entry[xMember];
+    const y = entry[yMember];
+    const replacement =
+      typeof x === "number" && typeof y === "number" ? visit(x, y) : null;
+    if (replacement !== null) {
+      [moved[xMember], moved[yMember]] = replacement;
+    }
+  }
+
+  return moved;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -476,20 +530,4 @@ function mapCoordinates(coords: unknown, visit: CoordinateVisit): unknown {
   }
 
   return values.map((element) => mapCoordinates(element, visit));
-}
-
-function refuseUnreachablePropertyGeometry(features: ModelFeature[]): void {
-  for (const feature of features) {
-    const properties = feature.properties;
-    if (properties === undefined) continue;
-
-    for (const key of PROPERTY_GEOMETRIES) {
-      if (!(key in properties)) continue;
-
-      throw new Error(
-        `Feature "${feature.id}" carries "${key}", whose coordinates browser mode cannot project. ` +
-          `Run this model through \`aconiq run\`, or set the project CRS to the metric CRS the model is already in.`,
-      );
-    }
-  }
 }

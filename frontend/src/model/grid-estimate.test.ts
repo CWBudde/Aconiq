@@ -9,6 +9,7 @@ import {
   resolutionForReceiverBudget,
   resolveGridExtent,
 } from "./grid-estimate";
+import { terrainExtent } from "./terrain";
 import type { CalcArea, ModelFeature } from "./types";
 
 /**
@@ -166,6 +167,122 @@ describe("resolveGridExtent", () => {
 
   it("is null with neither a calculation area nor a source", () => {
     expect(resolveGridExtent({ features: [], calcArea: null })).toBeNull();
+  });
+});
+
+// Where a road has directional sources, `aconiq run` computes those lines and
+// lays its grid over them; the road's own geometry does not count. Which
+// entries hold a line follows `parseRLS19DirectionalSourceSpec`.
+describe("resolveGridExtent over directional sources", () => {
+  function directional(value: unknown): ModelFeature {
+    return { ...ROAD, properties: { rls19_directional_sources: value } };
+  }
+  const EAST = [
+    [5000, 100],
+    [5400, 110],
+  ];
+  const WEST = [
+    [5400, 120],
+    [5000, 130],
+  ];
+  const OWN = { minX: 0, minY: 0, maxX: 1000, maxY: 500 };
+
+  it("covers the directional lines and not the road's own", () => {
+    expect(
+      resolveGridExtent({
+        features: [directional([{ centerline: EAST }, { coordinates: WEST }])],
+        calcArea: null,
+      }),
+    ).toEqual({ minX: 5000, minY: 100, maxX: 5400, maxY: 130 });
+  });
+
+  it("is what a terrain has to lie under, with the placed receivers", () => {
+    expect(
+      terrainExtent({
+        features: [directional([{ centerline: EAST }])],
+        receivers: [
+          {
+            id: "R1",
+            heightM: 4,
+            geometry: { type: "Point", coordinates: [5500, 90] },
+          },
+        ],
+        calcArea: null,
+      }),
+    ).toEqual({ minX: 5000, minY: 90, maxX: 5500, maxY: 110 });
+  });
+
+  it("covers the other sources beside them", () => {
+    expect(
+      resolveGridExtent({
+        features: [directional([{ centerline: EAST }]), LOT],
+        calcArea: null,
+      }),
+    ).toEqual({ minX: 0, minY: 0, maxX: 5400, maxY: 110 });
+  });
+
+  it("reads centerline before coordinates, and coordinates where it is null", () => {
+    expect(
+      resolveGridExtent({
+        features: [
+          directional([
+            { centerline: EAST, coordinates: [[-9000, -9000]] },
+            { centerline: null, coordinates: WEST },
+          ]),
+        ],
+        calcArea: null,
+      }),
+    ).toEqual({ minX: 5000, minY: 100, maxX: 5400, maxY: 130 });
+  });
+
+  it("reads a coordinate written as text, as the run does", () => {
+    expect(
+      resolveGridExtent({
+        features: [
+          directional([
+            {
+              centerline: [
+                ["5000", " 100 "],
+                [5400, "110"],
+              ],
+            },
+          ]),
+        ],
+        calcArea: null,
+      }),
+    ).toEqual({ minX: 5000, minY: 100, maxX: 5400, maxY: 110 });
+  });
+
+  it("keeps the road's own line where the property is null", () => {
+    expect(
+      resolveGridExtent({ features: [directional(null)], calcArea: null }),
+    ).toEqual(OWN);
+  });
+
+  it("keeps a Parkplatz's own outline, which has no directional sources", () => {
+    expect(
+      resolveGridExtent({
+        features: [
+          {
+            ...LOT,
+            sourceType: "area",
+            properties: { rls19_directional_sources: [{ centerline: EAST }] },
+          },
+        ],
+        calcArea: null,
+      }),
+    ).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+  });
+
+  // In API mode the dialog previews every standard's grid, and no other one
+  // reads the property.
+  it("keeps the road's own line for another standard", () => {
+    expect(
+      resolveGridExtent(
+        { features: [directional([{ centerline: EAST }])], calcArea: null },
+        "cnossos-road",
+      ),
+    ).toEqual(OWN);
   });
 });
 

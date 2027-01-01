@@ -173,6 +173,44 @@ describe("useGridExtent over the sources the run computes", () => {
     });
   });
 
+  it("covers the directional lines for RLS-19 only, which alone computes them", async () => {
+    loadModel({
+      features: [
+        {
+          ...ROAD,
+          properties: {
+            rls19_directional_sources: [
+              {
+                centerline: [
+                  [500, 10],
+                  [600, 20],
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const { result, rerender } = renderHook(
+      ({ standardId }) => useGridExtent(true, null, standardId),
+      { initialProps: { standardId: "rls19-road" } },
+    );
+    await waitFor(() => {
+      expect(result.current).toEqual({
+        status: "ready",
+        extent: { minX: 1000, minY: 20, maxX: 1200, maxY: 40 },
+      });
+    });
+
+    rerender({ standardId: "cnossos-road" });
+    await waitFor(() => {
+      expect(result.current).toEqual({
+        status: "ready",
+        extent: { minX: 0, minY: 0, maxX: 200, maxY: 100 },
+      });
+    });
+  });
+
   it("has no extent when the run leaves out every source", async () => {
     loadModel({ features: [LONG_RAIL] });
     const { result } = renderHook(() => useGridExtent(true, new Set(["rail"])));

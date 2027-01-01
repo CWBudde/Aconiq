@@ -186,9 +186,13 @@ vi.mock("@/run/use-grid-extent", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/run/use-grid-extent")>();
   return {
     ...actual,
-    useGridExtent: (enabled: boolean, leftOut: ReadonlySet<string> | null) => {
+    useGridExtent: (
+      enabled: boolean,
+      leftOut: ReadonlySet<string> | null,
+      standardId: string,
+    ) => {
       state.gridExtentLeftOut.push(leftOut);
-      return actual.useGridExtent(enabled, leftOut);
+      return actual.useGridExtent(enabled, leftOut, standardId);
     },
   };
 });

@@ -1719,26 +1719,47 @@ describe("persisted state", () => {
     ).resolves.toMatchObject({ evidence_tier: "normative" });
   });
 
-  it("refuses a model whose property geometry it cannot project", async () => {
+  it("hands the kernel a road's directional sources and lays the grid over them", async () => {
+    const directional = [
+      {
+        centerline: [
+          [2000, 0],
+          [2100, 0],
+        ],
+      },
+    ];
     useModelStore.setState({
       features: [
         {
           ...ROAD,
           properties: {
             ...ROAD.properties,
-            // Coordinates in the project CRS that live in a property rather
-            // than in `geometry`. `geo/modelgeojson/reproject.go` moves these;
-            // browser mode cannot, so it must refuse rather than leave them in
-            // degrees inside a model that is otherwise in metres.
-            rls19_directional_sources: [],
+            rls19_directional_sources: directional,
           },
         },
       ],
+      receivers: [],
+      calcArea: null,
+    });
+    sceneRequests.length = 0;
+
+    const run = await browserBackend.startRun({
+      ...RUN_SPEC,
+      receiverMode: "auto-grid",
     });
 
-    await expect(browserBackend.startRun(RUN_SPEC)).rejects.toThrow(
-      /rls19_directional_sources/,
+    const model = sceneRequests[0]?.model as GeoJSONFeatureCollection;
+    expect(model.features[0]?.properties).toMatchObject({
+      rls19_directional_sources: directional,
+    });
+    const table = await browserBackend.getArtifactContent<{
+      records: { x: number }[];
+    }>(
+      run.artifacts.find(
+        (entry) => entry.kind === "run.result.receiver_table_json",
+      )?.id ?? "",
     );
+    expect(Math.min(...table.records.map((r) => r.x))).toBeGreaterThan(1900);
   });
 
   it("keeps a run's results readable after a reload", async () => {

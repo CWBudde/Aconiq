@@ -369,6 +369,16 @@ anyone who ran an earlier working tree holds results those changes invalidate.
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **Browser mode computes roads with `rls19_directional_sources`.** It refused every model that held
+  one, or a railway with `schall03_track_features`, in any CRS. Such a model now runs in a geographic
+  and in a metric project CRS and gives the levels `aconiq run` gives; the railway is left out as
+  before. The automatic receiver grid and its preview in the run dialog cover the directional lines,
+  not the road's own, in API mode too when the standard is RLS-19. The map still draws only the
+  road's own line.
+- **numeric** Browser mode picks the UTM zone of a model in degrees from its geometries alone, as
+  `aconiq run` does. The ends of the building edges that facade receivers and windows name counted
+  towards the model's centre before. Only a model centred within metres of a zone boundary can change
+  zone.
 - **Browser mode no longer deletes the oldest run to store a large one that fits beside it.** In a
   private window of Chrome, storing a run took more than twice the free space it fills. Without that,
   the oldest run was deleted for it, or the new one was not kept, and sometimes both were lost. A run

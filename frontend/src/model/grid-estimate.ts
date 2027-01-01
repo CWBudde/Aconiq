@@ -21,6 +21,7 @@
  * Fed degrees, these functions answer confidently and absurdly.
  */
 
+import { goNumber } from "./normalize";
 import type { CalcArea, ModelFeature } from "./types";
 
 /** An axis-aligned extent in the CRS its coordinates came in. */
@@ -130,13 +131,10 @@ function extentOfCoordinates(trees: readonly unknown[]): GridExtent | null {
 
   function visit(coords: unknown): void {
     if (!Array.isArray(coords)) return;
-    if (
-      coords.length >= 2 &&
-      typeof coords[0] === "number" &&
-      typeof coords[1] === "number"
-    ) {
-      const x = coords[0];
-      const y = coords[1];
+    // As the run reads a position (`parseCoordinateNumber`), text included.
+    const x = goNumber(coords[0]);
+    const y = goNumber(coords[1]);
+    if (!Number.isNaN(x) && !Number.isNaN(y)) {
       minX = Math.min(minX, x);
       minY = Math.min(minY, y);
       maxX = Math.max(maxX, x);
@@ -163,24 +161,63 @@ export function getFeatureBBox(features: ModelFeature[]): GridExtent | null {
   return extentOfCoordinates(features.map((f) => f.geometry.coordinates));
 }
 
+/** The only standard whose run computes `rls19_directional_sources`. */
+const DIRECTIONAL_STANDARD = "rls19-road";
+
+/**
+ * The coordinate trees a run of `standardId` computes a source over.
+ *
+ * An RLS-19 run computes a road's `rls19_directional_sources` instead of its
+ * geometry, and lays its grid over them (`extractRLS19DirectionalSourceSpecs`,
+ * `buildRLS19RoadReceivers`). `null` there means the property is not set; a
+ * Parkplatz has none. An entry's line is its `centerline`, or its `coordinates`
+ * where that is missing or null (`parseRLS19DirectionalSourceSpec`). A list the
+ * run refuses gets no grid from it, so what stands here for one does not matter.
+ */
+function sourceTrees(feature: ModelFeature, standardId: string): unknown[] {
+  const directional = feature.properties?.["rls19_directional_sources"];
+  if (
+    standardId !== DIRECTIONAL_STANDARD ||
+    feature.sourceType === "area" ||
+    !Array.isArray(directional)
+  ) {
+    return [feature.geometry.coordinates];
+  }
+
+  return directional.map((entry: unknown) => {
+    if (typeof entry !== "object" || entry === null) return null;
+    const { centerline, coordinates } = entry as Record<string, unknown>;
+    return centerline ?? coordinates;
+  });
+}
+
 /**
  * The extent the automatic grid covers: the calculation area when the model
- * carries one, and otherwise the bounding box of every source.
+ * carries one, and otherwise the bounding box of every source as the run
+ * computes it.
+ *
+ * `standardId` matters in API mode, where the dialog previews the grid of every
+ * standard; a browser run is an RLS-19 one.
  *
  * The fall-through on a degenerate calculation area is deliberate and matches
  * what `computeRLS19Road` did before this moved: an area whose ring holds no
  * usable coordinate is not an instruction to produce no grid.
  */
-export function resolveGridExtent(model: {
-  features: ModelFeature[];
-  calcArea: CalcArea | null;
-}): GridExtent | null {
+export function resolveGridExtent(
+  model: {
+    features: ModelFeature[];
+    calcArea: CalcArea | null;
+  },
+  standardId: string = DIRECTIONAL_STANDARD,
+): GridExtent | null {
   if (model.calcArea) {
     const area = extentOfCoordinates([model.calcArea.geometry.coordinates]);
     if (area) return area;
   }
-  return getFeatureBBox(
-    model.features.filter((feature) => feature.kind === "source"),
+  return extentOfCoordinates(
+    model.features
+      .filter((feature) => feature.kind === "source")
+      .flatMap((feature) => sourceTrees(feature, standardId)),
   );
 }
 

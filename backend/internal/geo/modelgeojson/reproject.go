@@ -86,7 +86,9 @@ func (m Model) Bounds() (geo.BBox, bool) {
 //
 // **Adding a coordinate-bearing property to the v1 schema means adding it
 // here.** Nothing detects the omission automatically; it shows up as geometry
-// in the wrong hemisphere.
+// in the wrong hemisphere. Browser mode moves the same properties from a list of
+// its own, PROPERTY_GEOMETRIES in frontend/src/model/compute-crs.ts, and its test
+// reads the one below and fails until the two agree.
 type propertyGeometry struct {
 	// container is the top-level property holding the object or objects.
 	container string
