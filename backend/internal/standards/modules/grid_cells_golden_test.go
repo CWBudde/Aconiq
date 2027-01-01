@@ -31,7 +31,8 @@ type gridCellsGolden struct {
 
 // TestGridCellCountsMatchTheirGolden pins how many cells geo.GridReceiverSet
 // counts: it adds the spacing up again and again, and keeps a position up to
-// 1e-9 m past the maximum. Only sums are taken, which no machine fuses, so the
+// 1e-9 m past the maximum. That takes sums alone, which no machine fuses, and the
+// lanes of the first case move it by 1.75 m, which a double holds exactly: the
 // golden holds on amd64 and arm64 alike.
 func TestGridCellCountsMatchTheirGolden(t *testing.T) {
 	t.Parallel()
