@@ -467,3 +467,77 @@ test.describe("Directional lines on the map", () => {
     ).toBeVisible();
   });
 });
+
+test("an imported building is reshaped on the map, and undone", async ({
+  page,
+}) => {
+  // The real map, the real terra-draw and an id the app did not make: the unit
+  // tests have no canvas to grab a handle on.
+  await useLocale(page, "en");
+  await page.goto(appPath("/import"));
+  await waitForPage(page);
+
+  // A square on the map, which the view is fitted to with 48 px around it.
+  const [lon, lat, half] = [10.5, 51.5, 0.001];
+  const up = half * Math.cos((lat * Math.PI) / 180);
+  const ring = [
+    [lon - half, lat - up],
+    [lon + half, lat - up],
+    [lon + half, lat + up],
+    [lon - half, lat + up],
+    [lon - half, lat - up],
+  ];
+  await page.setInputFiles('input[type="file"]', {
+    name: "building.geojson",
+    mimeType: "application/geo+json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            id: "osm-way-123",
+            properties: { kind: "building", height_m: 9 },
+            geometry: { type: "Polygon", coordinates: [ring] },
+          },
+        ],
+      }),
+    ),
+  });
+  await page.getByRole("button", { name: /^Import \d+ /i }).click();
+  await navLink(page, message("en", "nav_model")).click();
+  await waitForPage(page);
+
+  await page
+    .getByRole("button", { name: message("en", "tool_select_edit") })
+    .click();
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  const editor = page.getByRole("dialog");
+  await expect(async () => {
+    await canvas.click({ timeout: 1000 });
+    await expect(editor).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 30_000 });
+  await expect(editor.getByText("osm-way-123")).toBeVisible();
+
+  const redo = page.getByRole("button", {
+    name: message("en", "tooltip_redo"),
+  });
+  await expect(redo).toBeDisabled();
+  const box = await canvas.boundingBox();
+  if (box === null) throw new Error("the map has no canvas");
+  const reach = Math.min(box.width, box.height) / 2 - 48;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  // The south-east corner; the editor lies over the western ones.
+  await page.mouse.move(x + reach, y + reach);
+  await page.mouse.down();
+  await page.mouse.move(x + reach - 60, y + reach - 60, { steps: 8 });
+  await page.mouse.up();
+
+  // The one step undone is the drag and not the import under it, which would
+  // take the building and its editor with it.
+  await page
+    .getByRole("button", { name: message("en", "tooltip_undo") })
+    .click();
+  await expect(redo).toBeEnabled();
+  await expect(editor.getByText("osm-way-123")).toBeVisible();
+});
