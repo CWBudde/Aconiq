@@ -84,7 +84,7 @@ jobs:
       # action a pure installer so the lint invocation itself stays in the
       # justfile (`just lint`) instead of being duplicated in `args:`.
       - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v9.3.0
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
           install-only: true
