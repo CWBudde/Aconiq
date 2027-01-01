@@ -1109,7 +1109,7 @@
   "msg_reshape_obstacle_hole": "Flächen mit Innenhof oder Aussparung lassen sich auf der Karte nicht bearbeiten.",
   "msg_reshape_obstacle_facade": "Dieser Punkt gehört zu einer Fassade und lässt sich auf der Karte nicht verschieben.",
   "msg_reshape_obstacle_refused": "Diese Geometrie lässt sich auf der Karte nicht bearbeiten. Der Grund steht in der Browser-Konsole.",
-  "msg_reshape_crossing": "Der Umriss schneidet oder berührt sich selbst. Eine Ecke lässt sich nur so verschieben, dass er es danach nicht mehr tut. Löschen per Rechtsklick geht trotzdem.",
+  "msg_reshape_crossing": "Der Umriss schneidet oder berührt sich selbst. Eine Ecke lässt sich nur dorthin ziehen, wo das nicht mehr der Fall ist. Löschen per Rechtsklick geht trotzdem.",
   "msg_directional_lines_note": "Eine RLS-19-Berechnung verwendet die Richtungslinien dieser Straße (auf der Karte gestrichelt) statt der gezeichneten Linie. Die Richtungslinien lassen sich hier nicht bearbeiten.",
   "msg_directional_lines_left_behind": "Sie haben die gezeichnete Linie geändert. Die Richtungslinien sind geblieben, wo sie waren.",
   "action_split_road": "In Richtungen aufteilen",
