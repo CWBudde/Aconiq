@@ -412,11 +412,11 @@ function ShowInResultsLink({
  *
  * **Docked, not floating over the controls.** It used to be anchored to the
  * top-right corner, which is where MapLibre's navigation control and the layer
- * control already are — opening the editor buried both. It now takes a column
- * down the left of the canvas, clear of the draw toolbar above it and the
- * validation panel below, and scrolls on its own: the source field groups are
- * long, and a panel that grows past the viewport cannot reach its own delete
- * button.
+ * control already are — opening the editor buried both. It now fills what the
+ * notices leave of a column down the left of the canvas (`pages/map.tsx`),
+ * clear of the validation panel below, and scrolls on its own: the source field
+ * groups are long, and a panel that grows past the viewport cannot reach its own
+ * delete button.
  *
  * **`role="dialog"` with a focus trap and Escape**, because it behaves as one:
  * it opens on a selection, it is the only thing that can edit that selection,
@@ -491,9 +491,8 @@ function EditorPanel({
     <MapPanel
       ref={panelRef}
       position="top-left"
-      inset="bottom-16 left-3 top-16"
-      width="w-80"
-      className="flex flex-col overflow-y-auto p-4"
+      inset="static"
+      className="pointer-events-auto flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
       role="dialog"
       aria-labelledby={headingId}
       tabIndex={-1}

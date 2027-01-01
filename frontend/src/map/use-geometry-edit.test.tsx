@@ -29,6 +29,7 @@ import type { TransformRequest } from "@/wasm/types";
 import { DISPLAY_CRS, useDisplayModel } from "./display-model";
 import { DrawProvider } from "./draw-provider";
 import { FeatureEditor } from "./feature-editor";
+import { ReshapeFailureNotice } from "./reshape-failure-notice";
 import { useDrawContext } from "./use-draw-context";
 import type { DrawApi } from "./use-draw-context";
 import { useGeometryEdit } from "./use-geometry-edit";
@@ -57,8 +58,8 @@ vi.mock("@/api/backend", () => ({
           await new Promise<void>((answer, reject) => {
             asked.list.push({
               answer,
-              fail: () => {
-                reject(new Error("no answer"));
+              fail: (reason = "no answer") => {
+                reject(new Error(reason));
               },
             });
           });
@@ -78,7 +79,7 @@ const wayThere = vi.hoisted(() => ({ current: Promise.resolve() }));
 /** Each reshape on its way, in the order the drags ended, while `hold` is on. */
 const asked = vi.hoisted(() => ({
   hold: false,
-  list: [] as { answer: () => void; fail: () => void }[],
+  list: [] as { answer: () => void; fail: (reason?: string) => void }[],
 }));
 
 const METRIC = "EPSG:25832";
@@ -186,7 +187,12 @@ function Workspace({ id, disabled }: { id: string; disabled: boolean }) {
     disabled,
   });
   shown.push(note);
-  return <FeatureEditor featureId={id} onClose={vi.fn()} reshapeNote={note} />;
+  return (
+    <>
+      <ReshapeFailureNotice />
+      <FeatureEditor featureId={id} onClose={vi.fn()} reshapeNote={note} />
+    </>
+  );
 }
 
 let setMap: (map: MapLibreMap | null) => void;
@@ -1486,6 +1492,294 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
       held().undo();
     });
     expect(held().features.map((f) => f.id)).toEqual(["A", "B"]);
+  });
+
+  describe("one that fails", () => {
+    const fail = async (i: number, reason?: string) => {
+      asked.list[i]?.fail(reason);
+      await settle();
+    };
+    const said = (id: string, reason = "no answer") =>
+      m.msg_reshape_failed({
+        kind: id === "R" ? m.option_receiver() : m.option_building(),
+        id,
+        reason,
+      });
+    /** What the notice says, a line for each feature. */
+    const lines = () => {
+      const notice = screen.queryByRole("status", {
+        name: m.label_reshape_failures(),
+      });
+      return notice === null
+        ? []
+        : [...notice.querySelectorAll("li")].map((line) => line.textContent);
+    };
+    const reopen = async (id: string) => {
+      view = render(<Page id={id} disabled={false} />);
+      act(() => {
+        draw.setMode("select");
+      });
+      await settle();
+    };
+
+    it("is named with its reason until the notice is closed", async () => {
+      await dragged("A", corner(3));
+      expect(lines()).toEqual([]);
+      await fail(0, "server gone");
+      expect(lines()).toEqual([said("A", "server gone")]);
+      act(() => {
+        screen.getByRole("button", { name: m.action_close() }).click();
+      });
+      expect(lines()).toEqual([]);
+
+      // Closed is what was said, not what is still to come.
+      await select("B");
+      await dragged("B", cornerB(3));
+      await fail(1);
+      expect(lines()).toEqual([said("B")]);
+    });
+
+    it("names a receiver", async () => {
+      await select("R");
+      await dragged("R", atR);
+      await fail(0);
+      expect(lines()).toEqual([said("R")]);
+    });
+
+    it("lets a drag of another feature after it land, and is still named", async () => {
+      await dragged("A", corner(3));
+      await select("B");
+      await dragged("B", cornerB(3));
+      await fail(0);
+      await answer(1);
+      await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
+      expect(ringOf("A")).toEqual(FOOTPRINT);
+      expect(lines()).toEqual([said("A")]);
+      expectSteps("B");
+    });
+
+    it("is named once for each feature, with the newest reason and the newest first", async () => {
+      const to = await dragged("A", corner(3));
+      await fail(0, "one");
+      await select("B");
+      await dragged("B", cornerB(3));
+      await fail(1, "two");
+      expect(lines()).toEqual([said("B", "two"), said("A", "one")]);
+      // The list scrolls, so their number stands above it.
+      expect(
+        screen.getByText(m.label_reshape_failures(), { selector: "p" }),
+      ).toHaveTextContent("2");
+      await select("A");
+      expect(copyOf("A")).toBeDefined();
+      await dragged("A", corner(3), to);
+      await fail(2, "three");
+      expect(lines()).toEqual([said("A", "three"), said("B", "two")]);
+    });
+
+    it.each(["lands", "fails too"])(
+      "is not named while a later one of its feature is on its way, which %s",
+      async (outcome) => {
+        await dragged("A", corner(2));
+        await dragged("A", corner(3));
+        await fail(0, "one");
+        expect(lines()).toEqual([]);
+        if (outcome === "lands") {
+          await answer(1);
+          await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+          expect(lines()).toEqual([]);
+        } else {
+          await fail(1, "two");
+          expect(ringOf("A")).toEqual(FOOTPRINT);
+          expect(lines()).toEqual([said("A", "two")]);
+        }
+      },
+    );
+
+    it("is named until the next one of its feature has landed", async () => {
+      await dragged("A", corner(2));
+      await fail(0);
+      await dragged("A", corner(3));
+      expect(lines()).toEqual([said("A")]);
+      await answer(1);
+      await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+      expect(lines()).toEqual([]);
+    });
+
+    it("is still named when earlier ones of its feature land without it", async () => {
+      await dragged("A", corner(1), by(corner(1), 3e-5, -4e-5));
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(2);
+      expect(lines()).toEqual([said("A")]);
+      for (const i of [0, 1]) {
+        await answer(i);
+        await expectAt(
+          ringOf("A")[i + 1],
+          i === 0 ? by(corner(1), 3e-5, -4e-5) : by(corner(2)),
+          METRIC,
+        );
+        expect(ringOf("A")[3]).toEqual(FOOTPRINT[3]);
+        expect(lines()).toEqual([said("A")]);
+      }
+      // And goes with one that is made after it.
+      await dragged("A", by(corner(3)), corner(3));
+      await answer(3);
+      expect(lines()).toEqual([]);
+    });
+
+    const edited = building("A", [without(FOOTPRINT, 3)]);
+    it.each<[string, () => void]>([
+      [
+        "another edit changes its shape",
+        () => {
+          held().updateFeature(edited);
+        },
+      ],
+      [
+        "the feature is deleted",
+        () => {
+          held().removeFeature("A");
+        },
+      ],
+      [
+        "another model is loaded",
+        () => {
+          held().loadModel({
+            features: [building("A", [FOOTPRINT])],
+            receivers: [],
+            calcArea: null,
+            crs: METRIC,
+          });
+        },
+      ],
+      [
+        "the CRS changes",
+        () => {
+          held().setCRS("EPSG:25833");
+        },
+      ],
+    ])("is no longer named when %s", async (_, change) => {
+      await dragged("A", corner(3));
+      await fail(0);
+      expect(lines()).toEqual([said("A")]);
+      act(change);
+      await settle();
+      expect(lines()).toEqual([]);
+    });
+
+    it.each(["undo", "redo"] as const)(
+      "is no longer named when its shape changes by %s",
+      async (move) => {
+        act(() => {
+          held().updateFeature(edited);
+          if (move === "redo") held().undo();
+        });
+        await settle();
+        await dragged("A", corner(2));
+        await fail(0);
+        expect(lines()).toEqual([said("A")]);
+        const before = geometryOf("A");
+        act(() => {
+          held()[move]();
+        });
+        await settle();
+        expect(geometryOf("A")).not.toBe(before);
+        expect(lines()).toEqual([]);
+      },
+    );
+
+    it("is still named when something else is edited, undone and redone", async () => {
+      await dragged("A", corner(3));
+      await fail(0);
+      for (const change of [
+        () => {
+          held().updateFeature({ ...(houses[0] as ModelFeature), heightM: 5 });
+        },
+        () => {
+          held().updateFeature({ ...(houses[1] as ModelFeature), heightM: 5 });
+        },
+        () => {
+          held().undo();
+        },
+        () => {
+          held().redo();
+        },
+      ]) {
+        act(change);
+        await settle();
+        expect(lines()).toEqual([said("A")]);
+      }
+    });
+
+    it.each<[string, () => void]>([
+      [
+        "an undo",
+        () => {
+          held().undo();
+        },
+      ],
+      [
+        "a change of the CRS",
+        () => {
+          held().setCRS("EPSG:25833");
+        },
+      ],
+      [
+        "another edit of its shape",
+        () => {
+          held().updateFeature(edited);
+        },
+      ],
+      [
+        "a deletion",
+        () => {
+          held().removeFeature("A");
+        },
+      ],
+      [
+        "a deletion that is undone",
+        () => {
+          held().removeFeature("A");
+          held().undo();
+        },
+      ],
+    ])("is not named when %s has dropped it", async (_, drop) => {
+      // Behind another, so that it is still queued where only its model changed.
+      await select("B");
+      await dragged("B", cornerB(3));
+      await select("A");
+      await dragged("A", corner(3));
+      act(drop);
+      await settle();
+      await fail(1);
+      expect(lines()).toEqual([]);
+    });
+
+    it("is not named when a redo has dropped it", async () => {
+      act(() => {
+        held().updateFeature({ ...(houses[1] as ModelFeature), heightM: 5 });
+        held().undo();
+      });
+      await dragged("A", corner(3));
+      act(() => {
+        held().redo();
+      });
+      await fail(0);
+      expect(held().features[0]).toBe(houses[0]);
+      expect(lines()).toEqual([]);
+    });
+
+    it.each([true, false])(
+      "is named when the page is open again, if it is still true: %s",
+      async (still) => {
+        await dragged("A", corner(3));
+        view.unmount();
+        await fail(0);
+        if (!still) held().updateFeature(edited);
+        await reopen("B");
+        expect(lines()).toEqual(still ? [said("A")] : []);
+      },
+    );
   });
 
   it("lands each after a redo that had nothing to redo", async () => {

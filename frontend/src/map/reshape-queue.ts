@@ -6,14 +6,23 @@
  * written in that order whatever the order of the answers: one that is answered
  * waits for those before it. Each is one undo step. One whose projection fails
  * leaves the queue; a later one of the same feature holds its shape too, and
- * writes both.
+ * writes both. Without a later one on its way the failed one is a
+ * {@link ReshapeFailure}, which the map names.
  *
  * The queue belongs to the model and not to the page, like the undo stack: a
  * drag lands after the page was left, and before one made when it is open again.
+ * So do the failures.
  */
 
+import { create } from "zustand";
 import { useModelStore } from "@/model/model-store";
-import type { Geometry, Position } from "@/model/types";
+import type {
+  FeatureKind,
+  Geometry,
+  ModelFeature,
+  ModelReceiver,
+  Position,
+} from "@/model/types";
 import { projectIntoModel } from "./use-inverse-projection";
 import { withUntouchedVertices } from "./vertex-origins";
 import type { VertexOrigins } from "./vertex-origins";
@@ -54,6 +63,29 @@ export interface Reshape extends Reshaped {
   dropped: boolean;
 }
 
+/**
+ * A drag the model did not take because its projection failed.
+ *
+ * It is one for as long as the model holds the shape the drag was lost over. A
+ * later drag of the feature, another edit of its shape, its deletion and another
+ * model all put a different geometry object there, or none.
+ */
+export interface ReshapeFailure {
+  id: string;
+  kind: FeatureKind | "receiver";
+  reason: string;
+  /** The store's geometry object, by reference as in {@link Written}. */
+  geometry: Geometry;
+  crs: string;
+  /** Drags of the feature that ended before it: they land without it. */
+  ahead: readonly Reshape[];
+}
+
+/** One for each feature, the newest first. */
+export const useReshapeFailures = create<{
+  failures: readonly ReshapeFailure[];
+}>(() => ({ failures: [] }));
+
 let queue: readonly Reshape[] = [];
 
 const warnOfLoss = (event: BeforeUnloadEvent) => {
@@ -70,13 +102,17 @@ function setQueue(next: readonly Reshape[]): void {
   else window.removeEventListener("beforeunload", warnOfLoss);
 }
 
+function stored(
+  id: string,
+  receiver: boolean,
+): ModelFeature | ModelReceiver | undefined {
+  const { features, receivers } = useModelStore.getState();
+  return (receiver ? receivers : features).find((entry) => entry.id === id);
+}
+
 /** The store's own geometry for a feature or receiver, by reference. */
 export function storedGeometry(id: string, receiver: boolean): Geometry | null {
-  const state = useModelStore.getState();
-  const geometry = receiver
-    ? state.receivers.find((r) => r.id === id)?.geometry
-    : state.features.find((f) => f.id === id)?.geometry;
-  return geometry ?? null;
+  return stored(id, receiver)?.geometry ?? null;
 }
 
 const isCurrent = ({ id, receiver, written }: Reshaped) =>
@@ -131,12 +167,54 @@ export function queueReshape(
       reshape.projected = projected;
       writeAnswered();
     },
-    () => {
-      setQueue(queue.filter((other) => other !== reshape));
+    (error) => {
+      const at = queue.indexOf(reshape);
+      // Dropped meanwhile, which is not a loss.
+      if (at === -1) return;
+      const ahead = queue.slice(0, at);
+      const after = queue.slice(at + 1);
+      setQueue([...ahead, ...after]);
+      const ofFeature = (other: Reshape) =>
+        other.id === id && other.receiver === receiver;
+      // A later one holds this shape too, and may still land.
+      if (!after.some(ofFeature)) {
+        reportFailure(reshape, error.message, crs, ahead.filter(ofFeature));
+      }
       writeAnswered();
     },
   );
   return reshape;
+}
+
+function reportFailure(
+  reshape: Reshape,
+  reason: string,
+  crs: string,
+  ahead: readonly Reshape[],
+): void {
+  const item = stored(reshape.id, reshape.receiver);
+  if (item === undefined || !isCurrent(reshape)) return;
+  const { id, geometry } = item;
+  const kind = "kind" in item ? item.kind : "receiver";
+  useReshapeFailures.setState(({ failures }) => ({
+    failures: [
+      { id, kind, reason, geometry, crs, ahead },
+      ...failures.filter((other) => other.id !== id || other.kind !== kind),
+    ],
+  }));
+}
+
+/** Takes out the failures that are none any more: {@link ReshapeFailure}. */
+function dropSettledFailures(): void {
+  const { crs } = useModelStore.getState();
+  useReshapeFailures.setState(({ failures }) => ({
+    failures: failures.filter(
+      (failure) =>
+        failure.crs === crs &&
+        storedGeometry(failure.id, failure.kind === "receiver") ===
+          failure.geometry,
+    ),
+  }));
 }
 
 /** The last drag of a feature that is on its way, if the model still takes it. */
@@ -153,11 +231,21 @@ function writeAnswered(): void {
     setQueue(queue.slice(1));
     if (first.projected === null) continue;
     writeReshape(first, first.projected);
+    for (const failure of useReshapeFailures.getState().failures) {
+      if (failure.ahead.includes(first)) {
+        failure.geometry = first.written.geometry;
+      }
+    }
     useModelStore.getState().sealHistory();
   }
 }
 
 useModelStore.subscribe((now, before) => {
+  // Later, because this may be a write of `writeAnswered`, which still has to
+  // tell the failures behind it what the model holds now.
+  if (useReshapeFailures.getState().failures.length > 0) {
+    queueMicrotask(dropSettledFailures);
+  }
   // An undo takes the step before a drag that has not landed, and a write after
   // it would take the redo of that away; so the drag counts as undone with it.
   // What is projected for a CRS the model has left must not be written either.
