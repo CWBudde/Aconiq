@@ -363,9 +363,10 @@ geometry conventions from feature properties.
   of lanes of **one direction group** — the lanes the line's traffic runs in —
   not of the whole road. The current implementation applies the Bild 6
   lane-count placement rules with right-hand traffic and a default 3.5 m lane
-  width, offsetting to the right of the line's direction. No other property is
-  read as a lane count: `lanes` is not, and a source carrying `lanes` without
-  `lane_count` gets the `source.lanes.ignored` validation warning.
+  width, offsetting to the right of the line's direction. The automatic receiver
+  grid is laid over the lines so offset, in the CLI and in browser mode. No other
+  property is read as a lane count: `lanes` is not, and a source carrying `lanes`
+  without `lane_count` gets the `source.lanes.ignored` validation warning.
 - Both OSM imports (`aconiq import --from-osm` and the browser's) keep a
   highway's lane tags as tagged, as numbers where they parse, and derive
   `lane_count` only where the tags say what it is:
