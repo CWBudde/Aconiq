@@ -4,6 +4,7 @@ import {
   ERROR_CODE_EXPORT_INSIDE_RUN,
   ERROR_CODE_NOT_FOUND,
   asAPIRequestError,
+  isServerUnreachable,
   isSourceReviewRefusal,
   isTransformRefusal,
 } from "./api-error";
@@ -550,6 +551,56 @@ describe("httpBackend.transformCoordinates", () => {
       Promise.reject(new TypeError("Failed to fetch")),
     );
     expect(isTransformRefusal(await ask())).toBe(false);
+  });
+});
+
+describe("a server that cannot be reached", () => {
+  const caught = (work: Promise<unknown>) =>
+    work.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+  it("is named as such, and keeps the browser's own error", async () => {
+    const error = new TypeError("NetworkError when attempting to fetch");
+    vi.stubGlobal("fetch", () => Promise.reject(error));
+    const seen = await caught(httpBackend.getHealth());
+    expect(seen).toBe(error);
+    expect(isServerUnreachable(seen)).toBe(true);
+    expect(error.message).toBe("NetworkError when attempting to fetch");
+  });
+
+  it("is not one whose request was aborted", async () => {
+    vi.stubGlobal("fetch", (_: string, { signal }: RequestInit) =>
+      Promise.reject(signal?.reason as Error),
+    );
+    const controller = new AbortController();
+    controller.abort();
+    const seen = await caught(
+      httpBackend.estimateRun(
+        {
+          standardId: "rls19-road",
+          version: "2019",
+          profile: "default",
+          receiverMode: "auto-grid",
+          params: {},
+        },
+        controller.signal,
+      ),
+    );
+    expect(seen).toMatchObject({ name: "AbortError" });
+    expect(isServerUnreachable(seen)).toBe(false);
+  });
+
+  it("is not one that answered, nor a mistake in the app", async () => {
+    stubFetch(jsonResponse(envelope("internal_error", "restarting"), 500));
+    expect(isServerUnreachable(await caught(httpBackend.getHealth()))).toBe(
+      false,
+    );
+    vi.stubGlobal("fetch", () => Promise.resolve(undefined));
+    const mistake = await caught(httpBackend.getHealth());
+    expect(mistake).toBeInstanceOf(TypeError);
+    expect(isServerUnreachable(mistake)).toBe(false);
   });
 });
 

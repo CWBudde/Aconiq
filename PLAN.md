@@ -2316,13 +2316,19 @@ before the pages they protect are cut apart.
 - [x] **The map names a drag that could not be projected into a metric model** (#206), with the reason,
       until the notice is closed or the feature's shape changes. The handles keep the dragged shape, so
       the next drag of the feature writes both. The notices and the editor share one column.
-- [ ] The reasons in that notice are English and made for developers: "Failed to fetch", "the Aconiq
-      kernel run was cancelled", a hint to run `just wasm-build`. The one for a drawn shape shows the
-      same.
-- [ ] An undone drag can come back: two drags of a feature are on their way, the second fails, an undo
-      drops the first, and the handles still hold both, so the next drag of the feature writes them.
-- [ ] The undo button does nothing while the first drag is on its way, because the undo stack is empty;
-      Ctrl+Z takes that drag back.
+- [x] **The notices of a lost drag and a lost drawn shape give plain reasons** (#208) in the interface's
+      language, for a server that cannot be reached, a cancelled run and a kernel that did not load.
+      Errors are marked by `name` where they arise and keep their messages. A cancel no longer
+      terminates the kernel once the run has computed: it may be projecting for the map by then.
+- [ ] The rarer reasons are still English: a kernel that died, a server error, a broken connection, a
+      missing token or host name, a terrain the kernel could not take over. #208 proposes the German.
+- [x] **An undone drag stays undone** (#208). An undo or redo that takes a drag out of the queue marks
+      the `Written` that all drags over that shape share, so the handles go back to the model's shape
+      whatever became of the later ones.
+- [x] The undo button takes back a drag on its way, as Ctrl+Z does (#208).
+- [ ] When the kernel started in place of a cancelled one cannot be loaded, `cancelKernel()` keeps the
+      failed load, and every later call fails until the page is reloaded. After any other failed load
+      the next call tries again.
 - [ ] A projection request that is never answered holds up every drag after it.
 - [ ] A save or a run started while a drag is on its way takes the model without it, and the run dialog
       does not say so.

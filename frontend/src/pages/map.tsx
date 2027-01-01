@@ -37,6 +37,7 @@ import { DRAW_PARAM, RUN_PARAM, SELECT_PARAM } from "@/map/map-params";
 import { useDrawContext } from "@/map/use-draw-context";
 import { useDrawProjection } from "@/map/use-draw-projection";
 import type { DrawProjectionStatus } from "@/map/use-draw-projection";
+import { projectionFailureReason } from "@/map/use-inverse-projection";
 import { useGeometryEdit } from "@/map/use-geometry-edit";
 import type { ReshapeNote } from "@/map/use-geometry-edit";
 import type { DisplayModel } from "@/map/display-model";
@@ -921,7 +922,7 @@ function DrawProjectionNotice({
           <p>
             {m.msg_draw_projection_failed({
               crs: status.targetCRS,
-              reason: status.error.message,
+              reason: projectionFailureReason(status.error),
             })}
           </p>
           <Button

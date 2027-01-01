@@ -30,17 +30,21 @@ import type {
   ModelReceiver,
   Position,
 } from "@/model/types";
+import { TooltipProvider } from "@/ui/components/tooltip";
 import { getNodeKernel, kernelSkipReason } from "@/wasm/kernel-node";
 import type { TransformRequest } from "@/wasm/types";
 import { DISPLAY_CRS, useDisplayModel } from "./display-model";
 import { DrawProvider } from "./draw-provider";
 import { FeatureEditor } from "./feature-editor";
 import { ReshapeFailureNotice } from "./reshape-failure-notice";
+import { UndoRedoBar } from "./undo-redo-bar";
 import { useDrawContext } from "./use-draw-context";
 import type { DrawApi } from "./use-draw-context";
 import { useGeometryEdit } from "./use-geometry-edit";
 import type { ReshapeNote } from "./use-geometry-edit";
 import { MapContext } from "./use-map";
+import { PROJECTION_FAILURES } from "./projection-failure-testing";
+import { changeLocale } from "@/locale";
 
 vi.mock(
   "@/wasm/validation-kernel",
@@ -54,11 +58,13 @@ vi.mock("terra-draw", async (importOriginal) => {
     ValidateNotSelfIntersecting: vi.fn(real.ValidateNotSelfIntersecting),
   };
 });
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     capabilities: { canReprojectForDisplay: true },
     transformCoordinates: async (req: TransformRequest) => {
       if (req.source_crs === "EPSG:4326") {
+        if (through.current !== null) return through.current(req);
         await wayBack.current;
         if (asked.hold) {
           await new Promise<void>((answer, reject) => {
@@ -80,6 +86,10 @@ vi.mock("@/api/backend", () => ({
 
 /** What a reshape waits for on its way into a metric model. */
 const wayBack = vi.hoisted(() => ({ current: Promise.resolve() }));
+/** A real backend to ask for the way back instead, when it is its failure that counts. */
+const through = vi.hoisted(() => ({
+  current: null as ((req: TransformRequest) => Promise<never>) | null,
+}));
 /** What the map waits for before it shows a metric model. */
 const wayThere = vi.hoisted(() => ({ current: Promise.resolve() }));
 /** Each reshape on its way, in the order the drags ended, while `hold` is on. */
@@ -368,11 +378,14 @@ beforeEach(() => {
   wayThere.current = Promise.resolve();
   asked.hold = false;
   asked.list = [];
+  through.current = null;
   vi.mocked(ValidateNotSelfIntersecting).mockClear();
   held().reset();
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  changeLocale("en");
 });
 
 const IDS = [
@@ -1414,6 +1427,136 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
     expect(copyOf("A")).toEqual(before);
   });
 
+  describe("an undo of a drag the handles hold with a later one", () => {
+    const fail = async (i: number) => {
+      asked.list[i]?.fail();
+      await settle();
+    };
+    const undo = async () => {
+      act(() => {
+        held().undo();
+      });
+      await settle();
+    };
+    /** The next drag of A lands, and nothing but it. */
+    async function expectOnlyTheNext() {
+      const to = by(corner(1), 3e-5, -4e-5);
+      await dragged("A", corner(1), to);
+      for (const { answer: release } of asked.list) release();
+      await settle();
+      await expectAt(ringOf("A")[1], to, METRIC);
+      expect(without(ringOf("A"), 1)).toEqual(without(FOOTPRINT, 1));
+      expectSteps("A");
+    }
+
+    it.each<[string, number, (number | "undo")[]]>([
+      ["the later one has failed", 2, [1, "undo"]],
+      ["the later one fails afterwards", 2, ["undo", 1]],
+      ["the earlier one has failed", 2, [0, "undo"]],
+      ["the last of three has failed", 3, [2, "undo"]],
+      ["the last two of three have failed", 3, [2, 1, "undo"]],
+      ["the first and the last of three have failed", 3, [0, 2, "undo"]],
+    ])("takes both off the map when %s", async (_, count, events) => {
+      const before = copyOf("A");
+      for (let i = 0; i < count; i++) await dragged("A", corner(i + 2));
+      for (const event of events) {
+        if (event === "undo") await undo();
+        else await fail(event);
+      }
+      expect(copyOf("A")).toEqual(before);
+      expect(held().features).toBe(houses);
+      await expectOnlyTheNext();
+    });
+
+    it("takes both off the map when the earlier one was answered and waits for another feature", async () => {
+      await select("B");
+      await dragged("B", cornerB(3));
+      await select("A");
+      const before = copyOf("A");
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await answer(1);
+      await fail(2);
+      expect(held().features).toBe(houses);
+      await undo();
+      expect(copyOf("A")).toEqual(before);
+      await expectOnlyTheNext();
+    });
+
+    it("takes both off the map when a redo drops the earlier one", async () => {
+      const renamed = { ...houses[1], heightM: 5 } as ModelFeature;
+      act(() => {
+        held().updateFeature(renamed);
+        held().undo();
+      });
+      await settle();
+      const before = copyOf("A");
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(1);
+      act(() => {
+        held().redo();
+      });
+      await settle();
+      expect(copyOf("A")).toEqual(before);
+      const to = await dragged("A", corner(3));
+      await answer(2);
+      await expectAt(ringOf("A")[3], to, METRIC);
+      expect(without(ringOf("A"), 3)).toEqual(without(FOOTPRINT, 3));
+    });
+
+    it("leaves the drag under the pointer, over the model's shape", async () => {
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(1);
+      const to = by(corner(1), 3e-5, -4e-5);
+      const copy = copyOf("A");
+      grab(corner(1), to);
+      expect(copyOf("A")).not.toEqual(copy);
+      await undo();
+      drop(corner(1), to);
+      await settle();
+      expect(asked.list).toHaveLength(3);
+      for (const i of [0, 2]) await answer(i);
+      await expectAt(ringOf("A")[1], to, METRIC);
+      expect(without(ringOf("A"), 1)).toEqual(without(FOOTPRINT, 1));
+      expectSteps("A");
+    });
+
+    it("takes the earlier one off the map after the feature was selected anew", async () => {
+      const before = copyOf("A");
+      await dragged("A", corner(2));
+      const first = copyOf("A");
+      await dragged("A", corner(3));
+      await fail(1);
+      await select("B");
+      await select("A");
+      // The failed one went with the selection, the one on its way did not.
+      expect(copyOf("A")).toEqual(first);
+      await undo();
+      expect(copyOf("A")).toEqual(before);
+      await expectOnlyTheNext();
+    });
+
+    it("keeps a failed one with nothing on its way, whose next drag writes both", async () => {
+      await select("B");
+      await dragged("B", cornerB(3));
+      await select("A");
+      await dragged("A", corner(3));
+      await fail(1);
+      const after = copyOf("A");
+      // B's is what the undo takes back.
+      await undo();
+      expect(copyOf("A")).toEqual(after);
+      await dragged("A", corner(2));
+      await answer(2);
+      await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+      await expectAt(ringOf("A")[3], by(corner(3)), METRIC);
+      expect(ringOf("B")).toEqual(FOOTPRINT_B);
+      expectSteps("A");
+    });
+  });
+
   it.each(["A", "B"])(
     "drops what an undo finds on its way, with %s under the pointer",
     async (id) => {
@@ -1546,6 +1689,29 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
       await fail(1);
       expect(lines()).toEqual([said("B")]);
     });
+
+    it.each(PROJECTION_FAILURES)(
+      "is named with a reason in the interface's language when $what",
+      async ({ ask, en, de }) => {
+        through.current = ask;
+        const before = copyOf("A");
+        drag(corner(3), by(corner(3)));
+        expect(copyOf("A")).not.toEqual(before);
+        await waitFor(() => {
+          expect(lines()).toEqual([
+            `The change to Building A was not applied: ${en}`,
+          ]);
+        });
+        // As `App` does it: the routes are mounted anew.
+        changeLocale("de");
+        view.rerender(<Page key="de" id="A" disabled={false} />);
+        expect(
+          [...document.querySelectorAll("[data-map-notices] li")].map(
+            (line) => line.textContent,
+          ),
+        ).toEqual([`Die Änderung an Gebäude A wurde nicht übernommen: ${de}`]);
+      },
+    );
 
     it("names a receiver", async () => {
       await select("R");
@@ -1844,6 +2010,21 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
       expect(lines()).toEqual([]);
     });
 
+    it("is still named when an undo takes back the one before it", async () => {
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(1);
+      act(() => {
+        held().undo();
+      });
+      await settle();
+      expect(ringOf("A")).toEqual(FOOTPRINT);
+      expect(lines()).toEqual([said("A")]);
+      await dragged("A", corner(1), by(corner(1), 3e-5, -4e-5));
+      await answer(2);
+      expect(lines()).toEqual([]);
+    });
+
     it("is not named when a redo has dropped it", async () => {
       act(() => {
         held().updateFeature({ ...(houses[1] as ModelFeature), heightM: 5 });
@@ -1907,6 +2088,96 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
     expect(held().features[0]).toBe(houses[0]);
     expect(held().features[1]).toBe(renamed);
     expect(copyOf("A")).toEqual(before);
+  });
+
+  describe("the undo button", () => {
+    const undoButton = () =>
+      screen.getByRole("button", { name: m.tooltip_undo() });
+    const redoButton = () =>
+      screen.getByRole("button", { name: m.tooltip_redo() });
+    const available = () => !undoButton().hasAttribute("aria-disabled");
+    const expectFocusKept = () => {
+      expect(undoButton()).toHaveFocus();
+      // A browser takes the focus from a `disabled` button; jsdom does not.
+      expect(undoButton()).toBeEnabled();
+    };
+
+    beforeEach(() => {
+      render(
+        <TooltipProvider>
+          <UndoRedoBar />
+        </TooltipProvider>,
+      );
+    });
+
+    it.each<[string, () => void]>([
+      [
+        "button",
+        () => {
+          fireEvent.click(undoButton());
+        },
+      ],
+      [
+        "key",
+        () => {
+          fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+        },
+      ],
+    ])("takes back the first drag on its way, as a %s", async (_, undo) => {
+      const before = copyOf("A");
+      expect(available()).toBe(false);
+      await dragged("A", corner(3));
+      expect(held().canUndo).toBe(false);
+      expect(available()).toBe(true);
+      expect(redoButton()).toHaveAttribute("aria-disabled", "true");
+
+      undoButton().focus();
+      undo();
+      expect(available()).toBe(false);
+      expectFocusKept();
+      await answer(0);
+      expect(copyOf("A")).toEqual(before);
+      expect(held().features).toBe(houses);
+      expect(held().canRedo).toBe(false);
+      expect(redoButton()).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("stays available when the drag lands, which is an undo step then", async () => {
+      await dragged("A", corner(3));
+      await answer(0);
+      expect(held().canUndo).toBe(true);
+      expect(available()).toBe(true);
+      fireEvent.click(undoButton());
+      expect(held().features[0]).toBe(houses[0]);
+      expect(available()).toBe(false);
+    });
+
+    it("is unavailable once the last one on its way has failed", async () => {
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      undoButton().focus();
+      asked.list[0]?.fail();
+      await settle();
+      expect(available()).toBe(true);
+      asked.list[1]?.fail();
+      await settle();
+      expect(available()).toBe(false);
+      expectFocusKept();
+    });
+
+    it("is unavailable once another model is loaded", async () => {
+      await dragged("A", corner(3));
+      expect(available()).toBe(true);
+      act(() => {
+        held().loadModel({
+          features: houses,
+          receivers: [],
+          calcArea: null,
+          crs: "EPSG:25833",
+        });
+      });
+      expect(available()).toBe(false);
+    });
   });
 
   it("warns before the tab is closed while one is on its way", async () => {

@@ -2,6 +2,7 @@ import {
   ERROR_CODE_BAD_REQUEST,
   ERROR_CODE_MODEL_NOT_FOUND,
   ERROR_CODE_NOT_FOUND,
+  ServerUnreachableErrorName,
   SourceReviewRefusal,
   asAPIRequestError,
   errorFromResponse,
@@ -49,13 +50,25 @@ interface RequestOptions {
 }
 
 /** Send one request to the local API with the headers every request carries. */
-function send(path: string, options: RequestOptions = {}): Promise<Response> {
-  return fetch(apiURL(path), {
+async function send(
+  path: string,
+  options: RequestOptions = {},
+): Promise<Response> {
+  const url = apiURL(path);
+  const init = {
     ...(options.method === undefined ? {} : { method: options.method }),
     ...(options.body === undefined ? {} : { body: options.body }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     headers: apiHeaders(options.headers),
-  });
+  };
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    // `fetch` rejects with a `TypeError` when no answer came, worded by each
+    // browser in its own way, and with a `DOMException` when it was aborted.
+    if (error instanceof TypeError) error.name = ServerUnreachableErrorName;
+    throw error;
+  }
 }
 
 /**

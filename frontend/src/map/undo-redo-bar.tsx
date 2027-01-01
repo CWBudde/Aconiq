@@ -10,10 +10,13 @@ import {
 import { useModelStore } from "@/model/model-store";
 import { useGlobalShortcut } from "@/ui/hooks/use-global-shortcut";
 import { MapPanel } from "./map-panel";
+import { useReshapesOnTheirWay } from "./reshape-queue";
 import { m } from "@/i18n/messages";
 
 export function UndoRedoBar() {
-  const canUndo = useModelStore((s) => s.canUndo);
+  const hasUndoStep = useModelStore((s) => s.canUndo);
+  const onTheirWay = useReshapesOnTheirWay((s) => s.any);
+  const canUndo = hasUndoStep || onTheirWay;
   const canRedo = useModelStore((s) => s.canRedo);
   const undo = useModelStore((s) => s.undo);
   const redo = useModelStore((s) => s.redo);

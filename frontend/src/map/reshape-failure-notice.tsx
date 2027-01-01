@@ -3,6 +3,7 @@ import { kindLabel } from "./kind-label";
 import { MapPanel } from "./map-panel";
 import { useReshapeFailures } from "./reshape-queue";
 import type { ReshapeFailure } from "./reshape-queue";
+import { projectionFailureReason } from "./use-inverse-projection";
 import { m } from "@/i18n/messages";
 
 /**
@@ -54,9 +55,13 @@ function Failures({ failures }: { failures: readonly ReshapeFailure[] }) {
         aria-label={m.label_reshape_failures()}
         className="max-h-40 space-y-1 overflow-y-auto wrap-anywhere"
       >
-        {failures.map(({ id, kind, reason }) => (
+        {failures.map(({ id, kind, error }) => (
           <li key={`${kind} ${id}`}>
-            {m.msg_reshape_failed({ kind: kindLabel(kind), id, reason })}
+            {m.msg_reshape_failed({
+              kind: kindLabel(kind),
+              id,
+              reason: projectionFailureReason(error),
+            })}
           </li>
         ))}
       </ul>

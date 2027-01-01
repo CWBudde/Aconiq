@@ -16,8 +16,14 @@
 import type { RunEstimate } from "@/model/run-estimate";
 import type { GeoJSONFeatureCollection } from "@/model/types";
 import type { StandardDescriptor } from "@/standards/descriptor";
-import { connectKernel, type KernelClient } from "./kernel-client";
+import {
+  KernelLoadErrorName,
+  connectKernel,
+  namedError,
+  type KernelClient,
+} from "./kernel-client";
 import { RunDiagnostics, describeRun } from "./kernel-diagnostics";
+import { serializeKernelError } from "./kernel-error";
 import {
   ShardProgress,
   mergeChunks,
@@ -415,14 +421,22 @@ export function cancelKernel(): void {
   kernelPromise = warm;
 }
 
-async function loadKernel(): Promise<AconiqKernel> {
+async function startWorker(): Promise<KernelClient> {
   if (typeof Worker === "undefined") {
     throw new Error(
       "The Aconiq kernel runs in a Web Worker, and this environment has none. Browser mode needs a browser; a test wanting the real kernel loads it with getNodeKernel() from src/wasm/kernel-node.ts.",
     );
   }
 
-  const client = await connectKernel(spawnKernelWorker());
+  return connectKernel(spawnKernelWorker());
+}
+
+async function loadKernel(): Promise<AconiqKernel> {
+  // Nothing can cancel the client before it is `activeClient`, so whatever ends
+  // the start is a failed load.
+  const client = await startWorker().catch((cause: unknown) => {
+    throw namedError(KernelLoadErrorName, serializeKernelError(cause));
+  });
   activeClient = client;
   client.onLost(() => {
     releaseLostKernel(client);

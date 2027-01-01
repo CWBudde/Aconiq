@@ -27,7 +27,7 @@ import { httpBackend } from "./http-backend";
 import { IS_WASM_MODE } from "./mode";
 import type { RunEstimate } from "@/model/run-estimate";
 import type { GeoJSONFeatureCollection } from "@/model/types";
-import { CancelledErrorName } from "@/wasm/kernel-client";
+import { CancelledErrorName, KernelLoadErrorName } from "@/wasm/kernel-client";
 import type {
   FacadeElevationRequest,
   FacadeElevationResponse,
@@ -196,9 +196,9 @@ export interface RunHooks {
    */
   onProgress?: (done: number, total: number) => void;
   /**
-   * Aborting terminates the kernel, which is the only way to stop a WASM
-   * computation: the module has one stack and no cancellation point, so a run
-   * ends when its thread does.
+   * Aborting terminates the kernel while it computes, which is the only way to
+   * stop a WASM computation: the module has one stack and no cancellation point,
+   * so a run ends when its thread does. During the save it stops the write.
    *
    * Only honoured when `capabilities.runsAreCancellable`. A backend that
    * ignores it is not misbehaving — it is saying it cannot stop — which is why
@@ -220,6 +220,11 @@ export interface RunHooks {
  */
 export function isRunCancelled(error: unknown): boolean {
   return error instanceof Error && error.name === CancelledErrorName;
+}
+
+/** Whether browser mode could not load its kernel. Here as {@link isRunCancelled} is. */
+export function isKernelLoadFailure(error: unknown): boolean {
+  return error instanceof Error && error.name === KernelLoadErrorName;
 }
 
 /** What the UI needs from a run deletion, mode-independent. */
