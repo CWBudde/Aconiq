@@ -1849,10 +1849,8 @@ before the pages they protect are cut apart.
       stale, so a session re-arms when the store's geometry object is no longer the one it wrote,
       and on `DrawApi.instanceEpoch`, because a basemap switch rebuilds the instance and empties its
       store. **One inverse transform, two callers** (`map/use-inverse-projection.ts`), so the map
-      still has exactly one place where a coordinate travels into the model; it is newest-wins, and
-      that is safe here only because terra-draw's geometry is cumulative. Left out: `Multi*`
-      geometry is refused rather than silently reduced to its first ring, and a metric reshape whose
-      projection fails is reported by the feature snapping back rather than by a notice.
+      still has exactly one place where a coordinate travels into the model. Left out: `Multi*`
+      geometry is refused rather than silently reduced to its first ring.
 - [x] **Editor completeness**: the array-valued `schall03_operations` and `schall03_track_features`
       are still reported by count and not edited, so a rail model's Zugarten still have to be
       written into the model file by hand. That is a decision rather than a gap: a form for them is
@@ -2311,11 +2309,18 @@ before the pages they protect are cut apart.
       vertex nobody touched is written back as the model had it (`map/vertex-origins.ts`). Facades
       are numbered from a building's smallest corner, compared exactly, so the rounding of an
       untouched one could renumber them all and detach every facade receiver and window.
-- [ ] In a metric model, a reshape whose projection has not answered when the next feature's drag ends
-      is dropped without a word (`useInverseProjection` keeps the newest only), and an answer that
-      arrives during the next drag can split that drag into two undo steps.
-- [ ] A footprint that crosses itself can be repaired on the map only by a drag after which nothing
-      crosses any more; terra-draw ignores every other one, and nothing says so.
+- [x] **In a metric model every finished drag lands, as one undo step each** (#205), in the order the
+      drags ended (`map/reshape-queue.ts`). An edit session outlives its own writes: a write sends the
+      display model back to "projecting", and ending the session there broke off the drag under the
+      pointer.
+- [ ] A drag whose projection fails is lost without a word: its handles stay until the selection
+      changes, over the model's old shape. In browser mode, cancelling a run fails the projections that
+      wait for the compute Worker. A request that is never answered holds up every drag after it.
+- [ ] A save or a run started while a drag is on its way takes the model without it, and the run dialog
+      does not say so.
+- [ ] Ctrl+Y with nothing to redo drops the drags on their way, because `historyMoves` counts it.
+- [x] **The editor says when a self-crossing outline holds its corners back** (#205). Terra-draw checks
+      only the drag of a corner; deleting or adding one, or moving the whole shape, is always taken.
 - [x] **Both modes lay the same automatic grid for a road with `lane_count`** (#202). The browser run and
       the run dialog's preview take the extent from `modules.rls19GridPoints`, where `aconiq run`
       collects its grid's points, so the receivers of older browser runs of such roads are others. One
