@@ -14,6 +14,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { ValidateNotSelfIntersecting } from "terra-draw";
 import { m } from "@/i18n/messages";
 import { useModelStore } from "@/model/model-store";
 import { modelToGeoJSON } from "@/model/to-geojson";
@@ -31,18 +32,40 @@ import { FeatureEditor } from "./feature-editor";
 import { useDrawContext } from "./use-draw-context";
 import type { DrawApi } from "./use-draw-context";
 import { useGeometryEdit } from "./use-geometry-edit";
-import type { ReshapeObstacle } from "./use-geometry-edit";
+import type { ReshapeNote } from "./use-geometry-edit";
 import { MapContext } from "./use-map";
 
 vi.mock(
   "@/wasm/validation-kernel",
   () => import("@/wasm/validation-kernel-node"),
 );
+// The real one, counted.
+vi.mock("terra-draw", async (importOriginal) => {
+  const real = await importOriginal<typeof import("terra-draw")>();
+  return {
+    ...real,
+    ValidateNotSelfIntersecting: vi.fn(real.ValidateNotSelfIntersecting),
+  };
+});
 vi.mock("@/api/backend", () => ({
   backend: {
     capabilities: { canReprojectForDisplay: true },
     transformCoordinates: async (req: TransformRequest) => {
-      if (req.source_crs === "EPSG:4326") await wayBack.current;
+      if (req.source_crs === "EPSG:4326") {
+        await wayBack.current;
+        if (asked.hold) {
+          await new Promise<void>((answer, reject) => {
+            asked.list.push({
+              answer,
+              fail: () => {
+                reject(new Error("no answer"));
+              },
+            });
+          });
+        }
+      } else {
+        await wayThere.current;
+      }
       return (await getNodeKernel()).transform(req);
     },
   },
@@ -50,6 +73,13 @@ vi.mock("@/api/backend", () => ({
 
 /** What a reshape waits for on its way into a metric model. */
 const wayBack = vi.hoisted(() => ({ current: Promise.resolve() }));
+/** What the map waits for before it shows a metric model. */
+const wayThere = vi.hoisted(() => ({ current: Promise.resolve() }));
+/** Each reshape on its way, in the order the drags ended, while `hold` is on. */
+const asked = vi.hoisted(() => ({
+  hold: false,
+  list: [] as { answer: () => void; fail: () => void }[],
+}));
 
 const METRIC = "EPSG:25832";
 const skipReason = kernelSkipReason();
@@ -144,25 +174,19 @@ function fakeMap(): MapLibreMap {
 // --- The page --------------------------------------------------------------
 
 let draw: DrawApi;
-/** Every obstacle a render showed, null among them. */
-let shown: (ReshapeObstacle | null)[] = [];
+/** Every note a render showed, null among them. */
+let shown: (ReshapeNote | null)[] = [];
 
 function Workspace({ id, disabled }: { id: string; disabled: boolean }) {
   draw = useDrawContext();
-  const obstacle = useGeometryEdit({
+  const note = useGeometryEdit({
     display: useDisplayModel(),
     featureId: id,
     selectionEpoch: 0,
     disabled,
   });
-  shown.push(obstacle);
-  return (
-    <FeatureEditor
-      featureId={id}
-      onClose={vi.fn()}
-      reshapeObstacle={obstacle}
-    />
-  );
+  shown.push(note);
+  return <FeatureEditor featureId={id} onClose={vi.fn()} reshapeNote={note} />;
 }
 
 let setMap: (map: MapLibreMap | null) => void;
@@ -238,14 +262,26 @@ const along = (from: Position, to: Position, share: number): Position => [
   from[1] + (to[1] - from[1]) * share,
 ];
 
-function drag(from: Position, to: Position) {
+/** The first half of a drag: the pointer stays down, halfway. */
+function grab(from: Position, to: Position) {
   // Over the handle first, as a hand does: terra-draw picks what to drag there.
   pointer("pointermove", from);
   pointer("pointerdown", from);
-  for (const share of [0.3, 0.6, 0.8, 1]) {
+  for (const share of [0.3, 0.6]) {
     pointer("pointermove", along(from, to, share));
   }
-  pointer("pointerup", to);
+}
+
+function drop(from: Position, to: Position, { release = true } = {}) {
+  for (const share of [0.8, 1]) {
+    pointer("pointermove", along(from, to, share));
+  }
+  if (release) pointer("pointerup", to);
+}
+
+function drag(from: Position, to: Position) {
+  grab(from, to);
+  drop(from, to);
 }
 
 const offset = ([x, y]: Position, dx: number, dy: number): Position => [
@@ -315,6 +351,10 @@ beforeEach(() => {
   drawn.clear();
   shown = [];
   wayBack.current = Promise.resolve();
+  wayThere.current = Promise.resolve();
+  asked.hold = false;
+  asked.list = [];
+  vi.mocked(ValidateNotSelfIntersecting).mockClear();
   held().reset();
 });
 afterEach(() => {
@@ -584,6 +624,7 @@ describe.each(CRSES)("a model in %s", (crs) => {
         m.msg_reshape_obstacle_hole(),
         m.msg_reshape_obstacle_facade(),
         m.msg_reshape_obstacle_refused(),
+        m.msg_reshape_crossing(),
       ].filter((text) => screen.queryByText(text) !== null);
 
     it("names a courtyard, until the tool or the selection changes", async () => {
@@ -690,6 +731,212 @@ describe.each(CRSES)("a model in %s", (crs) => {
       await settle();
       expect(note()).toEqual([]);
       expect(draw.getFeature("block")).toBeDefined();
+    });
+
+    describe("about an outline that crosses itself", () => {
+      const bow = [0, 2, 1, 4, 0].map((i) => ring[i] as Position);
+      const crossing = [m.msg_reshape_crossing()];
+      /** In one of its two halves, and clear of the handles. */
+      const inside = along(
+        along(corner(1), corner(2), 0.5),
+        along(corner(0), corner(4), 0.5),
+        1 / 6,
+      );
+      const undo = async () => {
+        act(() => {
+          held().undo();
+        });
+        await settle();
+      };
+      const shape = () => draw.getFeature("bow")?.geometry;
+
+      it("goes with the drag that repairs it, and comes back after an undo", async () => {
+        await open("bow", { features: [building("bow", [bow])], crs });
+        expect(note()).toEqual(crossing);
+        expect(
+          screen.getByText(m.msg_reshape_crossing()).closest('[role="status"]'),
+        ).not.toBeNull();
+
+        const to = offset(corner(0), -1e-5, 2e-4);
+        grab(corner(2), to);
+        drop(corner(2), to, { release: false });
+        // Before the corner is let go of, too.
+        expect(note()).toEqual([]);
+        pointer("pointerup", to);
+        await settle();
+        expect(ringOf("bow")).not.toEqual(bow);
+        expect(note()).toEqual([]);
+
+        await undo();
+        expect(ringOf("bow")).toEqual(bow);
+        expect(note()).toEqual(crossing);
+        act(() => {
+          held().redo();
+        });
+        await settle();
+        expect(note()).toEqual([]);
+      });
+
+      it("stays with a corner that terra-draw holds back", async () => {
+        await open("bow", { features: [building("bow", [bow])], crs });
+        const before = shape();
+        drag(corner(2), offset(corner(2), 3e-5, 4e-5));
+        await settle();
+        expect(shape()).toEqual(before);
+        expect(held().canUndo).toBe(false);
+        expect(note()).toEqual(crossing);
+      });
+
+      it("stays while the whole is moved or a corner added, which are taken", async () => {
+        await open("bow", { features: [building("bow", [bow])], crs });
+        shown = [];
+        click(along(corner(1), corner(2), 0.5));
+        await settle();
+        expect(ringOf("bow")).toHaveLength(6);
+        drag(inside, offset(inside, -5e-5, 0));
+        await settle();
+        expect(ringOf("bow")[0]).not.toEqual(bow[0]);
+        expect(note()).toEqual(crossing);
+        // Not taken away for one render either, which a screen reader would say.
+        expect(new Set(shown)).toEqual(new Set(["crossing"]));
+      });
+
+      it("goes when deleting a corner repairs it", async () => {
+        await open("bow", { features: [building("bow", [bow])], crs });
+        click(corner(1), "right");
+        await settle();
+        expect(ringOf("bow")).toHaveLength(4);
+        expect(note()).toEqual([]);
+      });
+
+      it("comes when deleting a corner makes the outline cross itself", async () => {
+        // A notch from the left; without the second corner an edge runs over it.
+        const metres = [
+          [0, 0],
+          [18, 0],
+          [18, 18],
+          [0, 18],
+          [0, 12],
+          [12, 9],
+          [0, 6],
+          [0, 0],
+        ].map(([x = 0, y = 0]) => offset([E, N], x, y));
+        await open("bow", {
+          features: [building("bow", [await transform(metres, METRIC, crs)])],
+          crs,
+        });
+        expect(note()).toEqual([]);
+        click(await inDegrees(metres[1] as Position, METRIC), "right");
+        await settle();
+        expect(ringOf("bow")).toHaveLength(7);
+        expect(note()).toEqual(crossing);
+      });
+
+      it("is about touching itself too, which terra-draw takes for the same", async () => {
+        // The fourth corner stands on the first edge.
+        const touching = [
+          corner(0),
+          [corner(0)[0] + 3e-4, corner(0)[1]],
+          [corner(0)[0] + 3e-4, corner(0)[1] + 2e-4],
+          [corner(0)[0] + 1e-4, corner(0)[1]],
+          [corner(0)[0], corner(0)[1] + 2e-4],
+          corner(0),
+        ] as Position[];
+        await open("bow", {
+          features: [building("bow", [touching])],
+          crs: DISPLAY_CRS,
+        });
+        expect(note()).toEqual(crossing);
+      });
+
+      it("is there only with the tool, and only for that feature", async () => {
+        const view = await open("bow", {
+          features: [building("bow", [bow]), building("fine", [ring])],
+          crs,
+        });
+        act(() => {
+          draw.cancel();
+        });
+        expect(note()).toEqual([]);
+        act(() => {
+          draw.setMode("select");
+        });
+        await settle();
+        expect(note()).toEqual(crossing);
+        // Deselected on the map, there are no handles to speak of.
+        click(offset(corner(0), -2e-4, -2e-4));
+        await settle();
+        expect(draw.getFeature("bow")).toBeUndefined();
+        expect(note()).toEqual([]);
+        act(() => {
+          draw.cancel();
+        });
+        act(() => {
+          draw.setMode("select");
+        });
+        await settle();
+        expect(note()).toEqual(crossing);
+
+        shown = [];
+        view.rerender(<Page id="fine" disabled={false} />);
+        await settle();
+        expect(new Set(shown)).toEqual(new Set([null]));
+        expect(draw.getFeature("fine")).toBeDefined();
+      });
+
+      it("is not there for a line, nor beside a reason why there are no handles", async () => {
+        const features = [
+          road("line", bow.slice(0, 4)),
+          building("hole", [bow, courtyard]),
+          {
+            ...building("parts", []),
+            geometry: {
+              type: "MultiPolygon" as const,
+              coordinates: [[bow]],
+            },
+          },
+        ];
+        const view = await open("line", { features, crs });
+        expect(draw.getFeature("line")).toBeDefined();
+        expect(note()).toEqual([]);
+        view.rerender(<Page id="hole" disabled={false} />);
+        await settle();
+        expect(note()).toEqual([m.msg_reshape_obstacle_hole()]);
+        view.rerender(<Page id="parts" disabled={false} />);
+        await settle();
+        expect(note()).toEqual([m.msg_reshape_obstacle_parts()]);
+        expect(ValidateNotSelfIntersecting).not.toHaveBeenCalled();
+      });
+
+      it("is asked about once for an outline, and for the selected one only", async () => {
+        const features = [building("bow", [bow]), building("fine", [ring])];
+        await open("bow", { features, crs });
+        expect(ValidateNotSelfIntersecting).toHaveBeenCalledTimes(1);
+        // Held back, clicked, and another feature edited: the outline is the same.
+        drag(corner(2), offset(corner(2), 3e-5, 4e-5));
+        click(inside);
+        act(() => {
+          held().updateFeature({ ...building("fine", [ring]), heightM: 5 });
+        });
+        await settle();
+        expect(ValidateNotSelfIntersecting).toHaveBeenCalledTimes(1);
+        // Terra-draw takes the last of its four changes, and the drop is no fifth.
+        drag(corner(2), offset(corner(0), -1e-5, 2e-4));
+        await settle();
+        expect(note()).toEqual([]);
+        expect(
+          vi
+            .mocked(ValidateNotSelfIntersecting)
+            .mock.results.map(
+              ({ value }) => (value as { valid: boolean }).valid,
+            ),
+        ).toEqual([false, true]);
+        // And from then on once for a drag.
+        vi.mocked(ValidateNotSelfIntersecting).mockClear();
+        drag(corner(1), offset(corner(1), 4e-5, 0));
+        await settle();
+        expect(ValidateNotSelfIntersecting).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("is not there where the map cannot project the model at all", async () => {
@@ -813,6 +1060,509 @@ it.skipIf(skipReason !== null)(
     expect(draw.getFeature("osm-1")?.geometry).toEqual(before);
   },
 );
+
+it.skipIf(skipReason !== null).each([DISPLAY_CRS, METRIC])(
+  "takes a feature off the map whose creation is undone, and back, in %s",
+  async (crs) => {
+    const ring = crs === METRIC ? FOOTPRINT : FOOTPRINT_DEG;
+    await open("new", { crs });
+    act(() => {
+      held().addFeature(building("new", [ring]));
+    });
+    await settle();
+    expect(draw.getFeature("new")).toBeDefined();
+    act(() => {
+      held().undo();
+    });
+    await settle();
+    expect(draw.getFeature("new")).toBeUndefined();
+    act(() => {
+      held().redo();
+    });
+    await settle();
+    expect(draw.getFeature("new")).toBeDefined();
+  },
+);
+
+it.skipIf(skipReason !== null)(
+  "has its handles where the model lies after one in another metric CRS is loaded",
+  async () => {
+    const other = "EPSG:25833";
+    const house = building("osm-1", [FOOTPRINT]);
+    await open("osm-1", { features: [house], crs: METRIC });
+    // Another place, so that the projection of the model before is another one.
+    const moved = FOOTPRINT.map((p) => offset(p, 1000, 1000));
+    const load = { receivers: [], calcArea: null, crs: other };
+    act(() => {
+      held().loadModel({ ...load, features: [building("osm-1", [moved])] });
+    });
+    await settle();
+    const handles = draw.getFeature("osm-1")?.geometry as GeoJSON.Polygon;
+    await expectAt(
+      moved[2],
+      (handles.coordinates[0] as Position[])[2] as Position,
+      other,
+    );
+  },
+);
+
+describe.skipIf(skipReason !== null)("drags not yet answered", () => {
+  /** Beside A, so that neither is under the other's handles. */
+  const FOOTPRINT_B = FOOTPRINT.map((p) => offset(p, 40, 0));
+  const houses = [building("A", [FOOTPRINT]), building("B", [FOOTPRINT_B])];
+  const receiver: ModelReceiver = {
+    id: "R",
+    heightM: 4,
+    geometry: { type: "Point", coordinates: [E - 20, N] },
+  };
+  const ORDERS = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ];
+  let view: ReturnType<typeof render>;
+  let cornersB: Position[];
+  let atR: Position;
+
+  beforeEach(async () => {
+    cornersB = await transform(FOOTPRINT_B, METRIC, DISPLAY_CRS);
+    atR = await inDegrees([E - 20, N], METRIC);
+    view = await open("A", {
+      features: houses,
+      receivers: [receiver],
+      crs: METRIC,
+    });
+    asked.hold = true;
+  });
+
+  const cornerB = (i: number) => cornersB[i] as Position;
+  const by = (at: Position, dx = 3e-5, dy = 4e-5) => offset(at, dx, dy);
+  const select = async (id: string) => {
+    view.rerender(<Page id={id} disabled={false} />);
+    await settle();
+  };
+  const copyOf = (id: string) => draw.getFeature(id)?.geometry;
+
+  /** A whole drag, seen to have moved terra-draw's copy and to be on its way. */
+  async function dragged(id: string, from: Position, to = by(from)) {
+    const before = copyOf(id);
+    const count = asked.list.length;
+    drag(from, to);
+    expect(before).toBeDefined();
+    expect(copyOf(id)).not.toEqual(before);
+    await settle();
+    expect(asked.list).toHaveLength(count + 1);
+    return to;
+  }
+  const answer = async (i: number) => {
+    asked.list[i]?.answer();
+    await settle();
+  };
+  const model = () => {
+    const { features, receivers } = held();
+    return { features, receivers };
+  };
+  /**
+   * The model after the drags `ids`, one undo step each and the last one first;
+   * undone, it is the one loaded, and redone, what it was.
+   */
+  function expectSteps(...ids: string[]) {
+    const all = [...houses, receiver];
+    const last = model();
+    const undone: string[] = [];
+    while (held().canUndo) {
+      const before = all.map(({ id }) => geometryOf(id));
+      act(() => {
+        held().undo();
+      });
+      undone.push(
+        ...all
+          .map(({ id }) => id)
+          .filter((id, i) => geometryOf(id) !== before[i]),
+      );
+    }
+    expect(undone).toEqual(ids.reverse());
+    expect(JSON.stringify(model())).toBe(
+      JSON.stringify({ features: houses, receivers: [receiver] }),
+    );
+    ids.forEach(() => {
+      act(() => {
+        held().redo();
+      });
+    });
+    expect(model()).toEqual(last);
+    expect(held().canRedo).toBe(false);
+  }
+
+  it.each([
+    [0, 1],
+    [1, 0],
+  ])("lands A, then B, answered in the order %i, %i", async (...order) => {
+    const a = await dragged("A", corner(3));
+    await select("B");
+    const b = await dragged("B", cornerB(3));
+    for (const i of order) await answer(i);
+    await expectAt(ringOf("A")[3], a, METRIC);
+    await expectAt(ringOf("B")[3], b, METRIC);
+    expect(without(ringOf("A"), 3)).toEqual(without(FOOTPRINT, 3));
+    expect(without(ringOf("B"), 3)).toEqual(without(FOOTPRINT_B, 3));
+    expectSteps("A", "B");
+  });
+
+  it.each(ORDERS)(
+    "lands three of one feature, answered in the order %i, %i, %i",
+    async (...order) => {
+      const to: Position[] = [];
+      for (const i of [2, 3, 2]) {
+        to[i] = await dragged("A", to[i] ?? corner(i));
+      }
+      for (const i of order) await answer(i);
+      await expectAt(ringOf("A")[2], to[2] as Position, METRIC);
+      await expectAt(ringOf("A")[3], to[3] as Position, METRIC);
+      expect(without(ringOf("A"), 2, 2)).toEqual(without(FOOTPRINT, 2, 2));
+      expectSteps("A", "A", "A");
+    },
+  );
+
+  it.each(ORDERS)(
+    "lands A, B and A again, answered in the order %i, %i, %i",
+    async (...order) => {
+      const first = await dragged("A", corner(3));
+      await select("B");
+      await dragged("B", cornerB(3));
+      await select("A");
+      // The model still has the old shape; the handles are where A was left.
+      const again = await dragged("A", first);
+      for (const i of order) await answer(i);
+      await expectAt(ringOf("A")[3], again, METRIC);
+      await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
+      expect(without(ringOf("A"), 3)).toEqual(without(FOOTPRINT, 3));
+      expectSteps("A", "B", "A");
+    },
+  );
+
+  it("lands a receiver and a building, the later one answered first", async () => {
+    await select("R");
+    const once = await dragged("R", atR);
+    const twice = await dragged("R", once);
+    await select("A");
+    await dragged("A", corner(3));
+    for (const i of [2, 1, 0]) await answer(i);
+    await expectAt(geometryOf("R").coordinates as Position, twice, METRIC);
+    expectSteps("R", "R", "A");
+  });
+
+  it("keeps a drag under the pointer when an earlier one of it lands", async () => {
+    await dragged("A", corner(2));
+    const to = by(corner(3));
+    grab(corner(3), to);
+    await answer(0);
+    await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+    expect(ringOf("A")[3]).toEqual(FOOTPRINT[3]);
+    drop(corner(3), to);
+    await settle();
+    expect(asked.list).toHaveLength(2);
+    await answer(1);
+    await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+    await expectAt(ringOf("A")[3], to, METRIC);
+    expectSteps("A", "A");
+  });
+
+  it("keeps a drag under the pointer when one of another feature lands", async () => {
+    await dragged("A", corner(3));
+    await select("B");
+    const to = by(cornerB(3));
+    grab(cornerB(3), to);
+    await answer(0);
+    drop(cornerB(3), to);
+    await settle();
+    expect(asked.list).toHaveLength(2);
+    await answer(1);
+    await expectAt(ringOf("B")[3], to, METRIC);
+    expectSteps("A", "B");
+  });
+
+  it("takes a drag while the map still waits for the one just landed", async () => {
+    await dragged("A", corner(2));
+    let caughtUp = () => {};
+    wayThere.current = new Promise((resolve) => {
+      caughtUp = resolve;
+    });
+    await answer(0);
+    expect(ringOf("A")[2]).not.toEqual(FOOTPRINT[2]);
+    const to = by(corner(3));
+    grab(corner(3), to);
+    caughtUp();
+    await settle();
+    drop(corner(3), to);
+    await settle();
+    await answer(1);
+    await expectAt(ringOf("A")[3], to, METRIC);
+    expectSteps("A", "A");
+  });
+
+  it.each([
+    [
+      "the selection is cleared",
+      () => {
+        click(by(corner(3), -2e-4, 2e-4));
+      },
+    ],
+    [
+      "the tool is put away",
+      () => {
+        act(() => {
+          draw.cancel();
+        });
+      },
+    ],
+    [
+      "the page is left",
+      () => {
+        view.unmount();
+      },
+    ],
+  ])("lands after %s", async (_, leave) => {
+    const to = await dragged("A", corner(3));
+    leave();
+    await answer(0);
+    await expectAt(ringOf("A")[3], to, METRIC);
+    expect(copyOf("A")).toBeUndefined();
+    expectSteps("A");
+  });
+
+  it("arms a feature on its way while the map waits for another that landed", async () => {
+    await dragged("A", corner(3));
+    await select("B");
+    const first = await dragged("B", cornerB(3));
+    wayThere.current = new Promise(() => {});
+    await answer(0);
+    await select("A");
+    expect(copyOf("A")).toBeUndefined();
+    await select("B");
+    const again = await dragged("B", first);
+    for (const i of [1, 2]) await answer(i);
+    await expectAt(ringOf("B")[3], again, METRIC);
+  });
+
+  it("lands in order when the page was left and opened again between", async () => {
+    await dragged("A", corner(2));
+    view.unmount();
+    view = render(<Page id="A" disabled={false} />);
+    act(() => {
+      draw.setMode("select");
+    });
+    await settle();
+    await dragged("A", corner(3));
+    await answer(1);
+    await answer(0);
+    await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+    await expectAt(ringOf("A")[3], by(corner(3)), METRIC);
+    expectSteps("A", "A");
+  });
+
+  it("drops the drag whose projection fails, and none of another feature", async () => {
+    await dragged("A", corner(3));
+    await select("B");
+    await dragged("B", cornerB(3));
+    await answer(1);
+    asked.list[0]?.fail();
+    await settle();
+    expect(ringOf("A")).toEqual(FOOTPRINT);
+    await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
+    expectSteps("B");
+  });
+
+  it("lands a failed drag with the next one of its feature, which contains it", async () => {
+    await dragged("A", corner(2));
+    await dragged("A", corner(3));
+    asked.list[0]?.fail();
+    await settle();
+    await answer(1);
+    await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+    await expectAt(ringOf("A")[3], by(corner(3)), METRIC);
+    expectSteps("A");
+  });
+
+  it("leaves a failed drag on the map until the selection changes", async () => {
+    const before = copyOf("A");
+    await dragged("A", corner(3));
+    const after = copyOf("A");
+    asked.list[0]?.fail();
+    await settle();
+    expect(ringOf("A")).toEqual(FOOTPRINT);
+    expect(copyOf("A")).toEqual(after);
+    await select("B");
+    await select("A");
+    expect(copyOf("A")).toEqual(before);
+  });
+
+  it.each(["A", "B"])(
+    "drops what an undo finds on its way, with %s under the pointer",
+    async (id) => {
+      const renamed = { ...houses[1], heightM: 5 } as ModelFeature;
+      act(() => {
+        held().updateFeature(renamed);
+      });
+      await settle();
+      await dragged("A", corner(2));
+      const from = id === "A" ? corner(3) : cornerB(3);
+      if (id === "B") await select("B");
+      grab(from, by(from));
+      act(() => {
+        held().undo();
+      });
+      await settle();
+      drop(from, by(from));
+      await settle();
+      for (const { answer: release } of asked.list) release();
+      await settle();
+
+      // The drag under the pointer went on, over the model's shape.
+      await expectAt(ringOf(id)[3], by(from), METRIC);
+      expect(ringOf("A")[2]).toEqual(FOOTPRINT[2]);
+      expectSteps(id);
+    },
+  );
+
+  it.each([
+    ["another", ["EPSG:25833"]],
+    ["another and back", ["EPSG:25833", METRIC]],
+  ])("drops what a change to %s CRS finds on its way", async (_, crses) => {
+    await dragged("A", corner(3));
+    act(() => {
+      for (const crs of crses) held().setCRS(crs);
+    });
+    await answer(0);
+    expect(held().features).toBe(houses);
+    expect(held().canUndo).toBe(false);
+  });
+
+  it.each([
+    [0, 1],
+    [1, 0],
+  ])(
+    "drops a drag over a shape another writer replaced, answered in the order %i, %i",
+    async (...order) => {
+      await dragged("A", corner(3));
+      await select("B");
+      await dragged("B", cornerB(3));
+      const other = building("A", [without(FOOTPRINT, 3)]);
+      act(() => {
+        held().updateFeature(other);
+      });
+      for (const i of order) {
+        await answer(i);
+        expect(held().features[0]).toBe(other);
+        // B does not wait for the answer to a drag that is dropped anyway.
+        if (i === 1) await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
+      }
+    },
+  );
+
+  it("lands at once when the feature it waited for is deleted", async () => {
+    await dragged("A", corner(3));
+    await select("B");
+    await dragged("B", cornerB(3));
+    await answer(1);
+    expect(ringOf("B")[3]).toEqual(FOOTPRINT_B[3]);
+    await act(async () => {
+      held().removeFeature("A");
+      await Promise.resolve();
+    });
+    // A's answer is still out.
+    await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
+
+    // The drag was written after the deletion, and is undone before it.
+    act(() => {
+      held().undo();
+    });
+    expect(held().features.map((f) => f.id)).toEqual(["B"]);
+    expect(ringOf("B")[3]).toEqual(FOOTPRINT_B[3]);
+    act(() => {
+      held().undo();
+    });
+    expect(held().features.map((f) => f.id)).toEqual(["A", "B"]);
+  });
+
+  it("warns before the tab is closed while one is on its way", async () => {
+    const warned = () =>
+      !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    act(() => {
+      held().markClean();
+    });
+    expect(warned()).toBe(false);
+    await dragged("A", corner(3));
+    await select("B");
+    await dragged("B", cornerB(3));
+    expect(held().dirty).toBe(false);
+    expect(warned()).toBe(true);
+    await answer(0);
+    expect(warned()).toBe(true);
+    await answer(1);
+    // From here on the model itself is what is not saved yet.
+    expect(warned()).toBe(false);
+
+    await dragged("B", cornerB(2));
+    expect(warned()).toBe(true);
+    act(() => {
+      held().undo();
+    });
+    expect(warned()).toBe(false);
+  });
+
+  it("lands over a change of a property made meanwhile", async () => {
+    await dragged("A", corner(3));
+    act(() => {
+      held().updateFeature({ ...(houses[0] as ModelFeature), heightM: 5 });
+    });
+    await answer(0);
+    await expectAt(ringOf("A")[3], by(corner(3)), METRIC);
+    expect(held().features[0]).toMatchObject({ heightM: 5 });
+  });
+
+  it("keeps heights and vertices over a vertex added and one deleted", async () => {
+    const before = FOOTPRINT.slice(0, 5).map(
+      (p, i) => [...p, 10 * (i + 1)] as unknown as Position,
+    );
+    act(() => {
+      held().loadModel({
+        features: [road("way", before)],
+        receivers: [],
+        calcArea: null,
+        crs: METRIC,
+      });
+    });
+    await select("way");
+    click(corner(1), "right");
+    await settle();
+    click(along(corner(3), corner(4), 0.5));
+    await settle();
+    await dragged("way", corner(2));
+    expect(asked.list).toHaveLength(3);
+    for (const i of [2, 0, 1]) await answer(i);
+
+    const after = geometryOf("way").coordinates as Position[];
+    expect(without(after, 1)).toHaveLength(4);
+    expect([after[0], after[2], after[4]]).toEqual([
+      before[0],
+      before[3],
+      before[4],
+    ]);
+    expect((after[1] as number[])[2]).toBe(30);
+    expect((after[3] as number[])[2]).toBeCloseTo(45, 3);
+    for (const count of [5, 4, 5]) {
+      act(() => {
+        held().undo();
+      });
+      expect(geometryOf("way").coordinates).toHaveLength(count);
+    }
+    expect(geometryOf("way").coordinates).toEqual(before);
+  });
+});
 
 describe.skipIf(skipReason !== null).each(CRSES)(
   "the facade links of an imported building in %s",

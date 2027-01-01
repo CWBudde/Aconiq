@@ -1109,6 +1109,7 @@
   "msg_reshape_obstacle_hole": "Areas with a courtyard or a hole cannot be edited on the map.",
   "msg_reshape_obstacle_facade": "This point belongs to a facade and cannot be moved on the map.",
   "msg_reshape_obstacle_refused": "This geometry cannot be edited on the map. The browser console says why.",
+  "msg_reshape_crossing": "The outline crosses or touches itself. A corner can only be moved to where it no longer does. Deleting one with a right-click still works.",
   "msg_directional_lines_note": "An RLS-19 run uses this road's directional lines (dashed on the map) instead of the drawn line. The directional lines cannot be edited here.",
   "msg_directional_lines_left_behind": "You changed the drawn line. The directional lines stayed where they were.",
   "action_split_road": "Split into directions",

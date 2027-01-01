@@ -375,6 +375,14 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- In a model in a metric CRS, a drag on the map is no longer lost to the next one. Each is projected
+  back before it is written, and one that ended before the answer to the last was in replaced that
+  one: a feature dragged just before the next one stayed where it was. An answer that arrived during a
+  drag broke that drag off, and could make two undo steps of it. Now each drag is one undo step, in
+  the order they ended.
+- The editor says when the outline of the selected area crosses or touches itself while it can be
+  reshaped on the map. A corner then moves only to where the outline no longer does; until now it just
+  stayed where it was. Deleting a corner with a right-click works all the same.
 - Imported features and receivers can be moved and reshaped on the map, whatever their id. The drawing
   library took only the ids the app gives to what is drawn in it; any other feature was selected
   without handles. Where the map cannot edit one, because its geometry is a multi-part one or has a
