@@ -2344,6 +2344,7 @@ describe("FeatureEditor directional lines", () => {
     ["without them", {}],
     ["with an empty list", { rls19_directional_sources: [] }],
     ["with no list", { rls19_directional_sources: "east" }],
+    ["with no line listed", { rls19_directional_sources: [{ id: "east" }] }],
   ])("says nothing for a road %s, moved or not", (_, properties) => {
     edit({ ...road, properties });
     reshape("road-d", 51.5);

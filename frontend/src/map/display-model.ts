@@ -75,10 +75,7 @@ async function projectForDisplay(
   try {
     return await projectWorkspace(transform, workspace, DISPLAY_CRS);
   } catch (error) {
-    const lines = workspace.features.flatMap(
-      (feature) => directionalSources(feature) ?? [],
-    );
-    if (lines.length === 0) throw error;
+    if (!workspace.features.some(listsDirectionalSources)) throw error;
 
     const projectWith = (kept: readonly DirectionalSource[]) =>
       projectWorkspace(
@@ -88,30 +85,46 @@ async function projectForDisplay(
       );
     // Rejects with the reason if it is not the lines.
     const without = await projectWith([]);
+    const lines = workspace.features.flatMap(
+      (feature) => directionalSources(feature) ?? [],
+    );
     const kept = await projectableLines(transform, workspace.crs, lines);
     return kept.length === 0 ? without : projectWith(kept);
   }
 }
 
-/** The features with no other directional lines than those in `kept`. */
+function listsDirectionalSources(feature: ModelFeature): boolean {
+  return feature.properties?.[PROP_DIRECTIONAL_SOURCES] != null;
+}
+
+/**
+ * The features with no other directional lines than those in `kept`, and of an
+ * entry nothing but the line that is read: what nobody draws, such as the
+ * property of a Parkplatz, must not be refused either.
+ */
 function withDirectional(
   features: readonly ModelFeature[],
   kept: readonly DirectionalSource[],
 ): ModelFeature[] {
   const entries = new Set(kept.map(({ entry }) => entry));
   return features.map((feature) => {
-    const listed = directionalSources(feature);
-    if (listed === null) return feature;
+    if (!listsDirectionalSources(feature)) return feature;
+    const listed = directionalSources(feature) ?? [];
     return {
       ...feature,
       properties: {
         ...feature.properties,
-        [PROP_DIRECTIONAL_SOURCES]: listed
-          .map(({ entry }) => entry)
-          .filter((entry) => entries.has(entry)),
+        [PROP_DIRECTIONAL_SOURCES]: lineEntries(
+          listed.filter(({ entry }) => entries.has(entry)),
+        ),
       },
     };
   });
+}
+
+/** Entries that state these lines and nothing else. */
+function lineEntries(lines: readonly DirectionalSource[]) {
+  return lines.map(({ line }) => ({ centerline: line }));
 }
 
 /** The lines the transform takes, found by halving: one bad one is usual. */
@@ -120,13 +133,12 @@ async function projectableLines(
   crs: string,
   lines: readonly DirectionalSource[],
 ): Promise<readonly DirectionalSource[]> {
+  if (lines.length === 0) return [];
   const road: ModelFeature = {
     id: "lines",
     kind: "source",
     sourceType: "line",
-    properties: {
-      [PROP_DIRECTIONAL_SOURCES]: lines.map(({ entry }) => entry),
-    },
+    properties: { [PROP_DIRECTIONAL_SOURCES]: lineEntries(lines) },
     geometry: { type: "LineString", coordinates: [] },
   };
   try {

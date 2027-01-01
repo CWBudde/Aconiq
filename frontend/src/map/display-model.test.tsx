@@ -221,6 +221,32 @@ describe("useDisplayModel", () => {
       ).toEqual([[GOOD_DRAWN], [], [GOOD_DRAWN, GOOD_DRAWN]]);
     });
 
+    it("are left out alone where something nobody draws is refused", async () => {
+      state.respond = (req) =>
+        req.coordinates.some((value) => Math.abs(value) > 1e8)
+          ? Promise.reject(new Error("produced non-finite result"))
+          : state.scaled(req);
+      const far = [
+        [1e9, 5643000],
+        [667100, 5643100],
+      ];
+      // A Parkplatz has no directional lines, whatever the property says, and
+      // `coordinates` is not read beside a `centerline`.
+      const lot: ModelFeature = {
+        ...road("lot", [far]),
+        sourceType: "area",
+      };
+      const unread: ModelFeature = {
+        ...METRIC_FEATURE,
+        properties: {
+          rls19_directional_sources: [{ centerline: GOOD, coordinates: far }],
+        },
+      };
+
+      expect(await projectedLines([lot])).toEqual([[]]);
+      expect(await projectedLines([lot, unread])).toEqual([[], [GOOD_DRAWN]]);
+    });
+
     it("do not hide that the model itself cannot be projected", async () => {
       state.respond = () => Promise.reject(new Error("no such CRS"));
       useModelStore.getState().loadModel({

@@ -43,7 +43,7 @@ export function directionalSources(
  * with no lane offset. The model has to be in degrees, as the map's is.
  *
  * A line the map cannot draw whole is left out. Its findings are validation's,
- * and one stray position must not cost the map its view of the rest.
+ * and one position off the globe must not cost the map its view of the rest.
  */
 export function drawnDirectionalLines(feature: ModelFeature): Position[][] {
   if (feature.kind !== "source") return [];
@@ -60,7 +60,9 @@ export function drawnDirectionalLines(feature: ModelFeature): Position[][] {
 
 /** Whether a road states any line for an RLS-19 run to compute instead of it. */
 export function hasDirectionalLines(feature: ModelFeature): boolean {
-  return (directionalSources(feature)?.length ?? 0) > 0;
+  return (directionalSources(feature) ?? []).some(({ line }) =>
+    Array.isArray(line),
+  );
 }
 
 /**
