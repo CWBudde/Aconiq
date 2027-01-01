@@ -46,6 +46,8 @@ export function reshapedFeature(
         p[0],
         p[1],
         carried[i] ?? 0,
+        // Nothing reads what may follow a height, and a save keeps it.
+        ...(p as readonly number[]).slice(3),
       ]) as unknown as Position[],
     };
   }

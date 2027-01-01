@@ -2304,12 +2304,13 @@ before the pages they protect are cut apart.
       source on the map promotes the id from a property (`ID_PROPERTY`); without it a highlight
       paints nothing and a click names nothing.
 - [ ] Directional lines cannot be edited in the app, and moving their road does not move them.
-- [x] **Every feature can be reshaped on the map, whatever its id** (#204), except `Multi*` geometries and
-      polygons with a hole, for which the editor says so. Terra-draw had refused every id not 36
-      characters long. One constraint stays live: a vertex nobody touched is written back as the model
-      had it (`map/vertex-origins.ts`). Facades are numbered from a building's smallest corner,
-      compared exactly, so the rounding of an untouched one could renumber them all and detach every
-      facade receiver and window.
+- [x] **Every feature can be reshaped on the map, whatever its id** (#204), except `Multi*`
+      geometries, polygons with a hole, and windows and facade receivers, for which the editor says
+      so. Nothing checks such a point against its facade key, so the map must not move one without
+      the key. Terra-draw had refused every id not 36 characters long. One constraint stays live: a
+      vertex nobody touched is written back as the model had it (`map/vertex-origins.ts`). Facades
+      are numbered from a building's smallest corner, compared exactly, so the rounding of an
+      untouched one could renumber them all and detach every facade receiver and window.
 - [ ] In a metric model, a reshape whose projection has not answered when the next feature's drag ends
       is dropped without a word (`useInverseProjection` keeps the newest only), and an answer that
       arrives during the next drag can split that drag into two undo steps.

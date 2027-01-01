@@ -378,7 +378,9 @@ with results produced after them.
 - Imported features and receivers can be moved and reshaped on the map, whatever their id. The drawing
   library took only the ids the app gives to what is drawn in it; any other feature was selected
   without handles. Where the map cannot edit one, because its geometry is a multi-part one or has a
-  courtyard, the editor now says so. The vertices of a road that crosses itself can be dragged too.
+  courtyard, the editor now says so. So it does for a window and for a receiver on a facade, which
+  the map no longer moves: their facade would not follow, and validation would not notice. The
+  vertices of a road that crosses itself can be dragged too.
 - Dragging a vertex on the map leaves the others exactly where they were. Each drag moved all of them
   by up to a tenth of a millimetre, and could renumber a building's facades, so that validation
   reported its facade receivers and windows as no longer on their edge. In a model in a metric CRS, an

@@ -84,6 +84,12 @@ interface ModelState {
   undo: () => void;
   redo: () => void;
   /**
+   * Counts every undo and redo asked for. An edit that waits for an answer
+   * compares it: one made before an undo must not land after it, where it would
+   * clear the redo stack as well.
+   */
+  historyMoves: number;
+  /**
    * Ends the current coalescing run, so the next edit is a new undo step even
    * when it carries the same key. Called by whoever knows a gesture finished.
    */
@@ -332,6 +338,7 @@ export const useModelStore = create<ModelState>((set, get) => {
     dirty: false,
     canUndo: false,
     canRedo: false,
+    historyMoves: 0,
 
     // Not an undoable command and not a `dirty` edit: it declares what the
     // stored coordinates already were, rather than changing them.
@@ -526,10 +533,12 @@ export const useModelStore = create<ModelState>((set, get) => {
 
     undo: () => {
       commandStack.undo();
+      set((s) => ({ historyMoves: s.historyMoves + 1 }));
     },
 
     redo: () => {
       commandStack.redo();
+      set((s) => ({ historyMoves: s.historyMoves + 1 }));
     },
 
     sealHistory: () => {

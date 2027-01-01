@@ -1107,6 +1107,7 @@
   "msg_lane_count_helper": "Die Fahrstreifen, auf denen der Verkehr dieser Linie fährt. Leer oder 1: Die Linie ist die Quelllinie; ab 2 wird sie rechts der Linienrichtung versetzt (RLS-19 Bild 6).",
   "msg_reshape_obstacle_parts": "Mehrteilige Geometrien lassen sich auf der Karte nicht bearbeiten.",
   "msg_reshape_obstacle_hole": "Flächen mit Innenhof oder Aussparung lassen sich auf der Karte nicht bearbeiten.",
+  "msg_reshape_obstacle_facade": "Dieser Punkt gehört zu einer Fassade und lässt sich auf der Karte nicht verschieben.",
   "msg_reshape_obstacle_refused": "Diese Geometrie lässt sich auf der Karte nicht bearbeiten. Der Grund steht in der Browser-Konsole.",
   "msg_directional_lines_note": "Eine RLS-19-Berechnung verwendet die Richtungslinien dieser Straße (auf der Karte gestrichelt) statt der gezeichneten Linie. Die Richtungslinien lassen sich hier nicht bearbeiten.",
   "msg_directional_lines_left_behind": "Sie haben die gezeichnete Linie geändert. Die Richtungslinien sind geblieben, wo sie waren.",

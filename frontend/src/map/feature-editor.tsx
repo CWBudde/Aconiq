@@ -199,6 +199,8 @@ function reshapeObstacleText(obstacle: ReshapeObstacle): string {
       return m.msg_reshape_obstacle_parts();
     case "hole":
       return m.msg_reshape_obstacle_hole();
+    case "facade":
+      return m.msg_reshape_obstacle_facade();
     case "refused":
       return m.msg_reshape_obstacle_refused();
   }

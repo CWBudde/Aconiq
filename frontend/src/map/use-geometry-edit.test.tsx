@@ -487,6 +487,17 @@ describe.each(CRSES)("a model in %s", (crs) => {
     expect((after[1] as number[])[2]).toBe(51.25);
   });
 
+  it("keeps what follows a height in the vertices not touched", async () => {
+    const before = footprintIn(crs)
+      .slice(0, 4)
+      .map((p, i) => [...p, 50 + i, 7.5, i] as unknown as Position);
+    await open("way", { features: [road("way", before)], crs });
+    drag(corner(1), offset(corner(1), 4e-5, -4e-5));
+    await settle();
+    const after = geometryOf("way").coordinates as Position[];
+    expect(without(after, 1)).toEqual(without(before, 1));
+  });
+
   it("keeps every height when several changes are written at once", async () => {
     // The first projection fails, so what it was to write goes with the next.
     const before = footprintIn(crs)
@@ -571,6 +582,7 @@ describe.each(CRSES)("a model in %s", (crs) => {
       [
         m.msg_reshape_obstacle_parts(),
         m.msg_reshape_obstacle_hole(),
+        m.msg_reshape_obstacle_facade(),
         m.msg_reshape_obstacle_refused(),
       ].filter((text) => screen.queryByText(text) !== null);
 
@@ -608,6 +620,49 @@ describe.each(CRSES)("a model in %s", (crs) => {
       await open("m", { features: [{ ...road("m", []), geometry }], crs });
       expect(note()).toEqual([m.msg_reshape_obstacle_parts()]);
       expect(draw.getFeature("m")).toBeUndefined();
+    });
+
+    it("names the facade of a window and of a facade receiver", async () => {
+      // Neither's facade key nor a window's frame would follow the point, and
+      // validation would find nothing wrong with it.
+      const geometry = { type: "Point" as const, coordinates: corner(1) };
+      const facade = { building_ref: "b", part: 0, ring: 0, edge: 0 };
+      const view = await open("w", {
+        features: [
+          { id: "w", kind: "window", properties: { facade }, geometry },
+        ],
+        receivers: [
+          { id: "r", heightM: 4, properties: { facade }, geometry },
+          { id: "free", heightM: 4, properties: { facade: null }, geometry },
+        ],
+        crs: DISPLAY_CRS,
+      });
+      for (const id of ["w", "r"]) {
+        view.rerender(<Page id={id} disabled={false} />);
+        await settle();
+        expect(note()).toEqual([m.msg_reshape_obstacle_facade()]);
+        expect(draw.getFeature(id)).toBeUndefined();
+      }
+      view.rerender(<Page id="free" disabled={false} />);
+      await settle();
+      expect(note()).toEqual([]);
+      expect(draw.getFeature("free")).toBeDefined();
+    });
+
+    it("refuses an id that two features share", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const features = [ring, ring.map((p) => offset(p, 1e-4, 1e-4))].map((r) =>
+        building("twin", [r]),
+      );
+      await open("twin", { features, crs });
+      expect(note()).toEqual([m.msg_reshape_obstacle_refused()]);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("useGeometryEdit"),
+        "twin",
+      );
+      drag(corner(3), offset(corner(3), 4e-5, 3e-5));
+      await settle();
+      expect(held().features).toEqual(features);
     });
 
     it("names any other refusal, with terra-draw's reason on the console", async () => {
@@ -698,6 +753,64 @@ it.skipIf(skipReason !== null)(
     await settle();
     expect(held().features[0]).toBe(house);
     expect(held().canUndo).toBe(false);
+  },
+);
+
+it.skipIf(skipReason !== null)(
+  "drops a reshape when another edit is undone before its answer",
+  async () => {
+    const house = building("osm-1", [FOOTPRINT]);
+    const other = road("other", FOOTPRINT.slice(0, 2));
+    await open("osm-1", { features: [house, other], crs: METRIC });
+    const renamed = { ...other, properties: { surface: "DSH-V" } };
+    const shape = () => draw.getFeature("osm-1")?.geometry;
+    const before = shape();
+
+    // Undone, and done again: the building's geometry is the same throughout.
+    for (const redo of [false, true]) {
+      act(() => {
+        held().updateFeature(renamed);
+      });
+      await settle();
+      let answer = () => {};
+      wayBack.current = new Promise((resolve) => {
+        answer = resolve;
+      });
+      drag(corner(3), offset(corner(3), 3e-5, 4e-5));
+      expect(shape()).not.toEqual(before);
+      act(() => {
+        held().undo();
+        if (redo) held().redo();
+      });
+      answer();
+      await settle();
+      expect(held().features[0]).toBe(house);
+      expect(held().features[1]).toBe(redo ? renamed : other);
+      expect(held().canRedo).toBe(!redo);
+      // The map shows the model's shape again, and takes the next drag.
+      expect(shape()).toEqual(before);
+    }
+    const to = offset(corner(3), 4e-5, 3e-5);
+    drag(corner(3), to);
+    await settle();
+    await expectAt(ringOf("osm-1")[3], to, METRIC);
+  },
+);
+
+it.skipIf(skipReason !== null)(
+  "takes back the first reshape of a session undone before its answer",
+  async () => {
+    // Nothing is on the undo stack yet, so no change of the model arms it anew.
+    const house = building("osm-1", [FOOTPRINT]);
+    await open("osm-1", { features: [house], crs: METRIC });
+    const before = draw.getFeature("osm-1")?.geometry;
+    drag(corner(3), offset(corner(3), 3e-5, 4e-5));
+    act(() => {
+      held().undo();
+    });
+    await settle();
+    expect(held().features[0]).toBe(house);
+    expect(draw.getFeature("osm-1")?.geometry).toEqual(before);
   },
 );
 

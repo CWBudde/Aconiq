@@ -55,7 +55,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useModelStore } from "@/model/model-store";
-import type { Geometry, Position } from "@/model/types";
+import type {
+  Geometry,
+  ModelFeature,
+  ModelReceiver,
+  Position,
+} from "@/model/types";
 import {
   originsFollowing,
   originsOf,
@@ -88,11 +93,25 @@ export type ReshapeObstacle =
   | "parts"
   /** A polygon with a courtyard or another hole. */
   | "hole"
-  /** Refused by terra-draw, whose reason is on the console. */
+  /** A window, or a receiver on a facade: a place on its building's wall. */
+  | "facade"
+  /** Refused by terra-draw, or its id is not its own; the console says which. */
   | "refused";
 
-/** What in the geometry itself keeps terra-draw from holding it. */
-function obstacleIn({ type, coordinates }: Geometry): ReshapeObstacle | null {
+/**
+ * What in the feature itself keeps the map from reshaping it.
+ *
+ * A point on a facade is one of them because its facade key and a window's frame
+ * say where it is, and a run goes by them. Dragged, it would keep both, and
+ * validation, which compares the key with the building, would find nothing.
+ */
+function obstacleIn(
+  item: ModelFeature | ModelReceiver,
+): ReshapeObstacle | null {
+  const { type, coordinates }: Geometry = item.geometry;
+  const isReceiver = !("kind" in item);
+  if (isReceiver ? item.properties?.["facade"] != null : item.kind === "window")
+    return "facade";
   if (EDITABLE[type] === undefined) return "parts";
   return type === "Polygon" && coordinates.length > 1 ? "hole" : null;
 }
@@ -222,6 +241,11 @@ export function useGeometryEdit({
 
   const sessionRef = useRef<EditSession | null>(null);
 
+  // Re-arming on a model edit the session did not make. Bumped rather than
+  // acted on directly: re-arming *is* the arming effect, and duplicating its
+  // add/select here would be a second place for terra-draw's copy to come from.
+  const [resyncEpoch, setResyncEpoch] = useState(0);
+
   // `display` and `project` are read through refs so that neither a model edit
   // nor a CRS-keyed callback identity re-runs the arming effect. Re-running it
   // mid-drag would remove the feature from under the user's pointer and add it
@@ -290,7 +314,17 @@ export function useGeometryEdit({
 
     const pending = session.pending;
     if (pending !== null) {
+      const { historyMoves } = useModelStore.getState();
       projectRef.current(pending, (projected) => {
+        // Undone before it landed. The undo took the step before it instead,
+        // and a write now would take the redo of that away. Terra-draw still
+        // holds the dragged shape, so a session on it is armed anew.
+        if (useModelStore.getState().historyMoves !== historyMoves) {
+          if (sessionRef.current?.id === session.id) {
+            setResyncEpoch((epoch) => epoch + 1);
+          }
+          return;
+        }
         commit(session, projected);
         sealHistory();
       });
@@ -357,10 +391,6 @@ export function useGeometryEdit({
     });
   }, [subscribeSelection, getFeature, commit, endSession, removeFeatures]);
 
-  // Re-arming on a model edit the session did not make. Bumped rather than
-  // acted on directly: re-arming *is* the arming effect, and duplicating its
-  // add/select here would be a second place for terra-draw's copy to come from.
-  const [resyncEpoch, setResyncEpoch] = useState(0);
   // A selected feature that could not be armed, as the store held it: another
   // geometry may be one that can be.
   const unarmedRef = useRef<{
@@ -429,7 +459,18 @@ export function useGeometryEdit({
       receiver: receiverSession,
       geometry: stored,
     };
-    if (mode === undefined || obstacleIn(geometry) !== null) {
+    const item = feature ?? receiver;
+    if (mode === undefined || !item || obstacleIn(item) !== null) {
+      unarmedRef.current = unarmed;
+      return;
+    }
+    // The store writes a geometry to every entry with the id, so a reshape of
+    // one would overwrite the others, and its undo would again. Validation
+    // reports the ids; an import does not refuse them.
+    const entries = receiverSession ? model.receivers : model.features;
+    if (entries.filter((entry) => entry.id === featureId).length > 1) {
+      console.warn("useGeometryEdit: more than one has the id", featureId);
+      setRefused(stored);
       unarmedRef.current = unarmed;
       return;
     }
@@ -493,7 +534,6 @@ export function useGeometryEdit({
 
   if (selected === undefined) return null;
   return (
-    obstacleIn(selected.geometry) ??
-    (selected.geometry === refused ? "refused" : null)
+    obstacleIn(selected) ?? (selected.geometry === refused ? "refused" : null)
   );
 }
