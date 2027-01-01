@@ -372,6 +372,9 @@ with results produced after them.
 - The map highlights a selected feature, and opens it on a click, whatever its id is. Both worked only
   for an id that is a whole number, and the click also where the file repeats the id in
   `properties.id`; otherwise a click opened nothing and a feature picked from the list was not marked.
+- Selecting a feature in the map's select mode is no longer an edit. It wrote an undo step in a WGS84
+  model at once, and in a metric one when the selection was cleared, moving the feature by up to a
+  tenth of a millimetre.
 - **Browser mode counts the columns and rows of an automatic receiver grid as `aconiq run` does.** The
   CLI adds the spacing up again and again and keeps a position up to 1e-9 m past the edge; the browser
   divided the extent by the spacing, which comes out one apart now and then. A new browser run can

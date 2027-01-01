@@ -80,7 +80,9 @@ const TERRA_DRAW_DECIMALS = 9;
  * with more decimals than its precision, which every projected one has. The
  * model store puts a line's heights back (`reshapedFeature`).
  */
-function forTerraDraw(geometry: Geometry): GeoJSON.Geometry {
+function forTerraDraw(
+  geometry: Geometry,
+): Exclude<GeoJSON.Geometry, GeoJSON.GeometryCollection> {
   const flat = (tree: unknown): unknown =>
     Array.isArray(tree)
       ? typeof tree[0] === "number"
@@ -92,7 +94,7 @@ function forTerraDraw(geometry: Geometry): GeoJSON.Geometry {
   return {
     type: geometry.type,
     coordinates: flat(geometry.coordinates),
-  } as GeoJSON.Geometry;
+  } as Exclude<GeoJSON.Geometry, GeoJSON.GeometryCollection>;
 }
 
 /** What the hook is currently editing, and what it has not committed yet. */
@@ -102,6 +104,11 @@ interface EditSession {
   receiver: boolean;
   /** True where the store is in `DISPLAY_CRS` and a commit costs no transform. */
   synchronous: boolean;
+  /**
+   * The coordinates terra-draw last held, as text. It reports a change for a
+   * mere selection too, which is not one of the shape.
+   */
+  drawn: string;
   /** The latest display-CRS geometry, held for the single deferred commit. */
   pending: Geometry | null;
   /**
@@ -256,6 +263,9 @@ export function useGeometryEdit({
         // Terra-draw models points, lines and polygons and never a
         // GeometryCollection — the one GeoJSON geometry with no `coordinates`.
         if (!("coordinates" in geometry)) return;
+        const drawn = JSON.stringify(geometry.coordinates);
+        if (drawn === session.drawn) return;
+        session.drawn = drawn;
 
         if (session.synchronous) {
           commit(session, geometry as Geometry);
@@ -276,6 +286,7 @@ export function useGeometryEdit({
           id: session.id,
           receiver: session.receiver,
           synchronous: session.synchronous,
+          drawn: session.drawn,
           pending: null,
           stored: session.stored,
           ended: false,
@@ -336,6 +347,7 @@ export function useGeometryEdit({
     const mode = EDITABLE[geometry.type];
     if (mode === undefined) return;
 
+    const shape = forTerraDraw(geometry);
     const accepted = addFeatures([
       {
         type: "Feature",
@@ -343,7 +355,7 @@ export function useGeometryEdit({
         // Terra-draw keys a feature to the mode that owns it, and rejects one
         // whose `mode` names a mode the instance does not hold.
         properties: { mode },
-        geometry: forTerraDraw(geometry),
+        geometry: shape,
       },
     ]);
     if (!accepted) return;
@@ -353,6 +365,7 @@ export function useGeometryEdit({
       id: featureId,
       receiver: receiverSession,
       synchronous: crs === DISPLAY_CRS,
+      drawn: JSON.stringify(shape.coordinates),
       pending: null,
       // The store's geometry, not the display one handed to terra-draw above:
       // it is the baseline a later external edit is measured against, and over
