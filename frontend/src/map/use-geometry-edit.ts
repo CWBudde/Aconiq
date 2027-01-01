@@ -359,8 +359,7 @@ export function useGeometryEdit({
     if (!held) return;
     const current = storedGeometry(held.id, held.receiver);
     const known = session?.written.geometry ?? unarmedRef.current?.geometry;
-    // Gone from the model entirely: the page clears the selection for that, and
-    // re-arming on nothing would only thrash.
+    // Gone from the model entirely, which ends the session by `selecting`.
     if (current === null) return;
     if (current === known && session?.last?.dropped !== true) return;
     // Anything still held is measured against a shape the model no longer has,
@@ -375,16 +374,24 @@ export function useGeometryEdit({
     // where it takes out a drag still on its way.
   }, [features, receivers, historyMoves]);
 
-  const selecting = activeMode === "select" && !disabled && featureId !== null;
+  const found =
+    featureId === null
+      ? undefined
+      : (features.find((f) => f.id === featureId) ??
+        receivers.find((r) => r.id === featureId));
+  // Not for a feature the model no longer has: the page keeps it selected when an
+  // undo takes it away, and a redo may bring it back.
+  const selecting =
+    activeMode === "select" &&
+    !disabled &&
+    featureId !== null &&
+    found !== undefined;
   const displayReady = display.status === "ready";
 
   // The stored geometry terra-draw refused, by reference: a changed one has yet
   // to be refused. Not the id, which says nothing about the shape.
   const [refused, setRefused] = useState<Geometry | null>(null);
-  const selected = selecting
-    ? (features.find((f) => f.id === featureId) ??
-      receivers.find((r) => r.id === featureId))
-    : undefined;
+  const selected = selecting ? found : undefined;
 
   // Takes the feature out again. Apart from the arming below, because a session
   // ends with what it was armed for and not with the display model.
@@ -433,8 +440,11 @@ export function useGeometryEdit({
     const stored = item.geometry;
     // A drag of it on its way: the display model still shows the shape before.
     const queued = lastQueued(featureId, receiver);
+    // Just after a change of the CRS it may still be the model before, and the
+    // feature in another place; what it says next arms this.
     const model = displayRef.current;
-    if (queued === undefined && model.status !== "ready") return;
+    const ready = model.status === "ready" && model.sourceCRS === crs;
+    if (queued === undefined && !ready) return;
 
     const unarmed = { id: featureId, receiver, geometry: stored };
     const mode = EDITABLE[stored.type];
@@ -452,12 +462,11 @@ export function useGeometryEdit({
       return;
     }
 
-    const shown =
-      model.status === "ready"
-        ? (receiver ? model.receivers : model.features).find(
-            (entry) => entry.id === featureId,
-          )?.geometry
-        : undefined;
+    const shown = ready
+      ? (receiver ? model.receivers : model.features).find(
+          (entry) => entry.id === featureId,
+        )?.geometry
+      : undefined;
     const shape = queued?.shape ?? (shown && forTerraDraw(shown));
     if (shape === undefined) return;
     const origins = queued?.origins ?? originsOf(shape, stored);

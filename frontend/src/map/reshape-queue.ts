@@ -54,7 +54,21 @@ export interface Reshape extends Reshaped {
   dropped: boolean;
 }
 
-let queue: Reshape[] = [];
+let queue: readonly Reshape[] = [];
+
+const warnOfLoss = (event: BeforeUnloadEvent) => {
+  event.preventDefault();
+};
+
+/**
+ * The model does not count as changed by a drag that is still on its way, so the
+ * warning before the tab is closed (`use-autosave.ts`) would not come for it.
+ */
+function setQueue(next: readonly Reshape[]): void {
+  queue = next;
+  if (queue.length > 0) window.addEventListener("beforeunload", warnOfLoss);
+  else window.removeEventListener("beforeunload", warnOfLoss);
+}
 
 /** The store's own geometry for a feature or receiver, by reference. */
 export function storedGeometry(id: string, receiver: boolean): Geometry | null {
@@ -109,7 +123,7 @@ export function queueReshape(
     projected: null,
     dropped: false,
   };
-  queue.push(reshape);
+  setQueue([...queue, reshape]);
   projectIntoModel(
     shape,
     crs,
@@ -118,7 +132,7 @@ export function queueReshape(
       writeAnswered();
     },
     () => {
-      queue = queue.filter((other) => other !== reshape);
+      setQueue(queue.filter((other) => other !== reshape));
       writeAnswered();
     },
   );
@@ -136,7 +150,7 @@ function writeAnswered(): void {
   for (let first = queue[0]; first !== undefined; first = queue[0]) {
     // One the model takes no more is not waited for.
     if (first.projected === null && isCurrent(first)) return;
-    queue.shift();
+    setQueue(queue.slice(1));
     if (first.projected === null) continue;
     writeReshape(first, first.projected);
     useModelStore.getState().sealHistory();
@@ -149,7 +163,7 @@ useModelStore.subscribe((now, before) => {
   // What is projected for a CRS the model has left must not be written either.
   if (now.historyMoves !== before.historyMoves || now.crs !== before.crs) {
     for (const reshape of queue) reshape.dropped = true;
-    queue = [];
+    setQueue([]);
     return;
   }
   // Another edit may have replaced or removed the shape the others wait for. They

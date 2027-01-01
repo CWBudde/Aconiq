@@ -1061,6 +1061,51 @@ it.skipIf(skipReason !== null)(
   },
 );
 
+it.skipIf(skipReason !== null).each([DISPLAY_CRS, METRIC])(
+  "takes a feature off the map whose creation is undone, and back, in %s",
+  async (crs) => {
+    const ring = crs === METRIC ? FOOTPRINT : FOOTPRINT_DEG;
+    await open("new", { crs });
+    act(() => {
+      held().addFeature(building("new", [ring]));
+    });
+    await settle();
+    expect(draw.getFeature("new")).toBeDefined();
+    act(() => {
+      held().undo();
+    });
+    await settle();
+    expect(draw.getFeature("new")).toBeUndefined();
+    act(() => {
+      held().redo();
+    });
+    await settle();
+    expect(draw.getFeature("new")).toBeDefined();
+  },
+);
+
+it.skipIf(skipReason !== null)(
+  "has its handles where the model lies after one in another metric CRS is loaded",
+  async () => {
+    const other = "EPSG:25833";
+    const house = building("osm-1", [FOOTPRINT]);
+    await open("osm-1", { features: [house], crs: METRIC });
+    // Another place, so that the projection of the model before is another one.
+    const moved = FOOTPRINT.map((p) => offset(p, 1000, 1000));
+    const load = { receivers: [], calcArea: null, crs: other };
+    act(() => {
+      held().loadModel({ ...load, features: [building("osm-1", [moved])] });
+    });
+    await settle();
+    const handles = draw.getFeature("osm-1")?.geometry as GeoJSON.Polygon;
+    await expectAt(
+      moved[2],
+      (handles.coordinates[0] as Position[])[2] as Position,
+      other,
+    );
+  },
+);
+
 describe.skipIf(skipReason !== null)("drags not yet answered", () => {
   /** Beside A, so that neither is under the other's handles. */
   const FOOTPRINT_B = FOOTPRINT.map((p) => offset(p, 40, 0));
@@ -1441,6 +1486,32 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
       held().undo();
     });
     expect(held().features.map((f) => f.id)).toEqual(["A", "B"]);
+  });
+
+  it("warns before the tab is closed while one is on its way", async () => {
+    const warned = () =>
+      !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    act(() => {
+      held().markClean();
+    });
+    expect(warned()).toBe(false);
+    await dragged("A", corner(3));
+    await select("B");
+    await dragged("B", cornerB(3));
+    expect(held().dirty).toBe(false);
+    expect(warned()).toBe(true);
+    await answer(0);
+    expect(warned()).toBe(true);
+    await answer(1);
+    // From here on the model itself is what is not saved yet.
+    expect(warned()).toBe(false);
+
+    await dragged("B", cornerB(2));
+    expect(warned()).toBe(true);
+    act(() => {
+      held().undo();
+    });
+    expect(warned()).toBe(false);
   });
 
   it("lands over a change of a property made meanwhile", async () => {
