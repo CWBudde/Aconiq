@@ -37,7 +37,7 @@ import { useDrawContext } from "@/map/use-draw-context";
 import { useDrawProjection } from "@/map/use-draw-projection";
 import type { DrawProjectionStatus } from "@/map/use-draw-projection";
 import { useGeometryEdit } from "@/map/use-geometry-edit";
-import type { ReshapeObstacle } from "@/map/use-geometry-edit";
+import type { ReshapeNote } from "@/map/use-geometry-edit";
 import type { DisplayModel } from "@/map/display-model";
 import { useGlobalShortcut } from "@/ui/hooks/use-global-shortcut";
 import { backend } from "@/api/backend";
@@ -193,10 +193,10 @@ function MapWorkspace() {
   // terra-draw copy removed, so clicking it again reaches only MapLibre, which
   // sets the id this page already holds and would otherwise change nothing.
   const [selectionEpoch, setSelectionEpoch] = useState(0);
-  // Why the map cannot reshape the selected feature, reported by `GeometryEdit`
-  // for the editor to say. With the id it is about: the report follows the
+  // What there is to say about reshaping the selected feature, reported by
+  // `GeometryEdit` for the editor. With the id it is about: the report follows the
   // selection by one render, and must not stand under the next feature.
-  const [obstacle, setObstacle] = useState<ObstacleReport | null>(null);
+  const [reshape, setReshape] = useState<ReshapeReport | null>(null);
   const [newGeometry, setNewGeometry] = useState<Geometry | null>(null);
   // The keyboard path into the same dialog. A separate flag rather than a
   // sentinel geometry: the dialog tells the two apart by `geometry === null`,
@@ -573,7 +573,7 @@ function MapWorkspace() {
             featureId={editingFeatureId}
             selectionEpoch={selectionEpoch}
             disabled={drawingDisabled}
-            onObstacle={setObstacle}
+            onNote={setReshape}
           />
           <DrawGuard disabled={drawingDisabled} />
           <DrawShortcuts />
@@ -594,8 +594,8 @@ function MapWorkspace() {
             featureId={editingFeatureId}
             resultRun={resultRun}
             onSelect={focusFeature}
-            reshapeObstacle={
-              obstacle?.featureId === editingFeatureId ? obstacle.reason : null
+            reshapeNote={
+              reshape?.featureId === editingFeatureId ? reshape.note : null
             }
             onClose={() => {
               setEditingFeatureId(null);
@@ -803,32 +803,30 @@ function GeometryEdit({
   featureId,
   selectionEpoch,
   disabled,
-  onObstacle,
+  onNote,
 }: {
   display: DisplayModel;
   featureId: string | null;
   selectionEpoch: number;
   disabled: boolean;
-  /** Told why the feature cannot be reshaped, and null once that is over. */
-  onObstacle: (report: ObstacleReport | null) => void;
+  /** Told what there is to say about reshaping it, and null once that is over. */
+  onNote: (report: ReshapeReport | null) => void;
 }) {
-  const reason = useGeometryEdit({
+  const note = useGeometryEdit({
     display,
     featureId,
     selectionEpoch,
     disabled,
   });
   useEffect(() => {
-    onObstacle(
-      featureId === null || reason === null ? null : { featureId, reason },
-    );
-  }, [featureId, reason, onObstacle]);
+    onNote(featureId === null || note === null ? null : { featureId, note });
+  }, [featureId, note, onNote]);
   return null;
 }
 
-interface ObstacleReport {
+interface ReshapeReport {
   featureId: string;
-  reason: ReshapeObstacle;
+  note: ReshapeNote;
 }
 
 /**

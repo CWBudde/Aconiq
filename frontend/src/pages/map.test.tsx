@@ -206,14 +206,13 @@ vi.mock("@/map/feature-editor", () => ({
   FeatureEditor: ({
     featureId,
     resultRun,
-    reshapeObstacle,
+    reshapeNote,
   }: {
     featureId: string | null;
     resultRun?: RunSummary | null;
-    reshapeObstacle?: string | null;
+    reshapeNote?: string | null;
   }) => {
-    if (reshapeObstacle)
-      obstaclesShown.add(`${String(featureId)}: ${reshapeObstacle}`);
+    if (reshapeNote) notesShown.add(`${String(featureId)}: ${reshapeNote}`);
     return featureId === null ? null : (
       // The run is echoed, not rendered as a link: whether the editor offers
       // one, and for which ids, is `map/feature-editor.test.tsx`'s question.
@@ -221,7 +220,7 @@ vi.mock("@/map/feature-editor", () => ({
       <div
         data-testid="feature-editor"
         data-result-run={resultRun?.id ?? ""}
-        data-reshape-obstacle={reshapeObstacle ?? ""}
+        data-reshape-note={reshapeNote ?? ""}
       >
         {featureId}
       </div>
@@ -359,6 +358,7 @@ vi.mock("terra-draw", () => {
     TerraDrawPolygonMode: mode,
     TerraDrawSelectMode: mode,
     TerraDrawRenderMode: mode,
+    ValidateNotSelfIntersecting: () => ({ valid: true }),
   };
 });
 vi.mock("terra-draw-maplibre-gl-adapter", () => ({
@@ -432,8 +432,8 @@ const draw: {
   instance: DrawStub | null;
 } = { finish: null, instance: null };
 
-/** Every obstacle the editor was ever rendered with, and the feature it was on. */
-const obstaclesShown = new Set<string>();
+/** Every reshape note the editor was ever rendered with, and the feature it was on. */
+const notesShown = new Set<string>();
 
 /** Which feature, and which result receiver, the `MapView` stub reports. */
 const mapClick = { featureId: "", resultReceiverId: "" };
@@ -467,7 +467,7 @@ describe("MapPage", () => {
   beforeEach(() => {
     draw.finish = null;
     draw.instance = null;
-    obstaclesShown.clear();
+    notesShown.clear();
     mapClick.featureId = "";
     mapClick.resultReceiverId = "";
     drawnRun.current = null;
@@ -1235,22 +1235,22 @@ describe("MapPage", () => {
       });
       renderPageAt("/model?select=block");
       const editor = () => screen.getByTestId("feature-editor");
-      expect(editor()).toHaveAttribute("data-reshape-obstacle", "");
+      expect(editor()).toHaveAttribute("data-reshape-note", "");
 
       armSelect();
       await waitFor(() => {
-        expect(editor()).toHaveAttribute("data-reshape-obstacle", "parts");
+        expect(editor()).toHaveAttribute("data-reshape-note", "parts");
       });
 
       mapClick.featureId = "src-1";
       fireEvent.click(screen.getByRole("button", { name: "click-feature" }));
       expect(editor()).toHaveTextContent("src-1");
-      expect(editor()).toHaveAttribute("data-reshape-obstacle", "");
+      expect(editor()).toHaveAttribute("data-reshape-note", "");
       await waitFor(() => {
         expect(draw.instance?.selectFeature).toHaveBeenCalledWith("src-1");
       });
       // Not for one render either.
-      expect([...obstaclesShown]).toEqual(["block: parts"]);
+      expect([...notesShown]).toEqual(["block: parts"]);
     });
 
     it("commits every change, and a whole drag is one undo step", async () => {

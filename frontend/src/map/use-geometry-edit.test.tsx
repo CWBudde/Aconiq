@@ -14,6 +14,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { ValidateNotSelfIntersecting } from "terra-draw";
 import { m } from "@/i18n/messages";
 import { useModelStore } from "@/model/model-store";
 import { modelToGeoJSON } from "@/model/to-geojson";
@@ -31,13 +32,21 @@ import { FeatureEditor } from "./feature-editor";
 import { useDrawContext } from "./use-draw-context";
 import type { DrawApi } from "./use-draw-context";
 import { useGeometryEdit } from "./use-geometry-edit";
-import type { ReshapeObstacle } from "./use-geometry-edit";
+import type { ReshapeNote } from "./use-geometry-edit";
 import { MapContext } from "./use-map";
 
 vi.mock(
   "@/wasm/validation-kernel",
   () => import("@/wasm/validation-kernel-node"),
 );
+// The real one, counted.
+vi.mock("terra-draw", async (importOriginal) => {
+  const real = await importOriginal<typeof import("terra-draw")>();
+  return {
+    ...real,
+    ValidateNotSelfIntersecting: vi.fn(real.ValidateNotSelfIntersecting),
+  };
+});
 vi.mock("@/api/backend", () => ({
   backend: {
     capabilities: { canReprojectForDisplay: true },
@@ -165,25 +174,19 @@ function fakeMap(): MapLibreMap {
 // --- The page --------------------------------------------------------------
 
 let draw: DrawApi;
-/** Every obstacle a render showed, null among them. */
-let shown: (ReshapeObstacle | null)[] = [];
+/** Every note a render showed, null among them. */
+let shown: (ReshapeNote | null)[] = [];
 
 function Workspace({ id, disabled }: { id: string; disabled: boolean }) {
   draw = useDrawContext();
-  const obstacle = useGeometryEdit({
+  const note = useGeometryEdit({
     display: useDisplayModel(),
     featureId: id,
     selectionEpoch: 0,
     disabled,
   });
-  shown.push(obstacle);
-  return (
-    <FeatureEditor
-      featureId={id}
-      onClose={vi.fn()}
-      reshapeObstacle={obstacle}
-    />
-  );
+  shown.push(note);
+  return <FeatureEditor featureId={id} onClose={vi.fn()} reshapeNote={note} />;
 }
 
 let setMap: (map: MapLibreMap | null) => void;
@@ -269,11 +272,11 @@ function grab(from: Position, to: Position) {
   }
 }
 
-function drop(from: Position, to: Position) {
+function drop(from: Position, to: Position, { release = true } = {}) {
   for (const share of [0.8, 1]) {
     pointer("pointermove", along(from, to, share));
   }
-  pointer("pointerup", to);
+  if (release) pointer("pointerup", to);
 }
 
 function drag(from: Position, to: Position) {
@@ -351,6 +354,7 @@ beforeEach(() => {
   wayThere.current = Promise.resolve();
   asked.hold = false;
   asked.list = [];
+  vi.mocked(ValidateNotSelfIntersecting).mockClear();
   held().reset();
 });
 afterEach(() => {
@@ -620,6 +624,7 @@ describe.each(CRSES)("a model in %s", (crs) => {
         m.msg_reshape_obstacle_hole(),
         m.msg_reshape_obstacle_facade(),
         m.msg_reshape_obstacle_refused(),
+        m.msg_reshape_crossing(),
       ].filter((text) => screen.queryByText(text) !== null);
 
     it("names a courtyard, until the tool or the selection changes", async () => {
@@ -726,6 +731,212 @@ describe.each(CRSES)("a model in %s", (crs) => {
       await settle();
       expect(note()).toEqual([]);
       expect(draw.getFeature("block")).toBeDefined();
+    });
+
+    describe("about an outline that crosses itself", () => {
+      const bow = [0, 2, 1, 4, 0].map((i) => ring[i] as Position);
+      const crossing = [m.msg_reshape_crossing()];
+      /** In one of its two halves, and clear of the handles. */
+      const inside = along(
+        along(corner(1), corner(2), 0.5),
+        along(corner(0), corner(4), 0.5),
+        1 / 6,
+      );
+      const undo = async () => {
+        act(() => {
+          held().undo();
+        });
+        await settle();
+      };
+      const shape = () => draw.getFeature("bow")?.geometry;
+
+      it("goes with the drag that repairs it, and comes back after an undo", async () => {
+        await open("bow", { features: [building("bow", [bow])], crs });
+        expect(note()).toEqual(crossing);
+        expect(
+          screen.getByText(m.msg_reshape_crossing()).closest('[role="status"]'),
+        ).not.toBeNull();
+
+        const to = offset(corner(0), -1e-5, 2e-4);
+        grab(corner(2), to);
+        drop(corner(2), to, { release: false });
+        // Before the corner is let go of, too.
+        expect(note()).toEqual([]);
+        pointer("pointerup", to);
+        await settle();
+        expect(ringOf("bow")).not.toEqual(bow);
+        expect(note()).toEqual([]);
+
+        await undo();
+        expect(ringOf("bow")).toEqual(bow);
+        expect(note()).toEqual(crossing);
+        act(() => {
+          held().redo();
+        });
+        await settle();
+        expect(note()).toEqual([]);
+      });
+
+      it("stays with a corner that terra-draw holds back", async () => {
+        await open("bow", { features: [building("bow", [bow])], crs });
+        const before = shape();
+        drag(corner(2), offset(corner(2), 3e-5, 4e-5));
+        await settle();
+        expect(shape()).toEqual(before);
+        expect(held().canUndo).toBe(false);
+        expect(note()).toEqual(crossing);
+      });
+
+      it("stays while the whole is moved or a corner added, which are taken", async () => {
+        await open("bow", { features: [building("bow", [bow])], crs });
+        shown = [];
+        click(along(corner(1), corner(2), 0.5));
+        await settle();
+        expect(ringOf("bow")).toHaveLength(6);
+        drag(inside, offset(inside, -5e-5, 0));
+        await settle();
+        expect(ringOf("bow")[0]).not.toEqual(bow[0]);
+        expect(note()).toEqual(crossing);
+        // Not taken away for one render either, which a screen reader would say.
+        expect(new Set(shown)).toEqual(new Set(["crossing"]));
+      });
+
+      it("goes when deleting a corner repairs it", async () => {
+        await open("bow", { features: [building("bow", [bow])], crs });
+        click(corner(1), "right");
+        await settle();
+        expect(ringOf("bow")).toHaveLength(4);
+        expect(note()).toEqual([]);
+      });
+
+      it("comes when deleting a corner makes the outline cross itself", async () => {
+        // A notch from the left; without the second corner an edge runs over it.
+        const metres = [
+          [0, 0],
+          [18, 0],
+          [18, 18],
+          [0, 18],
+          [0, 12],
+          [12, 9],
+          [0, 6],
+          [0, 0],
+        ].map(([x = 0, y = 0]) => offset([E, N], x, y));
+        await open("bow", {
+          features: [building("bow", [await transform(metres, METRIC, crs)])],
+          crs,
+        });
+        expect(note()).toEqual([]);
+        click(await inDegrees(metres[1] as Position, METRIC), "right");
+        await settle();
+        expect(ringOf("bow")).toHaveLength(7);
+        expect(note()).toEqual(crossing);
+      });
+
+      it("is about touching itself too, which terra-draw takes for the same", async () => {
+        // The fourth corner stands on the first edge.
+        const touching = [
+          corner(0),
+          [corner(0)[0] + 3e-4, corner(0)[1]],
+          [corner(0)[0] + 3e-4, corner(0)[1] + 2e-4],
+          [corner(0)[0] + 1e-4, corner(0)[1]],
+          [corner(0)[0], corner(0)[1] + 2e-4],
+          corner(0),
+        ] as Position[];
+        await open("bow", {
+          features: [building("bow", [touching])],
+          crs: DISPLAY_CRS,
+        });
+        expect(note()).toEqual(crossing);
+      });
+
+      it("is there only with the tool, and only for that feature", async () => {
+        const view = await open("bow", {
+          features: [building("bow", [bow]), building("fine", [ring])],
+          crs,
+        });
+        act(() => {
+          draw.cancel();
+        });
+        expect(note()).toEqual([]);
+        act(() => {
+          draw.setMode("select");
+        });
+        await settle();
+        expect(note()).toEqual(crossing);
+        // Deselected on the map, there are no handles to speak of.
+        click(offset(corner(0), -2e-4, -2e-4));
+        await settle();
+        expect(draw.getFeature("bow")).toBeUndefined();
+        expect(note()).toEqual([]);
+        act(() => {
+          draw.cancel();
+        });
+        act(() => {
+          draw.setMode("select");
+        });
+        await settle();
+        expect(note()).toEqual(crossing);
+
+        shown = [];
+        view.rerender(<Page id="fine" disabled={false} />);
+        await settle();
+        expect(new Set(shown)).toEqual(new Set([null]));
+        expect(draw.getFeature("fine")).toBeDefined();
+      });
+
+      it("is not there for a line, nor beside a reason why there are no handles", async () => {
+        const features = [
+          road("line", bow.slice(0, 4)),
+          building("hole", [bow, courtyard]),
+          {
+            ...building("parts", []),
+            geometry: {
+              type: "MultiPolygon" as const,
+              coordinates: [[bow]],
+            },
+          },
+        ];
+        const view = await open("line", { features, crs });
+        expect(draw.getFeature("line")).toBeDefined();
+        expect(note()).toEqual([]);
+        view.rerender(<Page id="hole" disabled={false} />);
+        await settle();
+        expect(note()).toEqual([m.msg_reshape_obstacle_hole()]);
+        view.rerender(<Page id="parts" disabled={false} />);
+        await settle();
+        expect(note()).toEqual([m.msg_reshape_obstacle_parts()]);
+        expect(ValidateNotSelfIntersecting).not.toHaveBeenCalled();
+      });
+
+      it("is asked about once for an outline, and for the selected one only", async () => {
+        const features = [building("bow", [bow]), building("fine", [ring])];
+        await open("bow", { features, crs });
+        expect(ValidateNotSelfIntersecting).toHaveBeenCalledTimes(1);
+        // Held back, clicked, and another feature edited: the outline is the same.
+        drag(corner(2), offset(corner(2), 3e-5, 4e-5));
+        click(inside);
+        act(() => {
+          held().updateFeature({ ...building("fine", [ring]), heightM: 5 });
+        });
+        await settle();
+        expect(ValidateNotSelfIntersecting).toHaveBeenCalledTimes(1);
+        // Terra-draw takes the last of its four changes, and the drop is no fifth.
+        drag(corner(2), offset(corner(0), -1e-5, 2e-4));
+        await settle();
+        expect(note()).toEqual([]);
+        expect(
+          vi
+            .mocked(ValidateNotSelfIntersecting)
+            .mock.results.map(
+              ({ value }) => (value as { valid: boolean }).valid,
+            ),
+        ).toEqual([false, true]);
+        // And from then on once for a drag.
+        vi.mocked(ValidateNotSelfIntersecting).mockClear();
+        drag(corner(1), offset(corner(1), 4e-5, 0));
+        await settle();
+        expect(ValidateNotSelfIntersecting).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("is not there where the map cannot project the model at all", async () => {

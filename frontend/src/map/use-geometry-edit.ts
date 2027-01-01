@@ -60,6 +60,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ValidateNotSelfIntersecting } from "terra-draw";
 import { useModelStore } from "@/model/model-store";
 import type { Geometry, ModelFeature, ModelReceiver } from "@/model/types";
 import {
@@ -99,6 +100,16 @@ export type ReshapeObstacle =
   | "facade"
   /** Refused by terra-draw, or its id is not its own; the console says which. */
   | "refused";
+
+/** What the editor says about reshaping the selected feature. */
+export type ReshapeNote =
+  | ReshapeObstacle
+  /**
+   * It has handles, but its outline crosses or touches itself. Terra-draw then
+   * takes no drag of a corner after which it still does. It takes a corner
+   * deleted or added, and the whole shape moved, which it does not check.
+   */
+  | "crossing";
 
 /**
  * What in the feature itself keeps the map from reshaping it.
@@ -143,6 +154,17 @@ function forTerraDraw(geometry: Geometry): Geometry {
   };
 }
 
+/** Whether terra-draw holds the corners of this shape back: {@link ReshapeNote}. */
+function isCrossing(geometry: Geometry): boolean {
+  // A line may cross itself (`use-draw.ts`).
+  if (geometry.type !== "Polygon") return false;
+  return !ValidateNotSelfIntersecting({
+    type: "Feature",
+    properties: {},
+    geometry: geometry as GeoJSON.Polygon,
+  }).valid;
+}
+
 /** What the hook is currently editing, and what it has not committed yet. */
 interface EditSession extends Reshaped {
   /** The store's CRS; in `DISPLAY_CRS` a commit costs no transform. */
@@ -182,15 +204,15 @@ export interface GeometryEditOptions {
 }
 
 /**
- * Arms select mode on the selected feature. Answers why it could not, which is
- * null wherever it could, or has not been tried yet.
+ * Arms select mode on the selected feature. Answers what there is to say about
+ * that, which is null where it just works, or has not been tried yet.
  */
 export function useGeometryEdit({
   display,
   featureId,
   selectionEpoch,
   disabled,
-}: GeometryEditOptions): ReshapeObstacle | null {
+}: GeometryEditOptions): ReshapeNote | null {
   const {
     activeMode,
     instanceEpoch,
@@ -217,6 +239,22 @@ export function useGeometryEdit({
   // Read through a ref, so that a model edit does not re-run the arming effect.
   const displayRef = useRef(display);
   displayRef.current = display;
+
+  // The feature in terra-draw whose outline crosses itself there, by id. Asked
+  // when it is put there and when a gesture ends. Per pointer move only until the
+  // crossing is gone, because the check compares every edge with every other; and
+  // not again for the same outline.
+  const [crossing, setCrossing] = useState<string | null>(null);
+  const checkedRef = useRef({ drawn: "", crosses: false });
+  const checkCrossing = useCallback(
+    (id: string, drawn: string, geometry: Geometry) => {
+      if (checkedRef.current.drawn !== drawn) {
+        checkedRef.current = { drawn, crosses: isCrossing(geometry) };
+      }
+      setCrossing(checkedRef.current.crosses ? id : null);
+    },
+    [],
+  );
 
   /**
    * Ends the gesture: sends whatever is still held on its way, which closes the
@@ -249,6 +287,7 @@ export function useGeometryEdit({
       sessionRef.current = null;
       if (session) endGesture(session);
       removeFeatures([id]);
+      setCrossing(null);
     },
     [endGesture, removeFeatures],
   );
@@ -281,18 +320,24 @@ export function useGeometryEdit({
         } else {
           session.pending = geometry as Geometry;
         }
+        if (checkedRef.current.crosses) {
+          checkCrossing(session.id, drawn, geometry as Geometry);
+        }
       },
       onFinish: (id) => {
         // The gesture ended; the selection did not. Terra-draw keeps the
         // feature selected and in its store, and the session takes the next drag.
         const session = sessionRef.current;
-        if (session?.id === id) endGesture(session);
+        if (session?.id !== id) return;
+        endGesture(session);
+        const geometry = getFeature(id)?.geometry as Geometry | undefined;
+        if (geometry) checkCrossing(id, session.drawn, geometry);
       },
       onDeselect: (id) => {
         if (sessionRef.current?.id === id) endSession(id);
       },
     });
-  }, [subscribeSelection, getFeature, endGesture, endSession]);
+  }, [subscribeSelection, getFeature, endGesture, endSession, checkCrossing]);
 
   // A selected feature that could not be armed, as the store held it: another
   // geometry may be one that can be.
@@ -429,17 +474,19 @@ export function useGeometryEdit({
       return;
     }
 
+    const drawn = JSON.stringify(shape.coordinates);
     sessionRef.current = {
       id: featureId,
       receiver,
       crs,
-      drawn: JSON.stringify(shape.coordinates),
+      drawn,
       origins,
       pending: null,
       last: queued ?? null,
       written: queued?.written ?? { geometry: stored, ids: origins.ids },
     };
     selectFeature(featureId);
+    checkCrossing(featureId, drawn, shape);
     // With a session there is nothing to do here, so what else this runs on is
     // what ends one, above, and the display model having caught up.
   }, [
@@ -452,10 +499,12 @@ export function useGeometryEdit({
     resyncEpoch,
     addFeatures,
     selectFeature,
+    checkCrossing,
   ]);
 
   if (selected === undefined) return null;
-  return (
-    obstacleIn(selected) ?? (selected.geometry === refused ? "refused" : null)
-  );
+  const obstacle = obstacleIn(selected);
+  if (obstacle !== null) return obstacle;
+  if (selected.geometry === refused) return "refused";
+  return selected.id === crossing ? "crossing" : null;
 }
