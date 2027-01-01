@@ -341,15 +341,16 @@ test.describe("Validation findings", () => {
       { timeout: 30_000 },
     );
 
-    // And the run was computing all along: it is not done, and goes on.
+    // And the run was computing all along: it is not past its half now, so it
+    // was not at the answer, and it goes on.
     await hold.held();
-    const atAnswer = await run();
-    expect(atAnswer.total).toBeGreaterThan(100_000);
-    expect(atAnswer.done).toBeLessThan(atAnswer.total);
+    const atHalf = await run();
+    expect(atHalf.total).toBeGreaterThan(100_000);
+    expect(atHalf.done).toBeLessThan(atHalf.total);
     hold.release();
     await expect
       .poll(async () => (await run()).done, { timeout: 30_000 })
-      .toBeGreaterThan(atAnswer.done);
+      .toBeGreaterThan(atHalf.done);
   });
 });
 
