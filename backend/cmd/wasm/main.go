@@ -476,6 +476,39 @@ func rls19RoadSceneFunc(_ js.Value, args []js.Value) any {
 	return js.Global().Get("Promise").New(executor)
 }
 
+// rls19SourceExtentFunc answers the extent an automatic RLS-19 grid is laid
+// around, for a model that may not be ready to run.
+// Signature: (json: string) => Promise<string> (JSON {extent})
+//
+// A Promise like validateModel, whose Worker it is asked in: the run dialog
+// previews a grid while another run computes.
+func rls19SourceExtentFunc(_ js.Value, args []js.Value) any {
+	if len(args) != 1 {
+		return jsReject("rls19SourceExtent: expected exactly 1 JSON string argument")
+	}
+
+	input := args[0].String()
+
+	executor := js.FuncOf(func(_ js.Value, promArgs []js.Value) any {
+		resolve, reject := promArgs[0], promArgs[1]
+
+		out, err := wasmkernel.RLS19SourceExtent([]byte(input))
+		if err != nil {
+			reject.Invoke(js.ValueOf(err.Error()))
+
+			return nil
+		}
+
+		resolve.Invoke(js.ValueOf(string(out)))
+
+		return nil
+	})
+	// Released, as in validateModelFunc: the function holds the whole model.
+	defer executor.Release()
+
+	return js.Global().Get("Promise").New(executor)
+}
+
 // receiverGroundFunc answers the ground a compute request's receivers stand on.
 // Signature: (json: string) => Promise<string> (JSON)
 //
@@ -979,6 +1012,7 @@ func main() {
 	aconiq.Set("facadeReceivers", js.FuncOf(facadeReceiversFunc))
 	aconiq.Set("customReceivers", js.FuncOf(customReceiversFunc))
 	aconiq.Set("rls19RoadScene", js.FuncOf(rls19RoadSceneFunc))
+	aconiq.Set("rls19SourceExtent", js.FuncOf(rls19SourceExtentFunc))
 	aconiq.Set("receiverGround", js.FuncOf(receiverGroundFunc))
 	aconiq.Set("reviewSources", js.FuncOf(reviewSourcesFunc))
 	aconiq.Set("facadeElevation", js.FuncOf(facadeElevationFunc))

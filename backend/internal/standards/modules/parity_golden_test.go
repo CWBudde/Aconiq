@@ -61,7 +61,13 @@ import (
 //     300 m from its own line, which the browser refused. The model's centre is
 //     west of 12° E by its geometries and east of it by the directional lines
 //     too, so a target that settles the zone over those computes in UTM 33N.
-//     Its automatic grid is pinned beside it, in road_directional.grid.golden.json.
+//     Its automatic grid is pinned beside it, in road_directional.grid.golden.json;
+//   - road_lanes is enclosed by lines their lanes move: a two-lane road in the
+//     north, a six-lane one in the east that reaches furthest at its bend, and
+//     two directional lines with lane counts of their own in the south and the
+//     west, around a Parkplatz. Browser mode laid its grid over the lines as
+//     drawn, which is a column and a row less. Its grid is pinned beside it,
+//     in road_lanes.grid.golden.json.
 //
 // Each fixture also carries `id` twice — at feature level and in properties —
 // because the Go normalizer prefers the property while the frontend normalizer
@@ -94,6 +100,7 @@ var parityFixtures = []parityFixture{
 	{name: "road_elevated", projectCRS: "EPSG:25832"},
 	{name: "road_terrain", projectCRS: "EPSG:4326", terrainCRS: "EPSG:31467"},
 	{name: "road_directional", projectCRS: "EPSG:4326"},
+	{name: "road_lanes", projectCRS: "EPSG:4326"},
 }
 
 // parityRunParams is the parameter map both targets must be driven with. Every
@@ -591,15 +598,21 @@ func withoutDirectionalSources(model modelgeojson.Model) modelgeojson.Model {
 	return out
 }
 
-func TestDirectionalParityFixtureGridMatchesItsGolden(t *testing.T) {
+func TestParityFixtureGridsMatchTheirGoldens(t *testing.T) {
 	t.Parallel()
 
-	fixture := parityFixtureNamed(t, "road_directional")
-	model := loadParityModel(t, filepath.Join("testdata", "parity", fixture.name+".geojson"), fixture.projectCRS)
+	for _, name := range []string{"road_directional", "road_lanes"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	golden.AssertJSONSnapshot(t,
-		filepath.Join("testdata", "parity", fixture.name+".grid.golden.json"),
-		automaticParityGrid(t, model, fixture.projectCRS))
+			fixture := parityFixtureNamed(t, name)
+			model := loadParityModel(t, filepath.Join("testdata", "parity", name+".geojson"), fixture.projectCRS)
+
+			golden.AssertJSONSnapshot(t,
+				filepath.Join("testdata", "parity", name+".grid.golden.json"),
+				automaticParityGrid(t, model, fixture.projectCRS))
+		})
+	}
 }
 
 // TestDirectionalParityFixtureSeesTheWrongLine keeps road_directional able to
@@ -671,6 +684,83 @@ func TestDirectionalParityFixtureSeesTheWrongLine(t *testing.T) {
 
 	if grid.ComputeCRS != "EPSG:25832" {
 		t.Errorf("computed in %s, want EPSG:25832", grid.ComputeCRS)
+	}
+}
+
+// TestLaneParityFixtureSeesTheLinesAsDrawn keeps road_lanes able to tell a
+// target that lays its grid over the lines as drawn: the lanes decide the
+// extent on all four sides, and move it far enough for another cell count both
+// ways, with a margin no rounding of another architecture crosses.
+func TestLaneParityFixtureSeesTheLinesAsDrawn(t *testing.T) {
+	t.Parallel()
+
+	fixture := parityFixtureNamed(t, "road_lanes")
+	model := loadParityModel(t, filepath.Join("testdata", "parity", fixture.name+".geojson"), fixture.projectCRS)
+
+	computeModel, _, err := ResolveComputeModel(model, fixture.projectCRS)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scene, err := ExtractRLS19RoadScene(computeModel, parityRunParams, []string{"line", "area"}, discardLog{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lanes := make([]int, 0, len(scene.Sources))
+	for _, source := range scene.Sources {
+		lanes = append(lanes, source.LaneCount)
+	}
+
+	if !slices.Equal(lanes, []int{2, 6, 4, 5}) || len(scene.Config.ParkingSources) != 1 {
+		t.Fatalf("lane counts %v and %d Parkplätze, want 2, 6, 4, 5 and one", lanes, len(scene.Config.ParkingSources))
+	}
+
+	placed, _ := scene.SourceExtent()
+
+	drawn := scene
+	drawn.Sources = slices.Clone(scene.Sources)
+
+	for i := range drawn.Sources {
+		drawn.Sources[i].LaneCount = 0
+	}
+
+	asDrawn, _ := drawn.SourceExtent()
+
+	for side, outwards := range map[string]float64{
+		"west":  asDrawn.MinX - placed.MinX,
+		"south": asDrawn.MinY - placed.MinY,
+		"east":  placed.MaxX - asDrawn.MaxX,
+		"north": placed.MaxY - asDrawn.MaxY,
+	} {
+		if outwards < 1.7 {
+			t.Errorf("the lanes move the %s side by %.3f m, want at least a two-lane road's 1.75", side, outwards)
+		}
+	}
+
+	// The bend, not an end, is where the six lanes reach furthest east.
+	bend := scene.Sources[1].EffectiveCenterline()
+	if placed.MaxX != bend[1].X {
+		t.Errorf("the extent ends at %.3f in the east, want the bend at %.3f", placed.MaxX, bend[1].X)
+	}
+
+	cells := func(from, to float64) float64 {
+		return (to - from + 2*scene.options.GridPaddingM) / scene.options.GridResolutionM
+	}
+
+	for axis, count := range map[string][2]float64{
+		"columns": {cells(placed.MinX, placed.MaxX), cells(asDrawn.MinX, asDrawn.MaxX)},
+		"rows":    {cells(placed.MinY, placed.MaxY), cells(asDrawn.MinY, asDrawn.MaxY)},
+	} {
+		if math.Floor(count[0]) == math.Floor(count[1]) {
+			t.Errorf("%s: %.3f over the lanes and %.3f as drawn are the same count", axis, count[0], count[1])
+		}
+
+		for _, steps := range count {
+			if off := math.Abs(steps - math.Round(steps)); off < 0.1 {
+				t.Errorf("%s: %.3f steps lie too close to a whole number", axis, steps)
+			}
+		}
 	}
 }
 

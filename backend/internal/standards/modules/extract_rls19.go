@@ -29,6 +29,10 @@ var rls19AcousticOverrideKeys = []string{
 	roadsplit.PropertyInheritedTrafficShare,
 }
 
+// propRLS19DirectionalSources lists the lines a road is computed over instead
+// of its geometry.
+const propRLS19DirectionalSources = "rls19_directional_sources"
+
 // rls19FeatureHasAcousticOverrides reports whether a source feature carries any
 // per-source acoustic property that would override the run-wide defaults.
 func rls19FeatureHasAcousticOverrides(feature modelgeojson.Feature) bool {
@@ -247,14 +251,14 @@ func isRLS19RoadLineSource(feature modelgeojson.Feature, allowedSourceType map[s
 // geometry. The fallback precedence is unchanged; it is now expressed as an
 // early return rather than as nesting.
 func extractRLS19DirectionalSourceSpecs(feature modelgeojson.Feature) ([]rls19DirectionalSourceSpec, error) {
-	rawDirectionalSources, ok := feature.Properties["rls19_directional_sources"]
+	rawDirectionalSources, ok := feature.Properties[propRLS19DirectionalSources]
 	if !ok || rawDirectionalSources == nil {
 		return rls19FallbackDirectionalSourceSpecs(feature)
 	}
 
 	items, ok := rawDirectionalSources.([]any)
 	if !ok || len(items) == 0 {
-		return nil, fmt.Errorf("property %q must be a non-empty array", "rls19_directional_sources")
+		return nil, fmt.Errorf("property %q must be a non-empty array", propRLS19DirectionalSources)
 	}
 
 	specs := make([]rls19DirectionalSourceSpec, 0, len(items))
@@ -276,27 +280,22 @@ func extractRLS19DirectionalSourceSpecs(feature modelgeojson.Feature) ([]rls19Di
 func parseRLS19DirectionalSourceSpec(item any, idx int) (rls19DirectionalSourceSpec, error) {
 	properties, ok := item.(map[string]any)
 	if !ok {
-		return rls19DirectionalSourceSpec{}, fmt.Errorf("property %q[%d] must be an object", "rls19_directional_sources", idx)
+		return rls19DirectionalSourceSpec{}, fmt.Errorf("property %q[%d] must be an object", propRLS19DirectionalSources, idx)
 	}
 
-	geometryValue, ok := properties["centerline"]
-	if !ok || geometryValue == nil {
-		fallback, exists := properties["coordinates"]
-		if !exists || fallback == nil {
-			return rls19DirectionalSourceSpec{}, fmt.Errorf("property %q[%d] requires centerline or coordinates", "rls19_directional_sources", idx)
-		}
-
-		geometryValue = fallback
+	geometryValue, ok := rls19DirectionalLine(properties)
+	if !ok {
+		return rls19DirectionalSourceSpec{}, fmt.Errorf("property %q[%d] requires centerline or coordinates", propRLS19DirectionalSources, idx)
 	}
 
 	geometry, err := parseRLS19LineGeometry(geometryValue, properties)
 	if err != nil {
-		return rls19DirectionalSourceSpec{}, fmt.Errorf("property %q[%d]: %w", "rls19_directional_sources", idx, err)
+		return rls19DirectionalSourceSpec{}, fmt.Errorf("property %q[%d]: %w", propRLS19DirectionalSources, idx, err)
 	}
 
 	idHint, _, err := propertyString(properties, "id", "direction_id", "direction")
 	if err != nil {
-		return rls19DirectionalSourceSpec{}, fmt.Errorf("property %q[%d]: %w", "rls19_directional_sources", idx, err)
+		return rls19DirectionalSourceSpec{}, fmt.Errorf("property %q[%d]: %w", propRLS19DirectionalSources, idx, err)
 	}
 
 	return rls19DirectionalSourceSpec{
@@ -304,6 +303,19 @@ func parseRLS19DirectionalSourceSpec(item any, idx int) (rls19DirectionalSourceS
 		Geometry:  geometry,
 		Overrides: properties,
 	}, nil
+}
+
+// rls19DirectionalLine is the coordinate tree of a directional source's line:
+// its centerline, or its coordinates where that is missing or null. The second
+// result is false when it has neither.
+func rls19DirectionalLine(properties map[string]any) (any, bool) {
+	for _, key := range []string{"centerline", "coordinates"} {
+		if line := properties[key]; line != nil {
+			return line, true
+		}
+	}
+
+	return nil, false
 }
 
 // rls19FallbackDirectionalSourceSpecs derives one spec per line geometry for a

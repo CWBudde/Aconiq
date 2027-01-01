@@ -22,7 +22,8 @@ Four are exceptions to "the package that owns the tests owns its
 snapshots". They are written by a Go test and read by a frontend test:
 
 - `backend/internal/standards/modules/testdata/parity/` — `*.geojson` models and
-  `*.golden.json` levels, written by `parity_golden_test.go` and read by
+  `*.golden.json` levels and automatic grids, written by
+  `parity_golden_test.go` and read by
   `frontend/src/api/browser-parity.test.ts`, which checks that browser mode
   builds the same scene out of the same model that the CLI does.
 - `backend/internal/results/testdata/csv-parity/` —

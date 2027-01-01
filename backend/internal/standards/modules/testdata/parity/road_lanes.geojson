@@ -1,0 +1,127 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "road-two-lanes",
+      "properties": {
+        "id": "road-two-lanes",
+        "kind": "source",
+        "source_type": "line",
+        "lane_count": 2
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [9.7735445, 52.3657247],
+          [9.7707542, 52.3657385],
+          [9.7685512, 52.3657393]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "road-six-lanes",
+      "properties": {
+        "id": "road-six-lanes",
+        "kind": "source",
+        "source_type": "line",
+        "lane_count": "6",
+        "traffic_day_pkw": 1800
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [9.7736477, 52.3632247],
+          [9.7739031, 52.3643918],
+          [9.7737488, 52.3656515]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "road-directional",
+      "properties": {
+        "id": "road-directional",
+        "kind": "source",
+        "source_type": "line",
+        "lane_count": 2,
+        "rls19_directional_sources": [
+          {
+            "id": "east",
+            "lane_count": 4,
+            "centerline": [
+              [9.7682849, 52.3630843],
+              [9.7710014, 52.3630621],
+              [9.7735713, 52.3630543]
+            ]
+          },
+          {
+            "id": "south",
+            "lane_count": 5,
+            "centerline": null,
+            "coordinates": [
+              [9.7681236, 52.3656432],
+              [9.7680863, 52.3643398],
+              [9.7680954, 52.363171]
+            ]
+          }
+        ]
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [9.7689549, 52.3636149],
+          [9.7701344, 52.363877]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "parking",
+      "properties": {
+        "id": "parking",
+        "kind": "source",
+        "source_type": "area",
+        "rls19_parking_num_spaces": 80,
+        "rls19_parking_type": "pkw",
+        "rls19_parking_movements_per_space_day": 0.5,
+        "rls19_parking_movements_per_space_night": 0.1
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [9.7713139, 52.364139],
+            [9.7723426, 52.3641772],
+            [9.7722778, 52.3646721],
+            [9.771249, 52.3646339],
+            [9.7713139, 52.364139]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "rec-north",
+      "properties": {
+        "id": "rec-north",
+        "kind": "receiver",
+        "height_m": 5
+      },
+      "geometry": { "type": "Point", "coordinates": [9.7698579, 52.3648677] }
+    },
+    {
+      "type": "Feature",
+      "id": "rec-east",
+      "properties": { "id": "rec-east", "kind": "receiver", "height_m": 8 },
+      "geometry": { "type": "Point", "coordinates": [9.7729197, 52.3635891] }
+    },
+    {
+      "type": "Feature",
+      "id": "rec-south",
+      "properties": { "id": "rec-south", "kind": "receiver", "height_m": 4 },
+      "geometry": { "type": "Point", "coordinates": [9.7685082, 52.3632582] }
+    }
+  ]
+}
