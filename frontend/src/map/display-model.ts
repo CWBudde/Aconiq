@@ -22,6 +22,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { isTransformRefusal } from "@/api/api-error";
 import { backend } from "@/api/backend";
 import { projectWorkspace } from "@/model/compute-crs";
 import type {
@@ -66,7 +67,8 @@ export type DisplayModel =
  *
  * The transform answers a batch whole or not at all, and refuses one position
  * too far off for the CRS. In a road's own geometry that is a model the map
- * cannot draw; in one of its directional lines it is a line to leave out.
+ * cannot draw; in one of its directional lines it is a line to leave out. Only a
+ * refusal says so: a lost connection or Worker fails the projection, as ever.
  */
 async function projectForDisplay(
   transform: CoordinateTransform,
@@ -75,7 +77,12 @@ async function projectForDisplay(
   try {
     return await projectWorkspace(transform, workspace, DISPLAY_CRS);
   } catch (error) {
-    if (!workspace.features.some(listsDirectionalSources)) throw error;
+    if (
+      !isTransformRefusal(error) ||
+      !workspace.features.some(listsDirectionalSources)
+    ) {
+      throw error;
+    }
 
     const projectWith = (kept: readonly DirectionalSource[]) =>
       projectWorkspace(
@@ -148,7 +155,8 @@ async function projectableLines(
       DISPLAY_CRS,
     );
     return lines;
-  } catch {
+  } catch (error) {
+    if (!isTransformRefusal(error)) throw error;
     if (lines.length === 1) return [];
     const half = Math.ceil(lines.length / 2);
     const parts = await Promise.all([

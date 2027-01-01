@@ -48,7 +48,7 @@ import { isComputedLevel } from "@/results/level";
 import { gridReceiverAt, materializeGrid } from "@/model/receiver-grid";
 import { type AconiqKernel, cancelKernel, getKernel } from "@/wasm/kernel";
 import { CancelledErrorName, WorkerLostErrorName } from "@/wasm/kernel-client";
-import { SourceReviewRefusal } from "./api-error";
+import { SourceReviewRefusal, TransformRefusal } from "./api-error";
 import type {
   AnyComputeRequest,
   Building,
@@ -2169,6 +2169,18 @@ async function estimateRLS19Road(
   return kernel.estimate(request, signal === undefined ? {} : { signal });
 }
 
+/**
+ * Whether a call's rejection is the kernel answering it with an error, and not
+ * a worker that died or was cancelled under it.
+ */
+function isKernelAnswer(error: unknown): error is Error {
+  return (
+    error instanceof Error &&
+    error.name !== WorkerLostErrorName &&
+    error.name !== CancelledErrorName
+  );
+}
+
 export const browserBackend = {
   capabilities: {
     kind: "browser",
@@ -2206,7 +2218,12 @@ export const browserBackend = {
     req: TransformRequest,
   ): Promise<TransformResponse> {
     const kernel = await getKernel();
-    return kernel.transform(req);
+    try {
+      return await kernel.transform(req);
+    } catch (error) {
+      if (isKernelAnswer(error)) throw new TransformRefusal(error.message);
+      throw error;
+    }
   },
 
   async facadeElevation(
@@ -2236,15 +2253,8 @@ export const browserBackend = {
       return await kernel.reviewSources(req);
     } catch (error) {
       // So is a worker that died or was cancelled under the call. What is
-      // left is the kernel answering the call with an error: the run's own
-      // refusal, in its words.
-      if (
-        error instanceof Error &&
-        error.name !== WorkerLostErrorName &&
-        error.name !== CancelledErrorName
-      ) {
-        throw new SourceReviewRefusal(error.message);
-      }
+      // left is the run's own refusal, in its words.
+      if (isKernelAnswer(error)) throw new SourceReviewRefusal(error.message);
       throw error;
     }
   },

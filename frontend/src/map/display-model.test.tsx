@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
+import { APIRequestError, TransformRefusal } from "@/api/api-error";
 import { useModelStore } from "@/model/model-store";
 import { drawnDirectionalLines } from "@/model/directional-sources";
 import type { CalcArea, ModelFeature, ModelReceiver } from "@/model/types";
@@ -205,7 +206,7 @@ describe("useDisplayModel", () => {
       // of 1e9 in EPSG:25832, and the map then drew nothing.
       state.respond = (req) =>
         req.coordinates.some((value) => Math.abs(value) > 1e8)
-          ? Promise.reject(new Error("produced non-finite result"))
+          ? Promise.reject(new TransformRefusal("produced non-finite result"))
           : state.scaled(req);
       const far = [
         [1e9, 5643000],
@@ -224,7 +225,7 @@ describe("useDisplayModel", () => {
     it("are left out alone where something nobody draws is refused", async () => {
       state.respond = (req) =>
         req.coordinates.some((value) => Math.abs(value) > 1e8)
-          ? Promise.reject(new Error("produced non-finite result"))
+          ? Promise.reject(new TransformRefusal("produced non-finite result"))
           : state.scaled(req);
       const far = [
         [1e9, 5643000],
@@ -247,8 +248,58 @@ describe("useDisplayModel", () => {
       expect(await projectedLines([lot, unread])).toEqual([[], [GOOD_DRAWN]]);
     });
 
+    it("are not left out because a question about them got no answer", async () => {
+      const far = [
+        [1e9, 5643000],
+        [667100, 5643100],
+      ];
+      for (const lost of [
+        new TypeError("Failed to fetch"),
+        new Error("the Aconiq kernel worker stopped"),
+        new APIRequestError({ code: "internal_error", message: "restarting" }),
+      ]) {
+        // Refused, then the model without its lines, then the lines: the
+        // connection is gone when the first half of them is asked about.
+        let asked = 0;
+        state.respond = (req) => {
+          asked += 1;
+          if (asked > 3) return Promise.reject(lost);
+          return req.coordinates.some((value) => Math.abs(value) > 1e8)
+            ? Promise.reject(new TransformRefusal("produced non-finite result"))
+            : state.scaled(req);
+        };
+        useModelStore.getState().loadModel({
+          features: [road("road", [GOOD, far])],
+          receivers: [],
+          calcArea: null,
+          crs: "EPSG:25832",
+        });
+        const { result, unmount } = renderHook(() => useDisplayModel());
+        await waitFor(() => {
+          expect(result.current.status).not.toBe("projecting");
+        });
+        expect(result.current).toMatchObject({ status: "failed", error: lost });
+        unmount();
+      }
+    });
+
+    it("are not asked about one by one where the first question got no answer", async () => {
+      state.respond = () => Promise.reject(new TypeError("Failed to fetch"));
+      useModelStore.getState().loadModel({
+        features: [road("road", [GOOD])],
+        receivers: [],
+        calcArea: null,
+        crs: "EPSG:25832",
+      });
+      const { result } = renderHook(() => useDisplayModel());
+      await waitFor(() => {
+        expect(result.current.status).toBe("failed");
+      });
+      expect(state.requests).toHaveLength(1);
+    });
+
     it("do not hide that the model itself cannot be projected", async () => {
-      state.respond = () => Promise.reject(new Error("no such CRS"));
+      state.respond = () => Promise.reject(new TransformRefusal("no such CRS"));
       useModelStore.getState().loadModel({
         features: [road("road", [GOOD])],
         receivers: [],

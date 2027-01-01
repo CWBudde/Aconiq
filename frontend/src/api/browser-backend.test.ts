@@ -20,8 +20,8 @@ import {
   resetBrowserBackendForTests,
 } from "./browser-backend";
 import type { RunSpec } from "./backend";
-import { isSourceReviewRefusal } from "./api-error";
-import { WorkerLostErrorName } from "@/wasm/kernel-client";
+import { isSourceReviewRefusal, isTransformRefusal } from "./api-error";
+import { CancelledErrorName, WorkerLostErrorName } from "@/wasm/kernel-client";
 import * as storage from "./browser-storage";
 import {
   freshIndexedDB,
@@ -64,6 +64,8 @@ import type {
  * CRS the browser asked the kernel to project from.
  */
 const transformRequests: TransformRequest[] = [];
+/** What the stubbed `transform` rejects with, or null to answer. */
+let transformFailure: Error | null = null;
 
 /**
  * Records every `facadeReceivers` request, and answers it. Where the points go
@@ -320,6 +322,7 @@ vi.mock("@/wasm/kernel", () => ({
       },
       transform: (req: TransformRequest) => {
         transformRequests.push(req);
+        if (transformFailure !== null) return Promise.reject(transformFailure);
         return Promise.resolve({
           source_crs: req.source_crs,
           target_crs: req.source_crs,
@@ -1377,6 +1380,40 @@ describe("browserBackend.startRun source review", () => {
  * the run's own parameter record — which is stamped into provenance — said
  * another. The two targets have to refuse the same request.
  */
+describe("browserBackend.transformCoordinates", () => {
+  afterEach(() => {
+    transformFailure = null;
+  });
+
+  const rejection = () =>
+    browserBackend
+      .transformCoordinates({
+        source_crs: "EPSG:25832",
+        target_crs: "EPSG:4326",
+        coordinates: [1e9, 5643000],
+      })
+      .catch((cause: unknown) => cause);
+
+  it("rejects with the kernel's refusal, in its words", async () => {
+    transformFailure = new Error("coordinate 0: produced non-finite result");
+
+    const error = await rejection();
+    expect(isTransformRefusal(error)).toBe(true);
+    expect((error as Error).message).toBe(transformFailure.message);
+  });
+
+  it("does not read a lost or cancelled worker as a refusal", async () => {
+    for (const name of [WorkerLostErrorName, CancelledErrorName]) {
+      transformFailure = new Error("the Aconiq kernel worker stopped");
+      transformFailure.name = name;
+
+      const error = await rejection();
+      expect(error).toBe(transformFailure);
+      expect(isTransformRefusal(error)).toBe(false);
+    }
+  });
+});
+
 describe("browserBackend.reviewSources", () => {
   beforeEach(() => {
     reviewRequests.length = 0;
