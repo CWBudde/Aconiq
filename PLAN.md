@@ -2304,9 +2304,17 @@ before the pages they protect are cut apart.
       source on the map promotes the id from a property (`ID_PROPERTY`); without it a highlight
       paints nothing and a click names nothing.
 - [ ] Directional lines cannot be edited in the app, and moving their road does not move them.
-- [ ] Most imported features cannot be reshaped on the map: terra-draw takes only ids of 36
-      characters, those the app gives to what is drawn in it, and nothing says so. An `idStrategy` in
-      `use-draw.ts` would make every imported road and building draggable at once.
+- [x] **Every feature can be reshaped on the map, whatever its id** (#204), except `Multi*` geometries and
+      polygons with a hole, for which the editor says so. Terra-draw had refused every id not 36
+      characters long. One constraint stays live: a vertex nobody touched is written back as the model
+      had it (`map/vertex-origins.ts`). Facades are numbered from a building's smallest corner,
+      compared exactly, so the rounding of an untouched one could renumber them all and detach every
+      facade receiver and window.
+- [ ] In a metric model, a reshape whose projection has not answered when the next feature's drag ends
+      is dropped without a word (`useInverseProjection` keeps the newest only), and an answer that
+      arrives during the next drag can split that drag into two undo steps.
+- [ ] A footprint that crosses itself can be repaired on the map only by a drag after which nothing
+      crosses any more; terra-draw ignores every other one, and nothing says so.
 - [x] **Both modes lay the same automatic grid for a road with `lane_count`** (#202). The browser run and
       the run dialog's preview take the extent from `modules.rls19GridPoints`, where `aconiq run`
       collects its grid's points, so the receivers of older browser runs of such roads are others. One
