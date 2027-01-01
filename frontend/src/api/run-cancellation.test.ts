@@ -321,6 +321,29 @@ describe("browserBackend.startRun cancellation", () => {
     await expect(storedBytesIDs()).resolves.toEqual([]);
     await expect(storage.loadContents()).resolves.toMatchObject({ runs: [] });
     await expect(browserBackend.getRuns()).resolves.toEqual([]);
+    // The compute was over, so there was nothing to terminate. The kernel may
+    // be projecting a drag on the map by now, and that would go with it.
+    expect(cancels).toBe(0);
+  });
+
+  it("leaves the kernel alone when the abort comes after the save", async () => {
+    const controller = new AbortController();
+    const commit = storage.commitChange;
+    vi.spyOn(storage, "commitChange").mockImplementation(
+      async (change, signal) => {
+        await commit(change, signal);
+        controller.abort();
+      },
+    );
+    const run = browserBackend.startRun(RUN_SPEC, {
+      signal: controller.signal,
+    });
+    const call = await pendingCall();
+    call.succeed();
+
+    // It was not cancelled any more, so nothing may say that it was.
+    await expect(run).resolves.toMatchObject({ status: "completed" });
+    expect(cancels).toBe(0);
   });
 
   it("refuses a run whose signal is already aborted, without loading anything", async () => {

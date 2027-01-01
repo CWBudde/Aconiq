@@ -1485,11 +1485,13 @@ function findRunByID(current: BrowserBackendState, runId: string): StoredRun {
  * One browser-mode RLS-19 road run, with whatever the caller attached to it.
  *
  * The abort wiring is here rather than inside {@link computeRLS19Road} so that
- * the listener's lifetime is exactly the run's: registered before the first
+ * the listener lives no longer than the run: registered before the first
  * kernel call — `resolveComputeModel` projects through the kernel too, and a
  * cancel during a projection has to land — and removed in a `finally`, so a
  * signal the caller keeps (a component that outlives one run) does not
- * accumulate listeners that would tear down a *later* run's kernel.
+ * accumulate listeners that would tear down a *later* run's kernel. The run
+ * itself removes it once it has computed: the kernel then answers the map again,
+ * and a cancel during the save, which may still come too late, must not end that.
  *
  * Aborting terminates the worker. That is not a coarse choice made for
  * convenience: the compute runs synchronously on the worker's only thread, so
@@ -1538,11 +1540,14 @@ async function runRLS19Road(
   const abort = () => {
     cancelKernel();
   };
+  const releaseKernel = () => {
+    signal?.removeEventListener("abort", abort);
+  };
   signal?.addEventListener("abort", abort);
   try {
-    return await computeRLS19Road(kernel, spec, hooks);
+    return await computeRLS19Road(kernel, spec, releaseKernel, hooks);
   } finally {
-    signal?.removeEventListener("abort", abort);
+    releaseKernel();
   }
 }
 
@@ -1556,6 +1561,7 @@ async function runRLS19Road(
 async function computeRLS19Road(
   kernel: AconiqKernel,
   spec: RunSpec,
+  releaseKernel: () => void,
   hooks?: RunHooks,
 ): Promise<RunSummary> {
   const onProgress = hooks?.onProgress;
@@ -1605,6 +1611,7 @@ async function computeRLS19Road(
     // resolve successfully while the button the user just pressed still said
     // Cancel. Checked before the first write, so there is nothing to undo.
     if (runAbandoned(signal)) throw cancelledBeforeSaving();
+    releaseKernel();
 
     const receiverTable = buildReceiverTable(outputs, listed);
     const receiverCSV = buildReceiverTableCSV(receiverTable);
