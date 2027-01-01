@@ -61,6 +61,8 @@ export interface Reshape extends Reshaped {
   projected: Geometry | null;
   /** Taken out by an undo, a redo or a change of the CRS. */
   dropped: boolean;
+  /** A later one, which holds this shape too, has failed: what there is to say. */
+  superseded: boolean;
 }
 
 /**
@@ -158,6 +160,7 @@ export function queueReshape(
     shape,
     projected: null,
     dropped: false,
+    superseded: false,
   };
   setQueue([...queue, reshape]);
   projectIntoModel(
@@ -174,11 +177,14 @@ export function queueReshape(
       const ahead = queue.slice(0, at);
       const after = queue.slice(at + 1);
       setQueue([...ahead, ...after]);
-      const ofFeature = (other: Reshape) =>
-        other.id === id && other.receiver === receiver;
-      // A later one holds this shape too, and may still land.
-      if (!after.some(ofFeature)) {
-        reportFailure(reshape, error.message, crs, ahead.filter(ofFeature));
+      // Not by the id: one made over a shape that was replaced since is no part
+      // of this one, and is never written.
+      const ofShape = (other: Reshape) => other.written === written;
+      const contained = ahead.filter(ofShape);
+      for (const other of contained) other.superseded = true;
+      // A later one holds this shape too: it may still land, or has failed.
+      if (!reshape.superseded && !after.some(ofShape)) {
+        reportFailure(reshape, error.message, crs, contained);
       }
       writeAnswered();
     },

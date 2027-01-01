@@ -426,6 +426,9 @@ function ShowInResultsLink({
  * guard below skips a key pressed inside it and Radix keeps its own trap and
  * its own Escape.
  *
+ * The notices above it are part of the round Tab makes, because one of them is
+ * about the reshape that closing the editor would end.
+ *
  * It is deliberately *not* `aria-modal`: the map behind it stays pannable and
  * the toolbar reachable, and claiming modality would tell a screen reader the
  * rest of the page had gone away when it has not.
@@ -475,13 +478,18 @@ function EditorPanel({
         return;
       }
 
+      // They come before the panel, so the browser leads from them into it.
+      const notices =
+        panel.parentElement?.querySelector<HTMLElement>("[data-map-notices]");
+      const above = notices ? focusableWithin(notices) : [];
+
       const active = document.activeElement;
       if (event.shiftKey && (active === first || active === panel)) {
         event.preventDefault();
-        last.focus();
+        (above.at(-1) ?? last).focus();
       } else if (!event.shiftKey && active === last) {
         event.preventDefault();
-        first.focus();
+        (above[0] ?? first).focus();
       }
     },
     [onClose],
@@ -492,7 +500,7 @@ function EditorPanel({
       ref={panelRef}
       position="top-left"
       inset="static"
-      className="pointer-events-auto flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
+      className="pointer-events-auto flex min-h-[min(12rem,50%)] w-80 max-w-full flex-1 flex-col overflow-y-auto p-4"
       role="dialog"
       aria-labelledby={headingId}
       tabIndex={-1}
@@ -525,7 +533,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
-/** Tab stops inside the panel, in document order. */
+/** Tab stops inside the element, in document order. */
 function focusableWithin(panel: HTMLElement): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
     (element) =>

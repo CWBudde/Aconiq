@@ -2,6 +2,7 @@ import { Button } from "@/ui/components/button";
 import { kindLabel } from "./kind-label";
 import { MapPanel } from "./map-panel";
 import { useReshapeFailures } from "./reshape-queue";
+import type { ReshapeFailure } from "./reshape-queue";
 import { m } from "@/i18n/messages";
 
 /**
@@ -15,17 +16,28 @@ import { m } from "@/i18n/messages";
  */
 export function ReshapeFailureNotice() {
   const failures = useReshapeFailures((s) => s.failures);
-  if (failures.length === 0) return null;
 
+  return (
+    // The live region is there before its text, so that the first one is
+    // announced. Empty, it takes no place among the notices.
+    <div
+      role="status"
+      // A new line is read out, and not every other one with it.
+      aria-atomic={false}
+      aria-label={m.label_reshape_failures()}
+      className={failures.length === 0 ? "absolute" : undefined}
+    >
+      {failures.length === 0 ? null : <Failures failures={failures} />}
+    </div>
+  );
+}
+
+function Failures({ failures }: { failures: readonly ReshapeFailure[] }) {
   return (
     <MapPanel
       position="top-left"
       inset="static"
       translucent
-      role="status"
-      // A new line is read out, and not every other one with it.
-      aria-atomic={false}
-      aria-label={m.label_reshape_failures()}
       className="pointer-events-auto space-y-1 text-xs leading-relaxed"
     >
       {failures.length > 1 ? (

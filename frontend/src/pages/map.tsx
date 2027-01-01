@@ -590,9 +590,13 @@ function MapWorkspace() {
           {/* One column, so that no notice lies under another or under the
               editor, which is open while a feature is reshaped. The notices stand
               beside the first tool; without one the editor starts below it. In
-              a narrow window they lie over the controls on the right. */}
-          <div className="pointer-events-none absolute bottom-16 left-3 top-3 flex w-80 flex-col gap-2">
-            <div className="z-20 ml-13 flex min-h-11 w-72 shrink-0 flex-col gap-2">
+              a low window they scroll and leave the editor its part; in a narrow
+              one they lie over the controls on the right. */}
+          <div className="pointer-events-none absolute inset-x-3 bottom-16 top-3 flex max-w-85 flex-col gap-2">
+            <div
+              data-map-notices
+              className="z-20 ml-13 flex min-h-11 flex-col gap-2 overflow-y-auto *:shrink-0"
+            >
               <DrawProjectionNotice
                 status={drawProjection.status}
                 onDismiss={drawProjection.dismiss}

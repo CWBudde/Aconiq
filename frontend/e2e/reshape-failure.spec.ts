@@ -110,6 +110,20 @@ test("the notices of a failed drag and a failed shape lie clear of the editor an
   expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
   expect(third.y).toBeGreaterThanOrEqual(second.y + second.height);
 
+  // In a small window they are within the map, and the editor keeps its part.
+  await page.setViewportSize({ width: 320, height: 480 });
+  await expect(async () => {
+    const map = await canvas.boundingBox();
+    const [narrow, low] = await Promise.all(
+      [failed, editor].map((panel) => panel.boundingBox()),
+    );
+    if (!map || !narrow || !low) throw new Error("a panel has no box");
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(map.x + map.width);
+    expect(low.x + low.width).toBeLessThanOrEqual(map.x + map.width);
+    expect(low.y + low.height).toBeLessThanOrEqual(map.y + map.height);
+    expect(low.height).toBeGreaterThanOrEqual(150);
+  }).toPass({ timeout: 5000 });
+
   // A click would fail on a button that lies under something.
   const close = { name: message("en", "action_close") };
   await drawn.getByRole("button", close).click({ timeout: 2000 });

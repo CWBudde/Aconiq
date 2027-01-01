@@ -12,7 +12,13 @@
 
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { ValidateNotSelfIntersecting } from "terra-draw";
 import { m } from "@/i18n/messages";
@@ -189,7 +195,9 @@ function Workspace({ id, disabled }: { id: string; disabled: boolean }) {
   shown.push(note);
   return (
     <>
-      <ReshapeFailureNotice />
+      <div data-map-notices>
+        <ReshapeFailureNotice />
+      </div>
       <FeatureEditor featureId={id} onClose={vi.fn()} reshapeNote={note} />
     </>
   );
@@ -1594,6 +1602,87 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
         }
       },
     );
+
+    it("is named with the newest drag's reason when an older one fails after it", async () => {
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(1, "newest");
+      await fail(0, "older");
+      expect(lines()).toEqual([said("A", "newest")]);
+    });
+
+    it("is not named again after closing when an older one fails after it", async () => {
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(1);
+      act(() => {
+        screen.getByRole("button", { name: m.action_close() }).click();
+      });
+      await fail(0);
+      expect(lines()).toEqual([]);
+    });
+
+    it("is still named when one made before another edit leaves the queue", async () => {
+      // B holds the queue up, so that the first of A is still in it.
+      await select("B");
+      await dragged("B", cornerB(3));
+      await select("A");
+      await dragged("A", corner(2));
+      await answer(1);
+      act(() => {
+        held().updateFeature({
+          ...building("A", [FOOTPRINT.map(([x, y]) => [x + 1, y])]),
+        });
+      });
+      await settle();
+      await dragged("A", corner(3));
+      await fail(2);
+      expect(lines()).toEqual([said("A")]);
+      await answer(0);
+      await expectAt(ringOf("B")[3], by(cornerB(3)), METRIC);
+      expect(lines()).toEqual([said("A")]);
+    });
+
+    it("stands in a live region that was there before it", async () => {
+      const region = screen.getByRole("status", {
+        name: m.label_reshape_failures(),
+      });
+      expect(region).toBeEmptyDOMElement();
+      await dragged("A", corner(3));
+      await fail(0);
+      expect(region).toHaveTextContent(said("A"));
+    });
+
+    it("is reached by Tab from the editor, both ways round", async () => {
+      await dragged("A", corner(3));
+      const editor = screen.getByRole("dialog");
+      editor.focus();
+      const tab = (shiftKey: boolean) => {
+        fireEvent.keyDown(document.activeElement ?? editor, {
+          key: "Tab",
+          shiftKey,
+        });
+      };
+      // Without a notice the round stays in the editor.
+      tab(true);
+      const last = document.activeElement as HTMLElement;
+      expect(editor).toContainElement(last);
+      tab(false);
+      expect(editor).toContainElement(document.activeElement as HTMLElement);
+
+      await fail(0);
+      last.focus();
+      tab(false);
+      expect(document.activeElement).toBe(
+        screen.getByRole("list", { name: m.label_reshape_failures() }),
+      );
+      editor.focus();
+      tab(true);
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: m.action_close() }),
+      );
+      expect(copyOf("A")).toBeDefined();
+    });
 
     it("is named until the next one of its feature has landed", async () => {
       await dragged("A", corner(2));

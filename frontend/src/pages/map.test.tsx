@@ -1816,7 +1816,9 @@ describe("MapPage", () => {
       renderPage();
       await settleModelCheck();
 
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(
+        screen.queryByRole("status", { name: m.label_findings() }),
+      ).toBeNull();
 
       fireEvent.click(
         screen.getByRole("button", { name: new RegExp(m.label_validation()) }),
@@ -1827,7 +1829,7 @@ describe("MapPage", () => {
         "data-request",
         "src-1",
       );
-      const stepper = screen.getByRole("status");
+      const stepper = screen.getByRole("status", { name: m.label_findings() });
       expect(stepper).toHaveTextContent(
         m.label_finding_position({ position: 1, total: 1 }),
       );
@@ -1835,7 +1837,9 @@ describe("MapPage", () => {
       fireEvent.click(
         screen.getByRole("button", { name: m.action_stop_stepping() }),
       );
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(
+        screen.queryByRole("status", { name: m.label_findings() }),
+      ).toBeNull();
     });
 
     it("never counts past the end of the queue after a fix", async () => {
@@ -1858,26 +1862,26 @@ describe("MapPage", () => {
         screen.getByRole("button", { name: new RegExp(m.label_validation()) }),
       );
       fireEvent.click(screen.getByTestId("validation-go-to"));
-      expect(screen.getByRole("status")).toHaveTextContent(
-        m.label_finding_position({ position: 1, total: 2 }),
-      );
+      expect(
+        screen.getByRole("status", { name: m.label_findings() }),
+      ).toHaveTextContent(m.label_finding_position({ position: 1, total: 2 }));
 
       // Walk to the last one, then fix it out from under the cursor.
       fireEvent.click(
         screen.getByRole("button", { name: m.action_next_finding() }),
       );
-      expect(screen.getByRole("status")).toHaveTextContent(
-        m.label_finding_position({ position: 2, total: 2 }),
-      );
+      expect(
+        screen.getByRole("status", { name: m.label_findings() }),
+      ).toHaveTextContent(m.label_finding_position({ position: 2, total: 2 }));
 
       act(() => {
         useModelStore.getState().updateFeature({ ...other, properties: {} });
       });
       await settleModelCheck();
 
-      expect(screen.getByRole("status")).toHaveTextContent(
-        m.label_finding_position({ position: 1, total: 1 }),
-      );
+      expect(
+        screen.getByRole("status", { name: m.label_findings() }),
+      ).toHaveTextContent(m.label_finding_position({ position: 1, total: 1 }));
     });
 
     it("signs the source under the cursor off and moves on", async () => {
@@ -1907,9 +1911,9 @@ describe("MapPage", () => {
       expect(
         useModelStore.getState().getFeatureById("src-1")?.properties,
       ).toMatchObject({ source_acoustics_reviewed: true });
-      expect(screen.getByRole("status")).toHaveTextContent(
-        m.label_finding_position({ position: 1, total: 1 }),
-      );
+      expect(
+        screen.getByRole("status", { name: m.label_findings() }),
+      ).toHaveTextContent(m.label_finding_position({ position: 1, total: 1 }));
       // And the camera followed to the source that is now first in the queue,
       // rather than staying on the one just accepted.
       expect(screen.getByTestId("feature-focus")).toHaveAttribute(
@@ -1943,9 +1947,9 @@ describe("MapPage", () => {
       fireEvent.click(
         screen.getByRole("button", { name: m.action_next_finding() }),
       );
-      expect(screen.getByRole("status")).toHaveTextContent(
-        m.label_finding_position({ position: 3, total: 3 }),
-      );
+      expect(
+        screen.getByRole("status", { name: m.label_findings() }),
+      ).toHaveTextContent(m.label_finding_position({ position: 3, total: 3 }));
 
       fireEvent.click(
         screen.getByRole("button", {
@@ -1958,9 +1962,9 @@ describe("MapPage", () => {
         "data-request",
         "src-2",
       );
-      expect(screen.getByRole("status")).toHaveTextContent(
-        m.label_finding_position({ position: 2, total: 2 }),
-      );
+      expect(
+        screen.getByRole("status", { name: m.label_findings() }),
+      ).toHaveTextContent(m.label_finding_position({ position: 2, total: 2 }));
     });
 
     it("offers no sign-off once the cursor stands on nothing reviewable", async () => {
@@ -1996,7 +2000,9 @@ describe("MapPage", () => {
       );
       fireEvent.click(screen.getByTestId("validation-go-to"));
 
-      expect(screen.getByRole("status")).toBeInTheDocument();
+      expect(
+        screen.getByRole("status", { name: m.label_findings() }),
+      ).toBeInTheDocument();
       expect(
         screen.queryByRole("button", {
           name: m.action_mark_reviewed_and_next(),
@@ -2065,14 +2071,18 @@ describe("MapPage", () => {
           "data-request",
           next,
         );
-        expect(screen.getByRole("status")).toHaveTextContent(
+        expect(
+          screen.getByRole("status", { name: m.label_findings() }),
+        ).toHaveTextContent(
           m.label_finding_position({ position: 1, total: left }),
         );
       }
       fireEvent.click(
         screen.getByRole("button", { name: m.action_mark_reviewed_and_next() }),
       );
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(
+        screen.queryByRole("status", { name: m.label_findings() }),
+      ).toBeNull();
     });
 
     it("says on the validation button that nothing is known yet", async () => {
