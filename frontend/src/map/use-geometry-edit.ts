@@ -9,7 +9,7 @@
  * feature's geometry is handed to terra-draw, selected, dragged by the user, and
  * read back into the model.
  *
- * Four things are load-bearing.
+ * Five things are load-bearing.
  *
  * **The geometry comes from the display model, not from the store.** Terra-draw
  * draws on MapLibre and therefore in WGS84; the store may hold metres. The
@@ -41,17 +41,27 @@
  * **The model can move under an armed session, and terra-draw would not know.**
  * Its copy of the feature is its own; an undo, a redo or any other writer
  * changes the store without touching it, and the next `change` would commit the
- * stale copy straight back over the edit that just landed. So each session
- * remembers the geometry object the store held after its last write, and a
- * store geometry that is no longer that object re-arms the session on the
- * model's version. Reference identity is exact here rather than approximate:
+ * stale copy straight back over the edit that just landed. So the geometry object
+ * the store held after the last write is remembered, and a store geometry that
+ * is no longer that object re-arms the session on the model's version and drops
+ * a commit still on its way. Reference identity is exact here rather than approximate:
  * the remembered object is read back out of the store, and undo restores the
  * distinct object it captured.
+ *
+ * **A vertex the user did not touch is written back as the model had it.**
+ * Terra-draw's copy is rounded, and over a metric model projected besides; see
+ * `vertex-origins.ts` for what writing it back whole does to a building.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useModelStore } from "@/model/model-store";
 import type { Geometry, Position } from "@/model/types";
+import {
+  originsFollowing,
+  originsOf,
+  withUntouchedVertices,
+} from "./vertex-origins";
+import type { VertexOrigins } from "./vertex-origins";
 import { DISPLAY_CRS } from "./display-model";
 import type { DisplayModel } from "./display-model";
 import { useDrawContext } from "./use-draw-context";
@@ -77,8 +87,10 @@ const TERRA_DRAW_DECIMALS = 9;
 
 /**
  * A geometry as terra-draw takes it: it rejects a position with a height, and one
- * with more decimals than its precision, which every projected one has. The
- * model store puts a line's heights back (`reshapedFeature`).
+ * with more decimals than its precision, which every projected one has. What
+ * that takes from a vertex comes back with `withUntouchedVertices`, and a moved
+ * or added one of a line gets its height from the model store
+ * (`reshapedFeature`). Nothing reads a height of a point or an area.
  */
 function forTerraDraw(
   geometry: Geometry,
@@ -97,6 +109,21 @@ function forTerraDraw(
   } as Exclude<GeoJSON.Geometry, GeoJSON.GeometryCollection>;
 }
 
+/**
+ * What the model held after the last write of an armed feature, shared by its
+ * sessions: a deferred commit lands after the one that made it has ended.
+ */
+interface Written {
+  /**
+   * The store's geometry object, by reference. One that is not this object came
+   * from somewhere else — an undo, a redo, another writer — and terra-draw's
+   * copy is stale against it.
+   */
+  geometry: Geometry;
+  /** The vertices of it, by their number in {@link VertexOrigins}. */
+  ids: readonly number[];
+}
+
 /** What the hook is currently editing, and what it has not committed yet. */
 interface EditSession {
   id: string;
@@ -109,15 +136,11 @@ interface EditSession {
    * mere selection too, which is not one of the shape.
    */
   drawn: string;
+  /** Which of the vertices terra-draw holds are still the model's. */
+  origins: VertexOrigins;
   /** The latest display-CRS geometry, held for the single deferred commit. */
   pending: Geometry | null;
-  /**
-   * The store's geometry object as of this session's last write, by reference.
-   *
-   * A store geometry that is not this object came from somewhere else — an
-   * undo, a redo, another writer — and terra-draw's copy is stale against it.
-   */
-  stored: Geometry | null;
+  written: Written;
   /** Set once the gesture has ended, so a later teardown is a no-op. */
   ended: boolean;
 }
@@ -190,23 +213,33 @@ export function useGeometryEdit({
   projectRef.current = project;
 
   const commit = useCallback(
-    (session: EditSession, geometry: Geometry) => {
+    (session: EditSession, reshaped: Geometry) => {
+      const { origins, written } = session;
+      // An undo, or any other edit, came before a projection's answer. The shape
+      // was made over the one it replaced, and would bring that back.
+      if (storedGeometry(session.id, session.receiver) !== written.geometry) {
+        return;
+      }
+
+      const geometry = withUntouchedVertices(origins, reshaped);
       if (session.receiver) {
         if (geometry.type !== "Point") return;
         updateReceiverGeometry(session.id, geometry.coordinates as Position);
       } else {
-        updateFeatureGeometry(session.id, geometry);
+        const places = new Map(written.ids.map((id, at) => [id, at]));
+        updateFeatureGeometry(
+          session.id,
+          geometry,
+          origins.ids.map((id) => places.get(id) ?? -1),
+        );
       }
 
       // Read back rather than remember what was handed over:
       // `updateReceiverGeometry` builds a geometry of its own from the
       // position, so the object the store holds is not the object passed in.
-      // Recorded against whichever session is current, which after a `finish`
-      // is no longer the one that started this commit.
-      const current = sessionRef.current;
-      if (current !== null && current.id === session.id) {
-        current.stored = storedGeometry(session.id, session.receiver);
-      }
+      written.geometry =
+        storedGeometry(session.id, session.receiver) ?? written.geometry;
+      written.ids = origins.ids;
     },
     [updateFeatureGeometry, updateReceiverGeometry],
   );
@@ -266,6 +299,10 @@ export function useGeometryEdit({
         const drawn = JSON.stringify(geometry.coordinates);
         if (drawn === session.drawn) return;
         session.drawn = drawn;
+        session.origins = originsFollowing(
+          session.origins,
+          geometry as Geometry,
+        );
 
         if (session.synchronous) {
           commit(session, geometry as Geometry);
@@ -287,8 +324,9 @@ export function useGeometryEdit({
           receiver: session.receiver,
           synchronous: session.synchronous,
           drawn: session.drawn,
+          origins: session.origins,
           pending: null,
-          stored: session.stored,
+          written: session.written,
           ended: false,
         };
       },
@@ -306,11 +344,11 @@ export function useGeometryEdit({
   const [resyncEpoch, setResyncEpoch] = useState(0);
   useEffect(() => {
     const session = sessionRef.current;
-    if (!session || session.ended) return;
+    if (!session) return;
     const current = storedGeometry(session.id, session.receiver);
     // Gone from the model entirely: the page clears the selection for that, and
     // re-arming on nothing would only thrash.
-    if (current === null || current === session.stored) return;
+    if (current === null || current === session.written.geometry) return;
     // Anything still held is measured against a shape the model no longer has,
     // so it is dropped rather than landed: committing it on the way out would
     // undo the undo that got us here.
@@ -344,10 +382,19 @@ export function useGeometryEdit({
       feature?.geometry ?? receiver?.geometry;
     if (!geometry) return;
 
+    const receiverSession = feature === undefined;
+    // The store's geometry, not the display one handed to terra-draw: it is what
+    // an untouched vertex goes back to and the baseline a later external edit is
+    // measured against, and over a metric model the two are different
+    // coordinates for the same shape.
+    const stored = storedGeometry(featureId, receiverSession);
     const mode = EDITABLE[geometry.type];
-    if (mode === undefined) return;
+    if (stored === null || mode === undefined) return;
 
     const shape = forTerraDraw(geometry);
+    const origins = originsOf(shape as Geometry, stored);
+    // The display model is behind the store, and its next answer arms this.
+    if (origins === null) return;
     const accepted = addFeatures([
       {
         type: "Feature",
@@ -360,17 +407,14 @@ export function useGeometryEdit({
     ]);
     if (!accepted) return;
 
-    const receiverSession = feature === undefined;
     sessionRef.current = {
       id: featureId,
       receiver: receiverSession,
       synchronous: crs === DISPLAY_CRS,
       drawn: JSON.stringify(shape.coordinates),
+      origins,
       pending: null,
-      // The store's geometry, not the display one handed to terra-draw above:
-      // it is the baseline a later external edit is measured against, and over
-      // a metric model the two are different coordinates for the same shape.
-      stored: storedGeometry(featureId, receiverSession),
+      written: { geometry: stored, ids: origins.ids },
       ended: false,
     };
     selectFeature(featureId);

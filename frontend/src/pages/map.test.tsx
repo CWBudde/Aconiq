@@ -1199,7 +1199,8 @@ describe("MapPage", () => {
       expect(
         useModelStore.getState().features[0]?.geometry.coordinates,
       ).toEqual([
-        [9.73403713, 52.1, 5],
+        // The model's own again, and not the nine decimals terra-draw was given.
+        [9.734037130239646, 52.1, 5],
         [9.9, 52.3, 6],
       ]);
     });

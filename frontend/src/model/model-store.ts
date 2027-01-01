@@ -64,7 +64,12 @@ interface ModelState {
    * shape back a pixel at a time. The commands carry `geometry:<id>`, so the
    * stack merges a run of them into one step and `sealHistory` ends it.
    */
-  updateFeatureGeometry: (id: string, geometry: Geometry) => void;
+  updateFeatureGeometry: (
+    id: string,
+    geometry: Geometry,
+    /** Which vertex each one of a line was, for its height: `reshapedFeature`. */
+    origins?: readonly number[],
+  ) => void;
   removeFeature: (id: string) => void;
   /**
    * Replaces one feature by `replacements`, in its place in the list, as
@@ -431,10 +436,10 @@ export const useModelStore = create<ModelState>((set, get) => {
     // `undo` when it merges. Each step of a drag holds the geometry it
     // personally replaced, so only this first one holds the shape the drag
     // started from.
-    updateFeatureGeometry: (id, geometry) => {
+    updateFeatureGeometry: (id, geometry, origins) => {
       const previous = get().features.find((f) => f.id === id);
       if (!previous) return;
-      const next = reshapedFeature(previous, geometry);
+      const next = reshapedFeature(previous, geometry, origins);
       markLinesLeftBehind(next);
       commandStack.execute({
         description: `Reshape ${previous.kind} ${id}`,
