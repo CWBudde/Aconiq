@@ -373,12 +373,13 @@ with results produced after them.
   one, or a railway with `schall03_track_features`, in any CRS. Such a model now runs in a geographic
   and in a metric project CRS and gives the levels `aconiq run` gives; the railway is left out as
   before. The automatic receiver grid and its preview in the run dialog cover the directional lines,
-  not the road's own, in API mode too when the standard is RLS-19. The map still draws only the
-  road's own line.
+  not the road's own, in API mode too when the standard is RLS-19. The facade view, placing a window
+  and splitting another road refused such a model as well, in both modes, and work now. The map still
+  draws only the road's own line.
 - **numeric** Browser mode picks the UTM zone of a model in degrees from its geometries alone, as
   `aconiq run` does. The ends of the building edges that facade receivers and windows name counted
-  towards the model's centre before. Only a model centred within metres of a zone boundary can change
-  zone.
+  towards the model's centre before. That changes the zone only where such an edge lies outside the
+  rest of the model, its building moved or deleted, and the model is centred close to a zone boundary.
 - **Browser mode no longer deletes the oldest run to store a large one that fits beside it.** In a
   private window of Chrome, storing a run took more than twice the free space it fills. Without that,
   the oldest run was deleted for it, or the new one was not kept, and sometimes both were lost. A run

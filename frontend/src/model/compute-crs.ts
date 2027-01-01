@@ -140,7 +140,7 @@ export function resolveComputeModel(
  *
  * Every run calls {@link resolveComputeModel}, and for a workspace nobody has
  * touched since the last run the answer is identical — but producing it costs
- * a round trip into the kernel plus two full traversals of the model and two
+ * one or two round trips into the kernel plus two full traversals of the model and two
  * JSON passes over every coordinate, all on the main thread, all before the
  * progress bar can appear. On a large workspace that is the visible stall
  * between pressing the button and the bar showing up.

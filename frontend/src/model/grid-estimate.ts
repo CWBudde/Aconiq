@@ -21,6 +21,7 @@
  * Fed degrees, these functions answer confidently and absurdly.
  */
 
+import { directionalSources } from "./directional-sources";
 import { goNumber } from "./normalize";
 import type { CalcArea, ModelFeature } from "./types";
 
@@ -165,30 +166,13 @@ export function getFeatureBBox(features: ModelFeature[]): GridExtent | null {
 const DIRECTIONAL_STANDARD = "rls19-road";
 
 /**
- * The coordinate trees a run of `standardId` computes a source over.
- *
- * An RLS-19 run computes a road's `rls19_directional_sources` instead of its
- * geometry, and lays its grid over them (`extractRLS19DirectionalSourceSpecs`,
- * `buildRLS19RoadReceivers`). `null` there means the property is not set; a
- * Parkplatz has none. An entry's line is its `centerline`, or its `coordinates`
- * where that is missing or null (`parseRLS19DirectionalSourceSpec`). A list the
- * run refuses gets no grid from it, so what stands here for one does not matter.
+ * The coordinate trees a run of `standardId` computes a source over, which its
+ * grid is laid over (`buildRLS19RoadReceivers`).
  */
 function sourceTrees(feature: ModelFeature, standardId: string): unknown[] {
-  const directional = feature.properties?.["rls19_directional_sources"];
-  if (
-    standardId !== DIRECTIONAL_STANDARD ||
-    feature.sourceType === "area" ||
-    !Array.isArray(directional)
-  ) {
-    return [feature.geometry.coordinates];
-  }
-
-  return directional.map((entry: unknown) => {
-    if (typeof entry !== "object" || entry === null) return null;
-    const { centerline, coordinates } = entry as Record<string, unknown>;
-    return centerline ?? coordinates;
-  });
+  const directional =
+    standardId === DIRECTIONAL_STANDARD ? directionalSources(feature) : null;
+  return directional?.map(({ line }) => line) ?? [feature.geometry.coordinates];
 }
 
 /**
