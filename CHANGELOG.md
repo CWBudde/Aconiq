@@ -369,6 +369,17 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **numeric** **Browser mode lays the automatic receiver grid where `aconiq run` lays it for roads with
+  a `lane_count` of 2 or more.** An RLS-19 run moves such a road to the right of its drawn line; the
+  CLI laid its grid around the moved line, browser mode around the drawn one. Both now use the moved
+  line. **The receivers of new browser runs of such roads therefore move, and their levels with them:
+  they cannot be compared point by point with those of older browser runs**, and a receiver id can
+  name another place. Where such a road bounds the model, the edge of the grid moves by up to 1.75 m
+  for 2 or 3 lanes, 3.5 m for 4 or 5, 5.25 m for 6, and 1.75 m more for each further lane, and the
+  grid can have a row or a column more or less. Stored runs keep their receivers. Nothing changes for
+  roads without a `lane_count` or with one lane, for a run over a calculation area or over placed or
+  facade receivers, or for `aconiq run`. The run dialog previews the grid of the run, in API mode
+  too, where its count could be off by a row or a column.
 - **Browser mode computes roads with `rls19_directional_sources`.** It refused every model that held
   one, or a railway with `schall03_track_features`, in any CRS. Such a model now runs in a geographic
   and in a metric project CRS and gives the levels `aconiq run` gives; the railway is left out as

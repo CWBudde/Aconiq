@@ -661,8 +661,40 @@ export interface RoadScene {
     Buildings: Building[];
     ParkingSources: ParkingSource[];
   };
+  /**
+   * What an automatic grid is padded from where the model has no calculation
+   * area: the roads where their lanes put them, and the Parkplätze.
+   */
+  source_extent: SourceExtent | null;
   /** Lines for the run's log. */
   warnings: string[];
+}
+
+/** `geo.BBox`, in the CRS of the model it was asked of. */
+export interface SourceExtent {
+  min_x: number;
+  min_y: number;
+  max_x: number;
+  max_y: number;
+}
+
+/**
+ * `wasmkernel.RLS19SourceExtentRequest`: a model as a {@link RoadSceneRequest}
+ * carries it, of which only the sources are read.
+ */
+export interface SourceExtentRequest {
+  crs: string;
+  model: unknown;
+}
+
+/**
+ * `wasmkernel.RLS19SourceExtentResponse`: {@link RoadScene.source_extent} of a
+ * model the run may still refuse, and null without a readable source.
+ */
+export interface SourceExtentResponse {
+  extent: SourceExtent | null;
+  /** Set where no run could read the model: there is no extent to speak of. */
+  unreadable?: string;
 }
 
 /**

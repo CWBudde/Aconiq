@@ -22,6 +22,7 @@ export type KernelMethod =
   | "facadeReceivers"
   | "customReceivers"
   | "rls19RoadScene"
+  | "rls19SourceExtent"
   | "receiverGround"
   | "reviewSources"
   | "facadeElevation"
@@ -89,6 +90,7 @@ export type KernelCall =
   | { id: number; method: "facadeReceivers"; json: string }
   | { id: number; method: "customReceivers"; json: string }
   | { id: number; method: "rls19RoadScene"; json: string }
+  | { id: number; method: "rls19SourceExtent"; json: string }
   | { id: number; method: "receiverGround"; json: string }
   | { id: number; method: "reviewSources"; json: string }
   | { id: number; method: "facadeElevation"; json: string }

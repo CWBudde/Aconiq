@@ -118,9 +118,9 @@ PLAN.md           Roadmap and the single status source
 | `wasm/`   | `js/wasm` entry point exposing the compute kernel to the browser as `window.aconiq` |
 
 `window.aconiq` exposes `rls19Road`, `rls19RoadShard`, `rls19RoadGrid`, `estimate`, `transform`,
-`maskFootprints`, `facadeReceivers`, `customReceivers`, `rls19RoadScene`, `receiverGround`, `reviewSources`,
+`maskFootprints`, `facadeReceivers`, `customReceivers`, `rls19RoadScene`, `rls19SourceExtent`, `receiverGround`, `reviewSources`,
 `facadeElevation`, `placeWindow`, `rectifyFacade`, `splitRoad`, `validateModel`, `standards`, `contours`, `loadTerrain`,
-`clearTerrain`, `terrainCRS`, `defaultConfig`, `health` and `projectStatus`. Eighteen of those carry contracts
+`clearTerrain`, `terrainCRS`, `defaultConfig`, `health` and `projectStatus`. Nineteen of those carry contracts
 worth knowing before writing browser-mode code:
 
 - **`rls19RoadGrid`** is the export an automatic-grid run uses. The request names its receivers as
@@ -180,8 +180,20 @@ worth knowing before writing browser-mode code:
   Parkplätze with the run's defaults and the features' own values, the barriers, the buildings and
   the propagation parameters, or the run's refusal in its words. It takes the model in the compute
   CRS without the sources `reviewSources` left out, and the run's `version`, `profile` and `params`,
-  normalized by the standard's schema. The answer goes into the compute request unread. The frontend
+  normalized by the standard's schema. The answer goes into the compute request unread, but for
+  its `source_extent`, which an automatic-grid run lays its grid around. The frontend
   must not read an acoustic property for a run, nor default one.
+- **`rls19SourceExtent`** answers that `source_extent` by itself, as `{extent}`, for the run dialog's
+  preview of the grid: the roads where their lanes put them (`RoadSource.EffectiveCenterline`),
+  directional lines with their own lane counts, and the Parkplätze. Both come from
+  `modules.rls19GridPoints`, where `aconiq run` collects its grid's points too, so neither target and
+  no preview can lay a grid over the lines as drawn. It takes the sources the run computes, in the
+  compute CRS, and refuses none for being half filled: a dialog previews a grid before the model is
+  ready to run (`modules.RLS19DraftSourceExtent`; for a model the run accepts it is the run's extent,
+  to the bit). `useGridExtent` asks it in both modes, of the validation Worker
+  (`@/wasm/validation-kernel`), and only for `rls19-road`: no other standard moves a line. Without an
+  answer the preview has failed. The frontend must not offset a road, and `getFeatureBBox` of one is
+  not where its grid lies.
 - **`reviewSources`** settles which of a run's sources it computes through `sourcereview.Answer`
   — the code `POST /api/v1/sources/review` answers from, over `sourcereview.Review`, the call
   `aconiq run` and its estimate make on the model they load (P18 E2): it names the

@@ -36,6 +36,7 @@ import { featuresToGeoJSON, receiversToGeoJSON } from "@/model/to-geojson";
 import {
   gridShape,
   gridSizingFromParams,
+  gridExtentFrom,
   resolveGridExtent,
   type GridExtent,
 } from "@/model/grid-estimate";
@@ -2031,14 +2032,14 @@ async function prepareRLS19Request(
     // A list of points, like custom receivers: no cell size describes them.
     layout = { width: 1, height: listedReceivers.length };
   } else {
-    // The same extent the run dialog previewed, from the same function, over
-    // the same store — the dialog reaches it through `useGridExtent`. Two
-    // implementations here would let the dialog promise a grid the run then
-    // does not produce.
-    const bbox = resolveGridExtent({
-      features,
-      calcArea: computeModel.calcArea,
-    });
+    // The extent the run dialog previewed (`useGridExtent`) and `aconiq run`
+    // lays its grid over: the scene's, so the roads are where their lanes put
+    // them. Two implementations here would let the dialog promise a grid the
+    // run then does not produce.
+    const bbox = resolveGridExtent(
+      computeModel.calcArea,
+      gridExtentFrom(roadScene.source_extent),
+    );
     if (!bbox) {
       throw new Error("Could not derive source extent from the current model");
     }

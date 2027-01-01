@@ -119,6 +119,23 @@ describe("validateWithKernel", () => {
     expect(validationWorkers[0]?.transferred[1]).toEqual([data.buffer]);
   });
 
+  it("asks the same Worker for the extent of a previewed grid", async () => {
+    const { rls19SourceExtentWithKernel } = await import("./validation-kernel");
+    const req = { crs: "EPSG:25832", model };
+    const pending = rls19SourceExtentWithKernel(req);
+    validationWorkers[0]?.ready();
+    await flush();
+    const extent = { min_x: 0, min_y: -1.75, max_x: 100, max_y: -1.75 };
+    validationWorkers[0]?.reply({ extent });
+    expect(await pending).toEqual({ extent });
+
+    expect(computeWorkers).toHaveLength(0);
+    expect(validationWorkers[0]?.sent[0]).toMatchObject({
+      method: "rls19SourceExtent",
+      json: JSON.stringify(req),
+    });
+  });
+
   it("goes on when a run is cancelled", async () => {
     const { validateWithKernel } = await import("./validation-kernel");
     const { cancelKernel, getKernel } = await import("./kernel");

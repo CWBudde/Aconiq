@@ -1,4 +1,8 @@
-import { resolveGridExtent, type GridExtent } from "./grid-estimate";
+import {
+  drawnSourceExtent,
+  resolveGridExtent,
+  type GridExtent,
+} from "./grid-estimate";
 import type { CalcArea, ModelFeature, ModelReceiver } from "./types";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
 
@@ -22,13 +26,24 @@ export const TERRAIN_CRS = [
   { id: "EPSG:4326", name: "WGS84 (°)" },
 ] as const;
 
-/** Where a run may put receivers: the automatic grid's extent and the placed ones. */
+/**
+ * About where a run puts receivers: the calculation area or the sources as
+ * drawn, and the placed receivers.
+ *
+ * Not where a grid is laid: an RLS-19 run moves a road by its lanes, mostly by
+ * a few metres, and pads the grid, by 20 m unless told otherwise. Neither is
+ * counted, because this serves a hint, which is not worth projecting the whole
+ * workspace and asking the kernel for.
+ */
 export function terrainExtent(model: {
   features: ModelFeature[];
   receivers: readonly ModelReceiver[];
   calcArea: CalcArea | null;
 }): GridExtent | null {
-  const grid = resolveGridExtent(model);
+  const grid = resolveGridExtent(
+    model.calcArea,
+    drawnSourceExtent(model.features),
+  );
   const xs = model.receivers.map((r) => r.geometry.coordinates[0]);
   const ys = model.receivers.map((r) => r.geometry.coordinates[1]);
   if (grid) {

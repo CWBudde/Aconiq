@@ -6,8 +6,10 @@
  * "103 × 103 = 10.609 Immissionsorte" while the user is still typing a
  * resolution into the field. A preview computed by a second copy of the
  * formula is worse than no preview at all — it would go on quoting a number
- * the run stopped producing — so the extent resolution, the parameter
- * defaults and the cell counting live here and nowhere else.
+ * the run stopped producing — so the parameter defaults and the cell counting
+ * live here and nowhere else, and so does the choice between a calculation area
+ * and the sources. Where the sources are is not decided here: an RLS-19 run
+ * moves a road by its lanes, so both callers have their extent from the kernel.
  *
  * It sits under `model/` rather than under `run/` because the run dialog is
  * the junior caller: the backend adapter needs the same arithmetic, and a
@@ -24,6 +26,7 @@
 import { directionalSources } from "./directional-sources";
 import { goNumber } from "./normalize";
 import type { CalcArea, ModelFeature } from "./types";
+import type { SourceExtent } from "@/wasm/types";
 
 /** An axis-aligned extent in the CRS its coordinates came in. */
 export interface GridExtent {
@@ -124,7 +127,9 @@ export function gridSizingFromParams(
  * Every vertex, not a centroid. The CLI had to be taught the same thing: a
  * grid padded around the middle of an area source sits entirely inside it.
  */
-function extentOfCoordinates(trees: readonly unknown[]): GridExtent | null {
+export function extentOfCoordinates(
+  trees: readonly unknown[],
+): GridExtent | null {
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
@@ -151,58 +156,58 @@ function extentOfCoordinates(trees: readonly unknown[]): GridExtent | null {
   return { minX, minY, maxX, maxY };
 }
 
-/**
- * The extent over a set of features' geometry.
- *
- * Exported for the receiver-grid extent test: a Parkplatz is an extended
- * footprint, and a grid padded around a point inside it would sit entirely
- * within the source.
- */
+/** The extent over a set of features' geometry, as it is drawn. */
 export function getFeatureBBox(features: ModelFeature[]): GridExtent | null {
   return extentOfCoordinates(features.map((f) => f.geometry.coordinates));
 }
 
-/** The only standard whose run computes `rls19_directional_sources`. */
-const DIRECTIONAL_STANDARD = "rls19-road";
-
 /**
- * The coordinate trees a run of `standardId` computes a source over, which its
- * grid is laid over (`buildRLS19RoadReceivers`).
+ * The extent over a model's sources as they are drawn, a road's directional
+ * lines in place of its geometry. Not where an RLS-19 grid is laid: that is
+ * moved by the lanes, and the kernel's to say ({@link resolveGridExtent}).
  */
-function sourceTrees(feature: ModelFeature, standardId: string): unknown[] {
-  const directional =
-    standardId === DIRECTIONAL_STANDARD ? directionalSources(feature) : null;
-  return directional?.map(({ line }) => line) ?? [feature.geometry.coordinates];
+export function drawnSourceExtent(features: ModelFeature[]): GridExtent | null {
+  return extentOfCoordinates(
+    features
+      .filter((feature) => feature.kind === "source")
+      .flatMap(
+        (feature): unknown[] =>
+          directionalSources(feature)?.map(({ line }) => line) ?? [
+            feature.geometry.coordinates,
+          ],
+      ),
+  );
+}
+
+/** An extent as the kernel answers it. */
+export function gridExtentFrom(box: SourceExtent | null): GridExtent | null {
+  return box === null
+    ? null
+    : { minX: box.min_x, minY: box.min_y, maxX: box.max_x, maxY: box.max_y };
 }
 
 /**
  * The extent the automatic grid covers: the calculation area when the model
- * carries one, and otherwise the bounding box of every source as the run
- * computes it.
+ * carries one, and otherwise that of the sources as the run computes them.
  *
- * `standardId` matters in API mode, where the dialog previews the grid of every
- * standard; a browser run is an RLS-19 one.
+ * `sourceExtent` is handed in because this module cannot know it: an RLS-19 run
+ * moves a road by its lanes, which only the kernel does. A run reads it off its
+ * scene and the run dialog asks for it (`useGridExtent`); `getFeatureBBox` of a
+ * road is the line as drawn, and not where a grid is laid.
  *
  * The fall-through on a degenerate calculation area is deliberate and matches
  * what `computeRLS19Road` did before this moved: an area whose ring holds no
  * usable coordinate is not an instruction to produce no grid.
  */
 export function resolveGridExtent(
-  model: {
-    features: ModelFeature[];
-    calcArea: CalcArea | null;
-  },
-  standardId: string = DIRECTIONAL_STANDARD,
+  calcArea: CalcArea | null,
+  sourceExtent: GridExtent | null,
 ): GridExtent | null {
-  if (model.calcArea) {
-    const area = extentOfCoordinates([model.calcArea.geometry.coordinates]);
-    if (area) return area;
-  }
-  return extentOfCoordinates(
-    model.features
-      .filter((feature) => feature.kind === "source")
-      .flatMap((feature) => sourceTrees(feature, standardId)),
-  );
+  const area =
+    calcArea === null
+      ? null
+      : extentOfCoordinates([calcArea.geometry.coordinates]);
+  return area ?? sourceExtent;
 }
 
 /**

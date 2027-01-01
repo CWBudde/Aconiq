@@ -27,11 +27,7 @@ function modelExtent(
   features: ModelFeature[],
   calcArea: CalcArea | null,
 ): LonLatBBox | null {
-  const extent =
-    (calcArea === null
-      ? null
-      : resolveGridExtent({ features: [], calcArea })) ??
-    getFeatureBBox(features);
+  const extent = resolveGridExtent(calcArea, getFeatureBBox(features));
   if (extent === null) return null;
   return {
     south: extent.minY,

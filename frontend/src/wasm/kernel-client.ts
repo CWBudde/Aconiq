@@ -52,6 +52,8 @@ import {
   type ReceiverGround,
   type ReceiverIndicators,
   type ReceiverOutput,
+  type SourceExtentRequest,
+  type SourceExtentResponse,
   type TerrainCRS,
   type TerrainInfo,
   type TransformRequest,
@@ -509,6 +511,18 @@ export class KernelClient implements AconiqKernel, ValidationKernel {
       [],
     );
     return JSON.parse(KernelClient.json(value, "rls19RoadScene")) as RoadScene;
+  }
+
+  async rls19SourceExtent(
+    req: SourceExtentRequest,
+  ): Promise<SourceExtentResponse> {
+    const value = await this.call(
+      (id) => ({ id, method: "rls19SourceExtent", json: JSON.stringify(req) }),
+      [],
+    );
+    return JSON.parse(
+      KernelClient.json(value, "rls19SourceExtent"),
+    ) as SourceExtentResponse;
   }
 
   async receiverGround(req: AnyComputeRequest): Promise<ReceiverGround> {

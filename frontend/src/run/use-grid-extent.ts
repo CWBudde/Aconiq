@@ -28,13 +28,20 @@
  * normative Schall 03 run — and both `aconiq run` and a browser run build the
  * automatic grid from what remains. Which those are is the run's answer
  * (`reviewSources`, through `useSourceReview`), handed in as `leftOut`; while
- * it is not in, `null` keeps every source, as the preview always did. Which
- * lines a source has is the standard's, too: an RLS-19 run computes a road's
- * directional sources instead of its geometry, and no other standard does.
+ * it is not in, `null` keeps every source, as the preview always did.
  *
- * It re-projects when the model changes and never when a parameter does:
- * resolution and padding are arithmetic on top of this, which is what lets
- * the count follow the field keystroke by keystroke without a round trip.
+ * Where a source lies is the standard's, too. An RLS-19 run moves a road's line
+ * by its lanes and computes its directional sources instead of its geometry, so
+ * that extent is the kernel's answer (`rls19SourceExtent`), from the code both
+ * runs lay their grid with. The validation Worker gives it: it is there in API
+ * mode, and it is free while a run computes. Without an answer the preview has
+ * failed; it never falls back to the lines as drawn, which no run lays a grid
+ * over. The other standards compute the geometry as it is, and for them nothing
+ * is asked.
+ *
+ * It projects and asks again when the model changes and never when a parameter
+ * does: resolution and padding are arithmetic on top of this, which is what
+ * lets the count follow the field keystroke by keystroke without a round trip.
  *
  * The exact receiver count is the free half of "what will this run cost". The
  * other half is wall time, which cannot be derived from the count alone; it is
@@ -46,9 +53,20 @@
 import { useEffect, useRef, useState } from "react";
 import { backend } from "@/api/backend";
 import { resolveComputeModel } from "@/model/compute-crs";
-import { resolveGridExtent, type GridExtent } from "@/model/grid-estimate";
+import {
+  drawnSourceExtent,
+  getFeatureBBox,
+  gridExtentFrom,
+  resolveGridExtent,
+  type GridExtent,
+} from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
+import { featuresToGeoJSON } from "@/model/to-geojson";
 import type { ModelFeature } from "@/model/types";
+import { rls19SourceExtentWithKernel } from "@/wasm/validation-kernel";
+
+/** The only standard whose run lays its grid over other lines than the drawn. */
+const RLS19_ROAD = "rls19-road";
 
 /** Where the preview's extent is. */
 export type GridExtentState =
@@ -56,14 +74,14 @@ export type GridExtentState =
   | { status: "idle" }
   /** The backend cannot project, so no metric extent can be had. */
   | { status: "unavailable" }
-  /** A projection is in flight. */
+  /** The projection, or the kernel's answer after it, is in flight. */
   | { status: "projecting" }
   /**
    * The model has no calculation area and no source, so there is nothing to
    * lay a grid over. A real state: the run refuses in it too.
    */
   | { status: "no-extent" }
-  /** The projection failed; the dialog says so rather than quoting a number. */
+  /** One of the two failed; the dialog says so rather than quoting a number. */
   | { status: "failed" }
   /** The extent, in the CRS the run will compute in. */
   | { status: "ready"; extent: GridExtent };
@@ -71,7 +89,7 @@ export type GridExtentState =
 export function useGridExtent(
   enabled: boolean,
   leftOut: ReadonlySet<string> | null = null,
-  standardId?: string,
+  standardId = RLS19_ROAD,
 ): GridExtentState {
   const features = useModelStore((s) => s.features);
   const receivers = useModelStore((s) => s.receivers);
@@ -86,8 +104,8 @@ export function useGridExtent(
   const [state, setState] = useState<GridExtentState>({ status: "idle" });
 
   // Monotonic and compared on arrival, as in `useInverseProjection`: a model
-  // edited while a projection is out must not have the earlier answer land on
-  // top of the later one.
+  // edited while a projection or the kernel's answer is out must not have the
+  // earlier answer land on top of the later one.
   const requestRef = useRef(0);
 
   useEffect(() => {
@@ -106,35 +124,51 @@ export function useGridExtent(
     );
     const computed = (model: { features: ModelFeature[] }) =>
       model.features.filter(
-        (feature) => !(feature.kind === "source" && omitted.has(feature.id)),
+        (feature) => feature.kind === "source" && !omitted.has(feature.id),
       );
 
     // Asked before the transform, not after: an empty model has no coordinate
     // to send, and "there is nothing to lay a grid over" is true in every CRS.
+    // A road may have its only coordinates in its directional lines.
+    const sources = computed({ features });
     if (
       resolveGridExtent(
-        { features: computed({ features }), calcArea },
-        standardId,
+        calcArea,
+        standardId === RLS19_ROAD
+          ? drawnSourceExtent(sources)
+          : getFeatureBBox(sources),
       ) === null
     ) {
       setState({ status: "no-extent" });
       return;
     }
 
+    const extentInComputeCRS = async (): Promise<GridExtent | null> => {
+      // The whole workspace is projected, as the run projects it — the zone is
+      // picked from the centre of it all — and only then are the sources it
+      // leaves out set aside, as the run sets them aside.
+      const model = await resolveComputeModel(
+        { transform: (req) => backend.transformCoordinates(req) },
+        { features, receivers, calcArea, crs },
+      );
+      const area = resolveGridExtent(model.calcArea, null);
+      // Stale answers are dropped below; a stale question is not worth asking.
+      if (area !== null || requestRef.current !== request) return area;
+
+      const projected = computed(model);
+      if (standardId !== RLS19_ROAD) return getFeatureBBox(projected);
+      const { extent, unreadable } = await rls19SourceExtentWithKernel({
+        crs: model.projection.computeCRS,
+        model: featuresToGeoJSON(projected),
+      });
+      if (unreadable !== undefined) throw new Error(unreadable);
+      return gridExtentFrom(extent);
+    };
+
     setState({ status: "projecting" });
-    void resolveComputeModel(
-      { transform: (req) => backend.transformCoordinates(req) },
-      { features, receivers, calcArea, crs },
-    ).then(
-      (model) => {
+    void extentInComputeCRS().then(
+      (extent) => {
         if (requestRef.current !== request) return;
-        // The whole workspace was projected, as the run projects it — the
-        // zone is picked from the centre of it all — and only then are
-        // the sources it leaves out set aside, as the run sets them aside.
-        const extent = resolveGridExtent(
-          { features: computed(model), calcArea: model.calcArea },
-          standardId,
-        );
         setState(
           extent === null
             ? { status: "no-extent" }

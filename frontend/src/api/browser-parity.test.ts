@@ -25,6 +25,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getNodeKernel, kernelSkipReason } from "@/wasm/kernel-node";
@@ -36,6 +37,17 @@ vi.mock("@/wasm/kernel", async () => {
   return { getKernel: load };
 });
 
+// For the run dialog's preview, which asks the page's backend for the projection
+// and the validation Worker for the extent.
+vi.mock(
+  "@/wasm/validation-kernel",
+  () => import("@/wasm/validation-kernel-node"),
+);
+vi.mock("@/api/backend", async () => {
+  const { browserBackend: backend } = await import("./browser-backend");
+  return { backend };
+});
+
 import {
   browserBackend,
   overpassWayToFeature,
@@ -45,12 +57,9 @@ import {
 import { clearPersistedState } from "./browser-storage";
 import type { RunSummary } from "./client";
 import { resolveComputeModel } from "@/model/compute-crs";
-import {
-  gridShape,
-  gridSizingFromParams,
-  resolveGridExtent,
-} from "@/model/grid-estimate";
+import { gridShape, gridSizingFromParams } from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
+import { useGridExtent } from "@/run/use-grid-extent";
 import { normalizeModelGeoJSON } from "@/model/normalize";
 import type {
   GeoJSONFeatureCollection,
@@ -112,6 +121,7 @@ const FIXTURES = [
   { name: "road_elevated", crs: "EPSG:25832" },
   { name: "road_terrain", crs: "EPSG:4326", terrainCRS: "EPSG:31467" },
   { name: "road_directional", crs: "EPSG:4326" },
+  { name: "road_lanes", crs: "EPSG:4326" },
 ] as const satisfies { name: string; crs: string; terrainCRS?: string }[];
 
 interface ReceiverSnapshot {
@@ -979,7 +989,8 @@ describe.skipIf(skipReason !== null)(
 
 // `rls19_directional_sources` holds a road's lines, which `aconiq run` computes
 // instead of its geometry. `road_directional` above compares the levels; here
-// is the grid over those lines, the metric workspace, and the railway beside.
+// is the metric workspace, and the railway beside. The grid over those lines is
+// the suite's after this one.
 describe.skipIf(skipReason !== null)(
   "browser RLS-19 run over directional sources",
   () => {
@@ -1027,65 +1038,6 @@ describe.skipIf(skipReason !== null)(
         }),
       );
     }
-
-    it("lays the automatic grid the CLI lays, and previews it", async () => {
-      const want = JSON.parse(
-        parityFile("road_directional.grid.golden.json"),
-      ) as {
-        compute_crs: string;
-        origin_x: number;
-        origin_y: number;
-        resolution_m: number;
-        width: number;
-        height: number;
-      };
-      const { features, receivers } = normalizeModelGeoJSON(fixture());
-      // The receivers stay in the model: they count towards its centre, and so
-      // towards the zone, whichever points the run computes.
-      useModelStore.setState({
-        features,
-        receivers,
-        calcArea: null,
-        crs: "EPSG:4326",
-      });
-      const run = await artifactsOf(
-        await browserBackend.startRun({
-          standardId: "rls19-road",
-          version: "2019",
-          profile: "default",
-          params: RUN_PARAMS,
-          receiverMode: "auto-grid",
-        }),
-      );
-
-      expect(run.summary).toMatchObject({
-        compute_crs: want.compute_crs,
-        grid_width: want.width,
-        grid_height: want.height,
-      });
-      const first = run.table.records[0];
-      const last = run.table.records.at(-1);
-      expect(Math.abs((first?.x ?? NaN) - want.origin_x)).toBeLessThan(2e-6);
-      expect(Math.abs((first?.y ?? NaN) - want.origin_y)).toBeLessThan(2e-6);
-      expect((last?.x ?? NaN) - (first?.x ?? NaN)).toBeCloseTo(
-        (want.width - 1) * want.resolution_m,
-        6,
-      );
-
-      // The dialog's preview, over the projection the run reuses.
-      const projected = await resolveComputeModel(await getNodeKernel(), {
-        features,
-        receivers,
-        calcArea: null,
-        crs: "EPSG:4326",
-      });
-      const extent = resolveGridExtent(projected);
-      if (extent === null) throw new Error("the preview has no extent");
-      const shape = gridShape(extent, gridSizingFromParams(RUN_PARAMS));
-      expect(shape).toMatchObject({ width: want.width, height: want.height });
-      expect(shape?.originX).toBe(first?.x);
-      expect(shape?.originY).toBe(first?.y);
-    });
 
     it("computes a metric workspace and moves no coordinate", async () => {
       const { features, receivers } = normalizeModelGeoJSON(fixture());
@@ -1193,3 +1145,118 @@ if (skipReason !== null) {
     });
   });
 }
+
+// Where the automatic grid lies. `aconiq run` lays it over the roads where their
+// lanes put them and over directional lines; so does a browser run, and the run
+// dialog previews that grid and no other. `road_lanes` has one column and one
+// row less over the lines as drawn.
+describe.skipIf(skipReason !== null)("the automatic RLS-19 grid", () => {
+  beforeEach(async () => {
+    await clearPersistedState();
+    resetBrowserBackendForTests();
+  });
+
+  interface Grid {
+    compute_crs: string;
+    origin_x: number;
+    origin_y: number;
+    resolution_m: number;
+    width: number;
+    height: number;
+  }
+
+  /** The receivers stay in the model: they count towards its zone. */
+  function load(name: string) {
+    const { features, receivers, skipped } = normalizeModelGeoJSON(
+      JSON.parse(parityFile(`${name}.geojson`)) as GeoJSONFeatureCollection,
+    );
+    expect(skipped).toEqual([]);
+    return { features, receivers, calcArea: null };
+  }
+
+  /** The grid a run over the store's model lays, and its levels. */
+  async function runGrid() {
+    const run = await browserBackend.startRun({
+      standardId: "rls19-road",
+      version: "2019",
+      profile: "default",
+      params: RUN_PARAMS,
+      receiverMode: "auto-grid",
+    });
+    const contentOf = (kind: string) =>
+      browserBackend.getArtifactContent<unknown>(
+        run.artifacts.find((artifact) => artifact.kind === kind)?.id ?? "",
+      );
+    const summary = (await contentOf("run.result.summary")) as Record<
+      string,
+      unknown
+    >;
+    const { records } = (await contentOf(
+      "run.result.receiver_table_json",
+    )) as ReceiverTable;
+    return {
+      computeCRS: summary["compute_crs"],
+      records,
+      shape: {
+        width: summary["grid_width"],
+        height: summary["grid_height"],
+        count: records.length,
+        originX: records[0]?.x,
+        originY: records[0]?.y,
+      },
+    };
+  }
+
+  /** What the run dialog quotes for the store's model, from its own hook. */
+  async function previewGrid() {
+    const { result, unmount } = renderHook(() =>
+      useGridExtent(true, new Set(), "rls19-road"),
+    );
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
+    const state = result.current;
+    unmount();
+    if (state.status !== "ready") throw new Error(state.status);
+    return gridShape(state.extent, gridSizingFromParams(RUN_PARAMS));
+  }
+
+  it.each(["road_directional", "road_lanes"])(
+    "is the CLI's for %s, and the previewed one",
+    async (name) => {
+      const want = JSON.parse(parityFile(`${name}.grid.golden.json`)) as Grid;
+      useModelStore.setState({ ...load(name), crs: "EPSG:4326" });
+      const { computeCRS, records, shape } = await runGrid();
+
+      expect(computeCRS).toBe(want.compute_crs);
+      expect(shape).toMatchObject({ width: want.width, height: want.height });
+      const first = records[0];
+      const last = records.at(-1);
+      expect(Math.abs((first?.x ?? NaN) - want.origin_x)).toBeLessThan(2e-6);
+      expect(Math.abs((first?.y ?? NaN) - want.origin_y)).toBeLessThan(2e-6);
+      expect((last?.x ?? NaN) - (first?.x ?? NaN)).toBeCloseTo(
+        (want.width - 1) * want.resolution_m,
+        6,
+      );
+
+      expect(await previewGrid()).toEqual(shape);
+    },
+  );
+
+  it("is the same for a metric workspace", async () => {
+    const workspace = { ...load("road_lanes"), crs: "EPSG:4326" };
+    useModelStore.setState(workspace);
+    const geographic = await runGrid();
+
+    const metric = await resolveComputeModel(await getNodeKernel(), workspace);
+    useModelStore.setState({
+      features: metric.features,
+      receivers: metric.receivers,
+      calcArea: null,
+      crs: "EPSG:25832",
+    });
+
+    expect(await runGrid()).toEqual(geographic);
+    expect(await previewGrid()).toEqual(geographic.shape);
+  });
+});

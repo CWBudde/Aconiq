@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aconiq/backend/internal/geo"
 	"github.com/aconiq/backend/internal/geo/modelgeojson"
 	"github.com/aconiq/backend/internal/standards/modules"
 	"github.com/aconiq/backend/internal/standards/rls19/road"
@@ -85,7 +86,7 @@ func TestRLS19RoadSceneIsTheRunsOwn(t *testing.T) {
 		),
 	}
 
-	for _, name := range []string{"road_building_barrier", "parking_building"} {
+	for _, name := range []string{"road_building_barrier", "parking_building", "road_lanes"} {
 		raw, err := os.ReadFile(filepath.Join("..", "standards", "modules", "testdata", "parity", name+".geojson"))
 		if err != nil {
 			t.Fatal(err)
@@ -243,5 +244,96 @@ func TestRLS19RoadSceneReadsTheModelAsTheRunDoes(t *testing.T) {
 				t.Errorf("err = %v, want one naming %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func sourceExtentOf(t *testing.T, model string) *geo.BBox {
+	t.Helper()
+
+	resp := sourceExtentAnswer(t, model)
+	if resp.Unreadable != "" {
+		t.Errorf("unreadable: %s", resp.Unreadable)
+	}
+
+	return resp.Extent
+}
+
+func sourceExtentAnswer(t *testing.T, model string) wasmkernel.RLS19SourceExtentResponse {
+	t.Helper()
+
+	in, err := json.Marshal(wasmkernel.RLS19SourceExtentRequest{CRS: sceneCRS, Model: json.RawMessage(model)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := wasmkernel.RLS19SourceExtent(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var resp wasmkernel.RLS19SourceExtentResponse
+
+	err = json.Unmarshal(out, &resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resp
+}
+
+// The run reads the extent off its scene and the run dialog asks for it alone:
+// both have to be where the lanes put the road.
+func TestRLS19SourceExtentIsTheScenes(t *testing.T) {
+	t.Parallel()
+
+	model := sceneModel(`,"lane_count":2`, `[[0.1,0],[100.3,0.7],[200,0]]`)
+
+	scene, err := sceneOf(t, model, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	preview := sourceExtentOf(t, model)
+	if scene.SourceExtent == nil || preview == nil || *scene.SourceExtent != *preview {
+		t.Fatalf("the scene's extent is %+v and the preview's %+v", scene.SourceExtent, preview)
+	}
+
+	line := scene.Sources[0].EffectiveCenterline()
+	if preview.MinX != line[0].X || preview.MaxY != line[1].Y || preview.MaxY > -1 {
+		t.Errorf("extent = %+v, want the one of the line its lanes place, %v", preview, line)
+	}
+}
+
+func TestRLS19SourceExtentKeepsADraftsPreview(t *testing.T) {
+	t.Parallel()
+
+	draft := sceneModel(`,"lane_count":2,"surface_type":"Kopfsteinpflaster"`, flatRoad)
+
+	_, err := sceneOf(t, draft, nil)
+	if err == nil {
+		t.Fatal("the run accepts the draft")
+	}
+
+	if got := sourceExtentOf(t, draft); got == nil || *got != (geo.BBox{MinY: -1.75, MaxX: 100, MaxY: -1.75}) {
+		t.Errorf("extent = %+v, want the road 1.75 m to its right", got)
+	}
+
+	if got := sourceExtentOf(t, `{"type":"FeatureCollection","features":[]}`); got != nil {
+		t.Errorf("extent = %+v of a model without a source", got)
+	}
+
+	// An answer and not an error, which would cost the page its Worker.
+	if got := sourceExtentAnswer(t, sceneModel(`,"height_m":"tall"`, flatRoad)); got.Extent != nil || !strings.Contains(got.Unreadable, "height_m") {
+		t.Errorf("answer = %+v, want one naming height_m", got)
+	}
+
+	for name, in := range map[string]string{
+		"invalid input JSON": `{`,
+		"crs is required":    `{"model":{"type":"FeatureCollection","features":[]}}`,
+	} {
+		_, err := wasmkernel.RLS19SourceExtent([]byte(in))
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("err = %v, want one naming %q", err, name)
+		}
 	}
 }

@@ -2295,16 +2295,21 @@ before the pages they protect are cut apart.
 - [x] **`e2e/validation.spec.ts` no longer races the run** (#201): the run is held at its half, busy,
       until the edit has been checked. Under load it failed 7 of 60 times before and 0 of 60 after.
 - [x] **Browser mode computes `rls19_directional_sources`** (#201), with the CLI's levels, zone and
-      automatic grid, which covers those lines and not the road's own; the lane offset below is the
-      exception. The parity fixture is
+      automatic grid, which covers those lines and not the road's own. The parity fixture is
       `road_directional`.
 - [ ] The map neither draws nor edits directional lines. It zooms to the road's own line, so a run's
       raster can lie beside what is drawn, and moving the road leaves them where they are.
-- [ ] **The two modes' automatic grids differ for a road with `lane_count`.** `aconiq run` lays the grid
-      over the line offset by its lanes (`EffectiveCenterline`), the browser and the run dialog's
-      preview over the line as drawn: 1.75 m apart for two lanes, and a row or column more or less
-      where the extent is close to a multiple of the spacing. Aligning them moves the receivers of
-      browser runs.
+- [x] **Both modes lay the same automatic grid for a road with `lane_count`** (#202). The browser run and
+      the run dialog's preview take the extent from `modules.rls19GridPoints`, where `aconiq run`
+      collects its grid's points, so the receivers of older browser runs of such roads are others. One
+      constraint stays live: the preview also covers a model the run still refuses, read by
+      `RLS19DraftSourceExtent`, which has to equal the run's extent for every model the run accepts.
+      The import page's hint whether a terrain lies under the model still goes by the lines as drawn.
+- [ ] The browser counts an automatic grid's cells without the CLI's step rule (`gridShape`;
+      `geo.GridReceiverSet.Generate` adds the spacing up again and again and allows 1e-9 m). An
+      extent less than that short of a multiple of the spacing gets a row or column less than in
+      `aconiq run`. It concerns every automatic grid, lanes or not, and no random extent in
+      centimetres showed it.
 - [x] **Browser mode stores one IndexedDB record per run** (#192), with its raster in the same
       transaction, so nothing can be orphaned. Two constraints stay live. Chromium charges a write
       against the space that was free _before_ its transaction, so whatever is deleted to make room

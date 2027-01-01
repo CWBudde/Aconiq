@@ -195,10 +195,11 @@ func buildBUBRoadReceivers(sources []bubroad.RoadSource, calcArea *geo.BBox, opt
 }
 
 // buildRLS19RoadReceivers derives the automatic receiver grid from the extent
-// of everything that emits: the road centerlines and, since a Parkplatz is an
-// extended footprint rather than the point it is propagated from, every vertex
-// of each parking polygon. Padding a grid around a lot's centroid alone would
-// place the whole grid inside the source.
+// of everything that emits (rls19GridPoints): the road lines where their lanes
+// put them and, since a Parkplatz is an extended footprint rather than the
+// point it is propagated from, every vertex of each parking polygon. Padding a
+// grid around a lot's centroid alone would place the whole grid inside the
+// source.
 //
 // A drawn calculation area replaces that extent entirely — collecting the
 // source points is then wasted work, but it is a slice append per source and
@@ -209,12 +210,7 @@ func buildRLS19RoadReceivers(
 	calcArea *geo.BBox,
 	options rls19RoadRunOptions,
 ) ([]geo.PointReceiver, results.GridLayout, error) {
-	sourcePoints := make([]geo.Point2D, 0, len(sources)*2+len(parkingExtent))
-	for _, source := range sources {
-		sourcePoints = append(sourcePoints, source.EffectiveCenterline()...)
-	}
-
-	sourcePoints = append(sourcePoints, parkingExtent...)
+	sourcePoints := rls19GridPoints(sources, parkingExtent)
 
 	return buildReceiversFromPoints("cli.buildRLS19RoadReceivers", sourcePoints, calcArea, options.GridResolutionM, options.GridPaddingM, options.ReceiverHeightM)
 }

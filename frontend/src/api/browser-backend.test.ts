@@ -2,7 +2,15 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import {
   browserBackend,
   buildingFootprints,
@@ -22,7 +30,6 @@ import {
   storeRunInOtherTab,
 } from "./browser-storage-testing";
 import { stubbedRoadScene } from "./road-scene-testing";
-import { getFeatureBBox } from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
 import { normalizeModelGeoJSON } from "@/model/normalize";
 import { buildReceiverTableCSV } from "@/model/receiver-csv";
@@ -42,6 +49,7 @@ import type {
   ReviewSourcesRequest,
   ReviewSourcesResponse,
   RoadSceneRequest,
+  SourceExtent,
   TransformRequest,
 } from "@/wasm/types";
 import type {
@@ -182,6 +190,8 @@ const reviewRequests: ReviewSourcesRequest[] = [];
 /** Every `rls19RoadScene` request, and what makes the stub refuse one. */
 const sceneRequests: RoadSceneRequest[] = [];
 let sceneFailure: Error | null = null;
+/** Set to answer another `source_extent` than that of the drawn geometry. */
+let sceneExtent: SourceExtent | null = null;
 
 /** Set to make `reviewSources` fail the way a dying worker does. */
 let reviewFailure: Error | null = null;
@@ -335,7 +345,10 @@ vi.mock("@/wasm/kernel", () => ({
       rls19RoadScene: (req: RoadSceneRequest) => {
         sceneRequests.push(req);
         return sceneFailure === null
-          ? Promise.resolve(stubbedRoadScene(req))
+          ? Promise.resolve({
+              ...stubbedRoadScene(req),
+              ...(sceneExtent === null ? {} : { source_extent: sceneExtent }),
+            })
           : Promise.reject(sceneFailure);
       },
       reviewSources: (req: ReviewSourcesRequest) => {
@@ -1719,7 +1732,7 @@ describe("persisted state", () => {
     ).resolves.toMatchObject({ evidence_tier: "normative" });
   });
 
-  it("hands the kernel a road's directional sources and lays the grid over them", async () => {
+  it("hands the kernel a road's directional sources and lays the grid where it answers", async () => {
     const directional = [
       {
         centerline: [
@@ -1742,6 +1755,11 @@ describe("persisted state", () => {
       calcArea: null,
     });
     sceneRequests.length = 0;
+    // Two lanes south of the line: nothing the browser could work out itself.
+    onTestFinished(() => {
+      sceneExtent = null;
+    });
+    sceneExtent = { min_x: 2000, min_y: -1.75, max_x: 2100, max_y: -1.75 };
 
     const run = await browserBackend.startRun({
       ...RUN_SPEC,
@@ -1753,13 +1771,13 @@ describe("persisted state", () => {
       rls19_directional_sources: directional,
     });
     const table = await browserBackend.getArtifactContent<{
-      records: { x: number }[];
+      records: { x: number; y: number }[];
     }>(
       run.artifacts.find(
         (entry) => entry.kind === "run.result.receiver_table_json",
       )?.id ?? "",
     );
-    expect(Math.min(...table.records.map((r) => r.x))).toBeGreaterThan(1900);
+    expect(table.records[0]).toMatchObject({ x: 1980, y: -21.75 });
   });
 
   it("keeps a run's results readable after a reload", async () => {
@@ -2861,35 +2879,6 @@ describe("buildingFootprints", () => {
         { ...block, id: "solid" },
       ]),
     ).toEqual([[exterior, [[6, 3]]], [exterior]]);
-  });
-});
-
-describe("receiver grid extent", () => {
-  // The CLI had to be taught this explicitly: padding a grid around a lot's
-  // centroid alone puts the whole grid inside the source.
-  it("covers every vertex of an area source, not just its middle", () => {
-    const bbox = getFeatureBBox([
-      {
-        id: "lot",
-        kind: "source",
-        sourceType: "area",
-        properties: {},
-        geometry: {
-          type: "Polygon",
-          coordinates: [
-            [
-              [0, 0],
-              [200, 0],
-              [200, 100],
-              [0, 100],
-              [0, 0],
-            ],
-          ],
-        },
-      },
-    ]);
-
-    expect(bbox).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
   });
 });
 

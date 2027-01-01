@@ -37,7 +37,11 @@ import {
 import type { CalcArea, ModelFeature } from "@/model/types";
 import { getStandardLabel } from "@/run/standards-meta";
 import { m } from "@/i18n/messages";
-import type { ReviewSourcesRequest, ReviewSourcesResponse } from "@/wasm/types";
+import type {
+  ReviewSourcesRequest,
+  ReviewSourcesResponse,
+  SourceExtentRequest,
+} from "@/wasm/types";
 
 /**
  * The run dialog is where a user commits to a standard, so it is the last
@@ -97,6 +101,7 @@ const state = vi.hoisted(() => {
     reviewAnswer: (req: ReviewSourcesRequest) => Promise<ReviewSourcesResponse>;
     gridExtentLeftOut: (ReadonlySet<string> | null)[];
     transformRequests: unknown[];
+    extentRequests: unknown[];
     terrain: unknown;
   } = {
     standards: [],
@@ -123,6 +128,7 @@ const state = vi.hoisted(() => {
     reviewAnswer: countProposedSources,
     gridExtentLeftOut: [] as (ReadonlySet<string> | null)[],
     transformRequests: [] as unknown[],
+    extentRequests: [] as unknown[],
     terrain: null as unknown,
   };
   return value;
@@ -134,10 +140,16 @@ const state = vi.hoisted(() => {
 // Typed as `BackendCapabilities`, so a flag added to the interface is a compile
 // error here rather than `undefined` — which is falsy, raises nothing, and
 // would silently give every test in this file the wrong branch.
-vi.mock(
-  "@/wasm/validation-kernel",
-  () => import("@/wasm/validation-kernel-node"),
-);
+vi.mock("@/wasm/validation-kernel", async () => {
+  const actual = await import("@/wasm/validation-kernel-node");
+  return {
+    ...actual,
+    rls19SourceExtentWithKernel: (req: SourceExtentRequest) => {
+      state.extentRequests.push(req);
+      return actual.rls19SourceExtentWithKernel(req);
+    },
+  };
+});
 
 vi.mock("@/api/backend", () => ({
   backend: {
@@ -426,6 +438,7 @@ beforeEach(() => {
   state.reviewAnswer = countProposedSources;
   state.gridExtentLeftOut = [];
   state.transformRequests = [];
+  state.extentRequests = [];
   useModelStore.getState().reset();
   resetProjectSyncStore();
   resetProjectHydration();
@@ -2234,6 +2247,8 @@ describe("RunPage proposed sources", () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     const projections = state.transformRequests.length;
     const reviews = state.reviewRequests.length;
+    const extents = state.extentRequests.length;
+    expect(extents).toBeGreaterThan(0);
 
     const field = document.getElementById("param-grid_resolution_m");
     expect(field).not.toBeNull();
@@ -2248,6 +2263,7 @@ describe("RunPage proposed sources", () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(state.transformRequests).toHaveLength(projections);
     expect(state.reviewRequests).toHaveLength(reviews);
+    expect(state.extentRequests).toHaveLength(extents);
     expect(startRunButton()).toBeEnabled();
   });
 });

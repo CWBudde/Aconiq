@@ -1,13 +1,24 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TransformRequest, TransformResponse } from "@/wasm/types";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { getNodeKernel } from "@/wasm/kernel-node";
+import type {
+  SourceExtentRequest,
+  SourceExtentResponse,
+  TransformRequest,
+  TransformResponse,
+} from "@/wasm/types";
 import {
   resetComputeModelCacheForTests,
   resolveComputeModel,
 } from "@/model/compute-crs";
 import { useModelStore } from "@/model/model-store";
-import { resolveGridExtent } from "@/model/grid-estimate";
-import type { CalcArea, ModelFeature } from "@/model/types";
+import {
+  getFeatureBBox,
+  gridExtentFrom,
+  type GridExtent,
+} from "@/model/grid-estimate";
+import { featuresToGeoJSON } from "@/model/to-geojson";
+import type { CalcArea, ModelFeature, Position } from "@/model/types";
 import { useGridExtent } from "./use-grid-extent";
 
 /**
@@ -52,6 +63,32 @@ vi.mock("@/api/backend", () => ({
   },
 }));
 
+/**
+ * The validation Worker's kernel, which answers where an RLS-19 run's sources
+ * lie. It is the real one from disk, with each question on record and a way to
+ * hold an answer back.
+ */
+const extents = vi.hoisted(() => {
+  type Ask = (req: SourceExtentRequest) => Promise<SourceExtentResponse>;
+  const value: {
+    requests: SourceExtentRequest[];
+    respond: ((ask: Ask) => Ask) | null;
+  } = { requests: [], respond: null };
+  return value;
+});
+
+vi.mock("@/wasm/validation-kernel", async () => {
+  const actual = await import("@/wasm/validation-kernel-node");
+  return {
+    ...actual,
+    rls19SourceExtentWithKernel: (req: SourceExtentRequest) => {
+      extents.requests.push(req);
+      const ask = actual.rls19SourceExtentWithKernel;
+      return (extents.respond?.(ask) ?? ask)(req);
+    },
+  };
+});
+
 const ROAD: ModelFeature = {
   id: "road",
   kind: "source",
@@ -91,12 +128,19 @@ function loadModel(patch: { features?: ModelFeature[]; calcArea?: CalcArea }) {
   });
 }
 
+// Loaded ahead, so that no test waits for it inside a `waitFor`.
+beforeAll(async () => {
+  await getNodeKernel();
+});
+
 beforeEach(() => {
   useModelStore.getState().reset();
   resetComputeModelCacheForTests();
   projection.canReproject = true;
   projection.requests = [];
   projection.respond = projection.doubled;
+  extents.requests = [];
+  extents.respond = null;
 });
 
 /** A rail line far longer than the roads, which an RLS-19 run leaves out. */
@@ -139,8 +183,9 @@ describe("useGridExtent over the sources the run computes", () => {
     });
     // The run's extent, derived as a browser run derives it
     // (`prepareRLS19Request`): the whole workspace projected, the sources
-    // `reviewSources` named set aside, `resolveGridExtent` over the rest —
-    // the sources `aconiq run` builds its grid from, too.
+    // `reviewSources` named set aside, and the extent of the scene the kernel
+    // reads out of the rest — the sources `aconiq run` builds its grid from,
+    // too.
     const store = useModelStore.getState();
     const computeModel = await resolveComputeModel(
       { transform: projection.doubled },
@@ -151,12 +196,17 @@ describe("useGridExtent over the sources the run computes", () => {
         crs: store.crs,
       },
     );
-    const runExtent = resolveGridExtent({
-      features: computeModel.features.filter(
-        (feature) => !(feature.kind === "source" && leftOut.has(feature.id)),
+    const scene = await (
+      await getNodeKernel()
+    ).rls19RoadScene({
+      crs: computeModel.projection.computeCRS,
+      model: featuresToGeoJSON(
+        computeModel.features.filter(
+          (feature) => !(feature.kind === "source" && leftOut.has(feature.id)),
+        ),
       ),
-      calcArea: computeModel.calcArea,
     });
+    const runExtent = gridExtentFrom(scene.source_extent);
     expect(runExtent).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
     expect(result.current).toEqual({ status: "ready", extent: runExtent });
   });
@@ -211,6 +261,34 @@ describe("useGridExtent over the sources the run computes", () => {
     });
   });
 
+  it("covers the directional lines of a road drawn without a coordinate", async () => {
+    loadModel({
+      features: [
+        {
+          ...ROAD,
+          properties: {
+            rls19_directional_sources: [
+              {
+                centerline: [
+                  [500, 10],
+                  [600, 20],
+                ],
+              },
+            ],
+          },
+          geometry: { type: "LineString", coordinates: [] },
+        },
+      ],
+    });
+    const { result } = renderHook(() => useGridExtent(true));
+    await waitFor(() => {
+      expect(result.current).toEqual({
+        status: "ready",
+        extent: { minX: 1000, minY: 20, maxX: 1200, maxY: 40 },
+      });
+    });
+  });
+
   it("has no extent when the run leaves out every source", async () => {
     loadModel({ features: [LONG_RAIL] });
     const { result } = renderHook(() => useGridExtent(true, new Set(["rail"])));
@@ -218,6 +296,176 @@ describe("useGridExtent over the sources the run computes", () => {
     await waitFor(() => {
       expect(result.current.status).toBe("no-extent");
     });
+  });
+});
+
+/** ROAD with lanes; the fake projection doubles its ordinates, not its lanes. */
+function lanes(count: unknown, more: Record<string, unknown> = {}) {
+  return { ...ROAD, properties: { lane_count: count, ...more } };
+}
+
+// Two lanes move the road 1.75 m to its right, along the normal (1, -2)/√5.
+const TWO_LANES = {
+  minX: 1.75 / Math.sqrt(5),
+  minY: -3.5 / Math.sqrt(5),
+  maxX: 200 + 1.75 / Math.sqrt(5),
+  maxY: 100 - 3.5 / Math.sqrt(5),
+};
+
+describe("useGridExtent over roads with lanes", () => {
+  async function extentOf(model: Parameters<typeof loadModel>[0]) {
+    loadModel(model);
+    const { result } = renderHook(() => useGridExtent(true));
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
+    if (result.current.status !== "ready") throw new Error("not ready");
+    return result.current.extent;
+  }
+
+  function expectTwoLanes(extent: GridExtent) {
+    expect(extent.minX).toBeCloseTo(TWO_LANES.minX, 9);
+    expect(extent.minY).toBeCloseTo(TWO_LANES.minY, 9);
+    expect(extent.maxX).toBeCloseTo(TWO_LANES.maxX, 9);
+    expect(extent.maxY).toBeCloseTo(TWO_LANES.maxY, 9);
+  }
+
+  it("lays the grid where the lanes put the road", async () => {
+    expectTwoLanes(await extentOf({ features: [lanes(2)] }));
+  });
+
+  it("keeps the drawn line, to the bit, without a lane count and with one lane", async () => {
+    const line: ModelFeature = {
+      ...ROAD,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [276148.24854123, 2900848.2474064],
+          [276350.62584829, 2900999.8733734],
+        ],
+      },
+    };
+    const doubled = (x: number, y: number): Position => [x * 2, y * 2];
+    const drawn = getFeatureBBox([
+      {
+        ...line,
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            doubled(276148.24854123, 2900848.2474064),
+            doubled(276350.62584829, 2900999.8733734),
+          ],
+        },
+      },
+    ]);
+    for (const properties of [{}, { lane_count: 1 }, { lane_count: "1" }]) {
+      expect(await extentOf({ features: [{ ...line, properties }] })).toEqual(
+        drawn,
+      );
+    }
+  });
+
+  it("previews a road the run still refuses", async () => {
+    const draft = lanes(2, { surface_type: "Kopfsteinpflaster" });
+    await expect(
+      (await getNodeKernel()).rls19RoadScene({
+        crs: "EPSG:25832",
+        model: featuresToGeoJSON([draft]),
+      }),
+    ).rejects.toThrow(/surface/);
+
+    expectTwoLanes(await extentOf({ features: [draft] }));
+  });
+
+  it("takes a calculation area instead, and asks no kernel", async () => {
+    expect(await extentOf({ features: [lanes(2)], calcArea: AREA })).toEqual({
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+    });
+    expect(extents.requests).toEqual([]);
+  });
+
+  it("takes the lanes' extent for a calculation area without a coordinate", async () => {
+    const empty: CalcArea = {
+      id: "calc-area",
+      geometry: { type: "Polygon", coordinates: [[]] },
+    };
+    expectTwoLanes(await extentOf({ features: [lanes(2)], calcArea: empty }));
+  });
+
+  it("asks no kernel for another standard, which computes the drawn line", async () => {
+    loadModel({ features: [lanes(2)] });
+    const { result } = renderHook(() =>
+      useGridExtent(true, null, "cnossos-road"),
+    );
+    await waitFor(() => {
+      expect(result.current).toEqual({
+        status: "ready",
+        extent: { minX: 0, minY: 0, maxX: 200, maxY: 100 },
+      });
+    });
+    expect(extents.requests).toEqual([]);
+  });
+
+  it("fails without the kernel's answer, and quotes no drawn line", async () => {
+    extents.respond = () => () => Promise.reject(new Error("no Worker"));
+    loadModel({ features: [lanes(2)] });
+    const { result } = renderHook(() => useGridExtent(true));
+    await waitFor(() => {
+      expect(result.current).toEqual({ status: "failed" });
+    });
+  });
+
+  it("fails for a model no run could read", async () => {
+    loadModel({ features: [lanes(2, { height_m: "tall" })] });
+    const { result } = renderHook(() => useGridExtent(true));
+    await waitFor(() => {
+      expect(result.current).toEqual({ status: "failed" });
+    });
+  });
+
+  it("drops an answer about a model that has moved on", async () => {
+    const late: (() => void)[] = [];
+    extents.respond = (ask) => async (req) => {
+      const answer = await ask(req);
+      await new Promise<void>((resolve) => late.push(resolve));
+      return answer;
+    };
+    loadModel({ features: [lanes(8)] });
+    const { result } = renderHook(() => useGridExtent(true));
+    await waitFor(() => {
+      expect(late).toHaveLength(1);
+    });
+    expect(result.current).toEqual({ status: "projecting" });
+
+    extents.respond = null;
+    loadModel({ features: [lanes(2)] });
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
+    const settled = result.current;
+    if (settled.status === "ready") expectTwoLanes(settled.extent);
+
+    await act(async () => {
+      late[0]?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current).toEqual(settled);
+  });
+
+  it("asks once for a model, however often the dialog renders", async () => {
+    loadModel({ features: [lanes(2), LONG_RAIL] });
+    const { result, rerender } = renderHook(() =>
+      useGridExtent(true, new Set(["rail"])),
+    );
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
+    rerender();
+    rerender();
+    expect(extents.requests).toHaveLength(1);
   });
 });
 

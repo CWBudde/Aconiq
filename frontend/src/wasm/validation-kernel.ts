@@ -1,5 +1,6 @@
 // The kernel validation asks, in a Worker of its own. The import form asks it
-// too, for the CRS a terrain file names: an answer it needs while a run computes.
+// too, for the CRS a terrain file names, and the run dialog for the extent of the
+// grid it previews: answers they need while a run computes.
 //
 // It is the module `kernel.ts` runs, and a second instance of it on purpose.
 // A run occupies the compute kernel's only thread until it ends, so findings
@@ -13,7 +14,12 @@
 import type { GeoJSONFeatureCollection } from "@/model/types";
 import { connectKernel, type KernelClient } from "./kernel-client";
 import { spawnValidationWorker } from "./spawn-worker";
-import type { TerrainCRS, ValidateModelResponse } from "./types";
+import type {
+  SourceExtentRequest,
+  SourceExtentResponse,
+  TerrainCRS,
+  ValidateModelResponse,
+} from "./types";
 
 let connecting: Promise<KernelClient> | null = null;
 
@@ -66,4 +72,11 @@ export function validateWithKernel(
 /** Which CRS a terrain file names. The bytes are transferred to the Worker. */
 export function terrainCRSWithKernel(data: Uint8Array): Promise<TerrainCRS> {
   return ask((client) => client.terrainCRS(data));
+}
+
+/** The extent an automatic RLS-19 grid is laid around, for its preview. */
+export function rls19SourceExtentWithKernel(
+  req: SourceExtentRequest,
+): Promise<SourceExtentResponse> {
+  return ask((client) => client.rls19SourceExtent(req));
 }
