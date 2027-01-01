@@ -1105,6 +1105,8 @@
   "label_window_evidence": "Evidence",
   "label_lane_count": "Lanes (this direction)",
   "msg_lane_count_helper": "The lanes this line's traffic runs in. Unset or 1: the line is the source line; 2 or more moves it to the right of the line's direction (RLS-19 Bild 6).",
+  "msg_directional_lines_note": "An RLS-19 run uses this road's directional lines (dashed on the map) instead of the drawn line. The directional lines cannot be edited here.",
+  "msg_directional_lines_left_behind": "You changed the drawn line. The directional lines stayed where they were.",
   "action_split_road": "Split into directions",
   "title_split_road": "Split road into directions",
   "msg_split_road_desc": "The road becomes two sources, one per direction group, each moved onto its own carriageway and offset by its lanes. Each traffic count is divided by the share below. Both are saved as proposed.",

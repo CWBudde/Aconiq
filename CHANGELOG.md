@@ -27,6 +27,12 @@ anyone who ran an earlier working tree holds results those changes invalidate.
   Levels of earlier browser runs do not change; a rerun over a terrain gives others.
   The coordinate system is read from the file and selected when the file names one. Picking another
   one stays possible and shows a warning. A file over 50 MB is refused when it is chosen.
+- The map draws a road's `rls19_directional_sources`, the lines an RLS-19 run computes instead of the
+  road's own. They are dashed and thinner than the road, belong to the sources' layer toggle, and are
+  highlighted with their road; a click on one opens it. Zooming to the model or to such a road takes
+  them in, and so does the box the LGLN import takes from the model. They cannot be edited on the map:
+  the road's editor says so, and warns after a change of the road's own line that they stayed where
+  they were.
 - The app checks the model with the Go validator that decides what a save accepts, run in the
   browser as the WASM kernel's `validateModel`, in API and browser mode. The editor and the import
   preview now also report what only a save or `aconiq validate` reported before, such as unclosed

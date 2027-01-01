@@ -1,3 +1,4 @@
+import { drawnDirectionalLines } from "@/model/directional-sources";
 import type { CalcArea, ModelFeature, ModelReceiver } from "@/model/types";
 import { DISPLAY_CRS } from "./display-model";
 
@@ -33,8 +34,8 @@ function visitBounds(coords: unknown, bounds: Bounds): void {
 }
 
 /**
- * The extent of everything the workspace holds — features, receivers and the
- * calculation area — or `null` when it holds no coordinate at all.
+ * The extent of everything the map draws of a workspace — features, a road's
+ * directional lines, receivers and the calculation area — or `null` when it holds no coordinate at all.
  *
  * The one traversal. `model-layers.tsx` kept a copy that visited features
  * alone, so a project consisting of imported receivers never came into view:
@@ -54,6 +55,7 @@ export function computeWorkspaceBounds(
 
   for (const feature of features) {
     visitBounds(feature.geometry.coordinates, bounds);
+    visitBounds(drawnDirectionalLines(feature), bounds);
   }
 
   if (calcArea) {
@@ -69,7 +71,7 @@ export function computeWorkspaceBounds(
 }
 
 /**
- * The extent of one geometry's coordinates, or `null` when it holds none.
+ * The extent of one tree of coordinates, or `null` when it holds none.
  *
  * The single-feature counterpart to {@link computeWorkspaceBounds}, for the
  * camera that takes a reader to one finding. It is a separate function rather

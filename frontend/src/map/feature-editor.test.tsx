@@ -2302,3 +2302,118 @@ describe("FeatureEditor road lanes", () => {
     expect(storedProperties("road-u")["review_status"]).toBe("confirmed");
   });
 });
+
+describe("FeatureEditor directional lines", () => {
+  const road: ModelFeature = {
+    ...lineSource,
+    id: "road-d",
+    properties: {
+      rls19_directional_sources: [
+        {
+          centerline: [
+            [10, "51.1"],
+            [10.01, "51.1"],
+          ],
+        },
+      ],
+    },
+  };
+  const moved = (latitude: number): ModelFeature["geometry"] => ({
+    type: "LineString",
+    coordinates: [
+      [10, latitude],
+      [10.01, latitude],
+    ],
+  });
+  const reshape = (id: string, latitude: number) => {
+    act(() => {
+      useModelStore.getState().updateFeatureGeometry(id, moved(latitude));
+    });
+  };
+  const note = () => screen.queryByText(m.msg_directional_lines_note());
+  const warning = () =>
+    screen.queryByText(m.msg_directional_lines_left_behind());
+
+  it("says that an RLS-19 run computes them, before any change", () => {
+    edit(road);
+    expect(note()).toBeInTheDocument();
+    expect(warning()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["without them", {}],
+    ["with an empty list", { rls19_directional_sources: [] }],
+    ["with no list", { rls19_directional_sources: "east" }],
+  ])("says nothing for a road %s, moved or not", (_, properties) => {
+    edit({ ...road, properties });
+    reshape("road-d", 51.5);
+    expect(note()).not.toBeInTheDocument();
+    expect(warning()).not.toBeInTheDocument();
+  });
+
+  it("warns once in a drag that they stayed, until the drag is undone", () => {
+    edit(road);
+    reshape("road-d", 51.2);
+    const shown = warning();
+    expect(shown?.closest('[role="status"]')).not.toBeNull();
+
+    // The next pointer moves leave the announced text alone.
+    reshape("road-d", 51.3);
+    reshape("road-d", 51.4);
+    expect(warning()).toBe(shown);
+
+    act(() => {
+      useModelStore.getState().undo();
+    });
+    expect(warning()).not.toBeInTheDocument();
+    expect(note()).toBeInTheDocument();
+
+    act(() => {
+      useModelStore.getState().redo();
+    });
+    expect(warning()).toBeInTheDocument();
+  });
+
+  it("keeps the warning while an earlier drag stands", () => {
+    edit(road);
+    reshape("road-d", 51.2);
+    act(() => {
+      useModelStore.getState().sealHistory();
+    });
+    reshape("road-d", 51.3);
+
+    act(() => {
+      useModelStore.getState().undo();
+    });
+    expect(warning()).toBeInTheDocument();
+    act(() => {
+      useModelStore.getState().undo();
+    });
+    expect(warning()).not.toBeInTheDocument();
+  });
+
+  it("does not warn for another edit, and keeps warning through one", () => {
+    edit(road);
+    type(numberField("road-d", "lane_count"), "2");
+    expect(warning()).not.toBeInTheDocument();
+
+    reshape("road-d", 51.2);
+    type(numberField("road-d", "lane_count"), "3");
+    expect(warning()).toBeInTheDocument();
+  });
+
+  it("does not carry the warning over to the same road loaded again", () => {
+    edit(road);
+    reshape("road-d", 51.2);
+    const { features } = useModelStore.getState();
+    act(() => {
+      useModelStore.getState().loadModel({
+        features: structuredClone(features),
+        receivers: [],
+        calcArea: null,
+      });
+    });
+    expect(note()).toBeInTheDocument();
+    expect(warning()).not.toBeInTheDocument();
+  });
+});

@@ -1,3 +1,4 @@
+import { markLinesLeftBehind } from "./directional-sources";
 import { reshapedFeature } from "./line-heights";
 import { create } from "zustand";
 import type {
@@ -434,6 +435,7 @@ export const useModelStore = create<ModelState>((set, get) => {
       const previous = get().features.find((f) => f.id === id);
       if (!previous) return;
       const next = reshapedFeature(previous, geometry);
+      markLinesLeftBehind(next);
       commandStack.execute({
         description: `Reshape ${previous.kind} ${id}`,
         coalesceKey: `geometry:${id}`,

@@ -1,5 +1,9 @@
+import { goNumber } from "./normalize";
 import { effectiveSourceType } from "./types";
-import type { ModelFeature } from "./types";
+import type { Geometry, ModelFeature, Position } from "./types";
+
+/** The property that lists a road's directional lines. */
+export const PROP_DIRECTIONAL_SOURCES = "rls19_directional_sources";
 
 /** One line of a road, with the entry that states it. */
 export interface DirectionalSource {
@@ -22,7 +26,7 @@ export interface DirectionalSource {
 export function directionalSources(
   feature: ModelFeature,
 ): DirectionalSource[] | null {
-  const listed = feature.properties?.["rls19_directional_sources"];
+  const listed = feature.properties?.[PROP_DIRECTIONAL_SOURCES];
   if (effectiveSourceType(feature) === "area" || !Array.isArray(listed)) {
     return null;
   }
@@ -32,4 +36,50 @@ export function directionalSources(
     const own = entry as Record<string, unknown>;
     return [{ entry: own, line: own["centerline"] ?? own["coordinates"] }];
   });
+}
+
+/**
+ * A road's directional lines as the map draws them: where the model has them,
+ * with no lane offset. The model has to be in degrees, as the map's is.
+ *
+ * A line the map cannot draw whole is left out. Its findings are validation's,
+ * and one stray position must not cost the map its view of the rest.
+ */
+export function drawnDirectionalLines(feature: ModelFeature): Position[][] {
+  if (feature.kind !== "source") return [];
+  return (directionalSources(feature) ?? []).flatMap(({ line }) => {
+    if (!Array.isArray(line) || line.length < 2) return [];
+    const positions = line.flatMap((position: unknown): Position[] => {
+      if (!Array.isArray(position)) return [];
+      const [x, y] = [goNumber(position[0]), goNumber(position[1])];
+      return Math.abs(x) <= 180 && Math.abs(y) <= 90 ? [[x, y]] : [];
+    });
+    return positions.length === line.length ? [positions] : [];
+  });
+}
+
+/** Whether a road states any line for an RLS-19 run to compute instead of it. */
+export function hasDirectionalLines(feature: ModelFeature): boolean {
+  return (directionalSources(feature)?.length ?? 0) > 0;
+}
+
+/**
+ * The geometries a road was given on the map while it had directional lines.
+ *
+ * Kept by identity, so that an undo, which puts the geometry from before back,
+ * takes the mark away with it and a redo brings it back. It is not saved: a
+ * road moved in an earlier session cannot be told from one that never was.
+ */
+const reshapedGeometries = new WeakSet<Geometry>();
+
+/** Notes that `reshaped` has a new geometry and its directional lines the old. */
+export function markLinesLeftBehind(reshaped: ModelFeature): void {
+  if (hasDirectionalLines(reshaped)) reshapedGeometries.add(reshaped.geometry);
+}
+
+/** Whether the road was changed on the map and its directional lines stayed. */
+export function linesLeftBehind(feature: ModelFeature): boolean {
+  return (
+    hasDirectionalLines(feature) && reshapedGeometries.has(feature.geometry)
+  );
 }

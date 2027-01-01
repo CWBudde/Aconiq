@@ -161,6 +161,37 @@ describe("FeatureFocus camera", () => {
     ]);
   });
 
+  it("takes in a road's directional lines, and flashes them with it", () => {
+    const line = [
+      [9.9, 52.3],
+      [9.95, 52.31],
+    ];
+    const map = new FakeMap();
+    renderFocus(
+      map,
+      ready([
+        {
+          ...road,
+          properties: {
+            rls19_directional_sources: [{ centerline: line }, "no entry"],
+          },
+        },
+      ]),
+      { featureId: "road-1", epoch: 1 },
+    );
+
+    expect(map.fitBoundsCalls[0]?.bounds).toEqual([
+      [9.7, 52.3],
+      [9.95, 52.38],
+    ]);
+    const halo = map.sources.get(SOURCE_IDS.flash)
+      ?.data as GeoJSON.FeatureCollection;
+    expect(halo.features.map((feature) => feature.geometry)).toEqual([
+      road.geometry,
+      { type: "MultiLineString", coordinates: [line] },
+    ]);
+  });
+
   it("caps the zoom, so a receiver does not fill the screen with basemap", () => {
     // A point's extent has no area. Without a ceiling `fitBounds` resolves
     // that to the map's maximum zoom.

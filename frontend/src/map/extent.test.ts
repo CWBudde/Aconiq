@@ -43,6 +43,42 @@ const calcArea: CalcArea = {
   },
 };
 
+/** A road whose directional lines lie outside everything else. */
+const directional: ModelFeature = {
+  id: "road",
+  kind: "source",
+  sourceType: "line",
+  properties: {
+    rls19_directional_sources: [
+      {
+        centerline: [
+          [20, "48"],
+          [21, "47"],
+        ],
+      },
+      { centerline: [[604000, 5706000], "nonsense"] },
+    ],
+  },
+  geometry: {
+    type: "LineString",
+    coordinates: [
+      [10, 50],
+      [10.1, 50],
+    ],
+  },
+};
+
+describe("a road's directional lines", () => {
+  it("count towards the workspace's extent and its opening view", () => {
+    expect(
+      computeWorkspaceBounds([...features, directional], [], null),
+    ).toEqual({ west: 10, south: 47, east: 21, north: 50 });
+    expect(
+      fitViewToWorkspace([directional], [], null, [0, 0], "EPSG:4326").center,
+    ).toEqual([15.5, 48.5]);
+  });
+});
+
 describe("fitViewToWorkspace", () => {
   it("centers on workspace geometry when present", () => {
     const view = fitViewToWorkspace(

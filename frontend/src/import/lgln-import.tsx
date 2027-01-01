@@ -10,7 +10,8 @@ import { useImportFromLGLN } from "@/api/hooks";
 import type { LglnImportResponse } from "@/api/client";
 import { isLonLatCRS } from "@/model/footprint";
 import type { LonLatBBox } from "@/model/footprint";
-import { getFeatureBBox, resolveGridExtent } from "@/model/grid-estimate";
+import { drawnDirectionalLines } from "@/model/directional-sources";
+import { extentOfCoordinates, resolveGridExtent } from "@/model/grid-estimate";
 import { useModelStore } from "@/model/model-store";
 import type { CalcArea, ModelFeature } from "@/model/types";
 import { BBoxFields } from "./bbox-fields";
@@ -21,13 +22,21 @@ import { m } from "@/i18n/messages";
 
 /**
  * The workspace's extent as a box: the calculation area when there is one,
- * and every feature otherwise. `null` for an empty workspace.
+ * and every feature otherwise, a road's directional lines included. `null` for an empty workspace.
  */
 function modelExtent(
   features: ModelFeature[],
   calcArea: CalcArea | null,
 ): LonLatBBox | null {
-  const extent = resolveGridExtent(calcArea, getFeatureBBox(features));
+  const extent = resolveGridExtent(
+    calcArea,
+    extentOfCoordinates(
+      features.flatMap((feature): unknown[] => [
+        feature.geometry.coordinates,
+        ...drawnDirectionalLines(feature),
+      ]),
+    ),
+  );
   if (extent === null) return null;
   return {
     south: extent.minY,

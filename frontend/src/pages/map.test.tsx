@@ -1254,14 +1254,12 @@ describe("MapPage", () => {
       async (crs) => {
         // Terra-draw reports a change for the selection too: it keeps
         // `selected` among the feature's properties.
-        useModelStore
-          .getState()
-          .loadModel({
-            features: [source],
-            receivers: [],
-            calcArea: null,
-            crs,
-          });
+        useModelStore.getState().loadModel({
+          features: [source],
+          receivers: [],
+          calcArea: null,
+          crs,
+        });
         const loaded = useModelStore.getState().features;
         renderPageAt("/model?select=src-1");
         armSelect();

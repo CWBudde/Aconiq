@@ -62,6 +62,10 @@ import {
   setReceiverProperty,
 } from "@/model/source-acoustics";
 import {
+  hasDirectionalLines,
+  linesLeftBehind,
+} from "@/model/directional-sources";
+import {
   BIMSCHV16_AREA_CATEGORIES,
   bimschv16AreaCategoryLabel,
   PROP_BIMSCHV16_AREA_CATEGORY,
@@ -641,6 +645,7 @@ function SourceFields({ feature, onSelect }: FeatureFieldsProps) {
   return (
     <div className="space-y-3">
       <DerivedSourceType feature={feature} derived={derived} />
+      <DirectionalLinesNote feature={feature} />
       {sourceReviewStatus(feature) !== undefined ? (
         <SourceReviewFields feature={feature} />
       ) : null}
@@ -651,6 +656,31 @@ function SourceFields({ feature, onSelect }: FeatureFieldsProps) {
         </>
       ) : null}
       {derived === "area" ? <RLS19ParkingFields feature={feature} /> : null}
+    </div>
+  );
+}
+
+/**
+ * What a road with directional lines is owed: that an RLS-19 run computes those
+ * and not the line the map lets the reader move, and, once they have moved it,
+ * that the others did not follow.
+ *
+ * The live region is there before its text, and the text does not change while
+ * a drag goes on, so a screen reader hears it once.
+ */
+function DirectionalLinesNote({ feature }: { feature: ModelFeature }) {
+  if (!hasDirectionalLines(feature)) return null;
+
+  return (
+    <div className="space-y-1 rounded-md border bg-muted/30 p-2 text-2xs leading-relaxed">
+      <p>{m.msg_directional_lines_note()}</p>
+      <div role="status">
+        {linesLeftBehind(feature) ? (
+          <p className="text-warning">
+            {m.msg_directional_lines_left_behind()}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
