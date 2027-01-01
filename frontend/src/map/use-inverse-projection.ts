@@ -20,10 +20,11 @@
  * synchronous, which is the common path and the one where the new-feature
  * dialog must open on the same tick the shape is finished.
  *
- * There is deliberately one implementation and two callers —
- * {@link useDrawProjection} for a finished shape and `use-geometry-edit.ts` for
- * a reshaped one. A second copy of the staleness guards below is a second place
- * for a projected coordinate to land in the wrong model.
+ * There is deliberately one implementation, {@link projectIntoModel}, and two
+ * callers: {@link useInverseProjection} for a finished shape, of which only the
+ * newest counts, and `reshape-queue.ts` for reshaped features, of which each
+ * one does. Both drop what is on its way when the CRS changes, and the
+ * projection checks it once more before it hands anything over.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -56,6 +57,37 @@ export interface InverseProjection {
   project: (geometry: Geometry, deliver: (geometry: Geometry) => void) => void;
   /** Clears a failure the reader has read. */
   dismiss: () => void;
+}
+
+/**
+ * Projects a WGS84 geometry into `crs`, the one the store is in, and calls
+ * `deliver` with it or `fail`; neither if the store has left that CRS meanwhile.
+ */
+export function projectIntoModel(
+  geometry: Geometry,
+  crs: string,
+  deliver: (geometry: Geometry) => void,
+  fail: (error: Error) => void,
+): void {
+  void projectGeometry(
+    (req) => backend.transformCoordinates(req),
+    geometry,
+    DISPLAY_CRS,
+    crs,
+  ).then(
+    (projected) => {
+      // The store's CRS as of now, not as of the render that started this
+      // request. The callers catch a CRS change too, the hook below only once
+      // React has re-rendered; this catches one that lands in the window
+      // between the store updating and that render. Writing here is the
+      // irreversible half, so it is checked twice.
+      if (useModelStore.getState().crs !== crs) return;
+      deliver(projected.geometry);
+    },
+    (error: unknown) => {
+      fail(error instanceof Error ? error : new Error(String(error)));
+    },
+  );
 }
 
 export function useInverseProjection(): InverseProjection {
@@ -96,30 +128,17 @@ export function useInverseProjection(): InverseProjection {
       const request = (requestRef.current += 1);
       setStatus({ status: "projecting", targetCRS: crs });
 
-      void projectGeometry(
-        (req) => backend.transformCoordinates(req),
+      projectIntoModel(
         geometry,
-        DISPLAY_CRS,
         crs,
-      ).then(
         (projected) => {
           if (requestRef.current !== request) return;
-          // The store's CRS as of now, not as of the render that started this
-          // request. The effect above catches a CRS change once React has
-          // re-rendered; this catches one that lands in the window between the
-          // store updating and that render, where the token still matches.
-          // Writing here is the irreversible half, so it is checked twice.
-          if (useModelStore.getState().crs !== crs) return;
           setStatus({ status: "idle" });
-          deliver(projected.geometry);
+          deliver(projected);
         },
-        (error: unknown) => {
+        (error) => {
           if (requestRef.current !== request) return;
-          setStatus({
-            status: "failed",
-            targetCRS: crs,
-            error: error instanceof Error ? error : new Error(String(error)),
-          });
+          setStatus({ status: "failed", targetCRS: crs, error });
         },
       );
     },
