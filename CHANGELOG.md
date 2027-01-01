@@ -381,6 +381,11 @@ with results produced after them.
   the model holds.
 - The undo button takes back a drag that is still being converted, as Ctrl+Z does. It was greyed out
   until the first one had landed.
+- The map's notices on a drag or a drawn shape that could not be converted say in the interface's
+  language that the server cannot be reached, that a cancelled calculation ended the conversion, or
+  that the calculation kernel could not be loaded. They showed English error texts made for developers.
+  In browser mode, cancelling a calculation while its results are being saved no longer ends such a
+  conversion.
 - The map says when a drag could not be converted into the CRS of a metric model, because the server
   was gone or a cancelled run took the browser's kernel with it. Such a drag was lost without a word.
   A notice beside the drawing tools now names each feature concerned and the reason, until it is

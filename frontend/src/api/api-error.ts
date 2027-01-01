@@ -145,6 +145,14 @@ export function isTransformRefusal(error: unknown): boolean {
   );
 }
 
+/** `Error.name` of a `fetch` that got no answer, as `http-backend.ts` sets it. */
+export const ServerUnreachableErrorName = "ServerUnreachable";
+
+/** Whether the local API could not be reached, rather than having answered. */
+export function isServerUnreachable(error: unknown): boolean {
+  return error instanceof Error && error.name === ServerUnreachableErrorName;
+}
+
 /**
  * Narrow an unknown error — react-query types a mutation error as `Error` —
  * to an API envelope. Returns `null` for anything else: a network failure or

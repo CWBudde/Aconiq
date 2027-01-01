@@ -28,11 +28,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { backend } from "@/api/backend";
+import { isServerUnreachable } from "@/api/api-error";
+import { backend, isKernelLoadFailure, isRunCancelled } from "@/api/backend";
 import { projectGeometry } from "@/model/compute-crs";
 import { useModelStore } from "@/model/model-store";
 import type { Geometry } from "@/model/types";
 import { DISPLAY_CRS } from "./display-model";
+import { m } from "@/i18n/messages";
 
 /** Where a map-side shape is on its way into the store. */
 export type InverseProjectionStatus =
@@ -88,6 +90,18 @@ export function projectIntoModel(
       fail(error instanceof Error ? error : new Error(String(error)));
     },
   );
+}
+
+/**
+ * Why a projection failed, for the notice that names what was lost. Asked when
+ * that is rendered, because the language can change while it stands. What has no
+ * sentence here says it itself.
+ */
+export function projectionFailureReason(error: Error): string {
+  if (isServerUnreachable(error)) return m.error_server_unreachable();
+  if (isRunCancelled(error)) return m.error_projection_cancelled();
+  if (isKernelLoadFailure(error)) return m.error_kernel_not_loaded();
+  return error.message;
 }
 
 export function useInverseProjection(): InverseProjection {

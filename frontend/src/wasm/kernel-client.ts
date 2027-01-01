@@ -99,13 +99,16 @@ export const CancelledErrorName = "KernelCancelled";
 /** `Error.name` when the worker died on its own. */
 export const WorkerLostErrorName = "KernelWorkerLost";
 
+/** `Error.name` when the kernel's worker did not start, or not with a kernel. */
+export const KernelLoadErrorName = "KernelNotLoaded";
+
 interface PendingCall {
   resolve: (value: string | null) => void;
   reject: (cause: Error) => void;
   onProgress?: KernelProgressListener;
 }
 
-function namedError(name: string, message: string): Error {
+export function namedError(name: string, message: string): Error {
   const error = new Error(message);
   error.name = name;
   return error;

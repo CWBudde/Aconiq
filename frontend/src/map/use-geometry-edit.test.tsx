@@ -43,6 +43,8 @@ import type { DrawApi } from "./use-draw-context";
 import { useGeometryEdit } from "./use-geometry-edit";
 import type { ReshapeNote } from "./use-geometry-edit";
 import { MapContext } from "./use-map";
+import { PROJECTION_FAILURES } from "./projection-failure-testing";
+import { changeLocale } from "@/locale";
 
 vi.mock(
   "@/wasm/validation-kernel",
@@ -56,11 +58,13 @@ vi.mock("terra-draw", async (importOriginal) => {
     ValidateNotSelfIntersecting: vi.fn(real.ValidateNotSelfIntersecting),
   };
 });
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     capabilities: { canReprojectForDisplay: true },
     transformCoordinates: async (req: TransformRequest) => {
       if (req.source_crs === "EPSG:4326") {
+        if (through.current !== null) return through.current(req);
         await wayBack.current;
         if (asked.hold) {
           await new Promise<void>((answer, reject) => {
@@ -82,6 +86,10 @@ vi.mock("@/api/backend", () => ({
 
 /** What a reshape waits for on its way into a metric model. */
 const wayBack = vi.hoisted(() => ({ current: Promise.resolve() }));
+/** A real backend to ask for the way back instead, when it is its failure that counts. */
+const through = vi.hoisted(() => ({
+  current: null as ((req: TransformRequest) => Promise<never>) | null,
+}));
 /** What the map waits for before it shows a metric model. */
 const wayThere = vi.hoisted(() => ({ current: Promise.resolve() }));
 /** Each reshape on its way, in the order the drags ended, while `hold` is on. */
@@ -370,11 +378,14 @@ beforeEach(() => {
   wayThere.current = Promise.resolve();
   asked.hold = false;
   asked.list = [];
+  through.current = null;
   vi.mocked(ValidateNotSelfIntersecting).mockClear();
   held().reset();
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  changeLocale("en");
 });
 
 const IDS = [
@@ -1678,6 +1689,29 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
       await fail(1);
       expect(lines()).toEqual([said("B")]);
     });
+
+    it.each(PROJECTION_FAILURES)(
+      "is named with a reason in the interface's language when $what",
+      async ({ ask, en, de }) => {
+        through.current = ask;
+        const before = copyOf("A");
+        drag(corner(3), by(corner(3)));
+        expect(copyOf("A")).not.toEqual(before);
+        await waitFor(() => {
+          expect(lines()).toEqual([
+            `The change to Building A was not applied: ${en}`,
+          ]);
+        });
+        // As `App` does it: the routes are mounted anew.
+        changeLocale("de");
+        view.rerender(<Page key="de" id="A" disabled={false} />);
+        expect(
+          [...document.querySelectorAll("[data-map-notices] li")].map(
+            (line) => line.textContent,
+          ),
+        ).toEqual([`Die Änderung an Gebäude A wurde nicht übernommen: ${de}`]);
+      },
+    );
 
     it("names a receiver", async () => {
       await select("R");

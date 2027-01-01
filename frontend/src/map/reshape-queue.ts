@@ -79,7 +79,7 @@ export interface Reshape extends Reshaped {
 export interface ReshapeFailure {
   id: string;
   kind: FeatureKind | "receiver";
-  reason: string;
+  error: Error;
   /** The store's geometry object, by reference as in {@link Written}. */
   geometry: Geometry;
   crs: string;
@@ -198,7 +198,7 @@ export function queueReshape(
       for (const other of contained) other.superseded = true;
       // A later one holds this shape too: it may still land, or has failed.
       if (!reshape.superseded && !after.some(ofShape)) {
-        reportFailure(reshape, error.message, crs, contained);
+        reportFailure(reshape, error, crs, contained);
       }
       writeAnswered();
     },
@@ -207,7 +207,7 @@ export function queueReshape(
 
 function reportFailure(
   reshape: Reshape,
-  reason: string,
+  error: Error,
   crs: string,
   ahead: readonly Reshape[],
 ): void {
@@ -217,7 +217,7 @@ function reportFailure(
   const kind = "kind" in item ? item.kind : "receiver";
   useReshapeFailures.setState(({ failures }) => ({
     failures: [
-      { id, kind, reason, geometry, crs, ahead },
+      { id, kind, error, geometry, crs, ahead },
       ...failures.filter((other) => other.id !== id || other.kind !== kind),
     ],
   }));

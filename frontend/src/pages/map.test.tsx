@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -21,6 +22,8 @@ import { useModelStore } from "@/model/model-store";
 import type { ModelFeature } from "@/model/types";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
 import { m } from "@/i18n/messages";
+import { changeLocale } from "@/locale";
+import { PROJECTION_FAILURES } from "@/map/projection-failure-testing";
 
 /**
  * The real `MapView` needs WebGL, but it is also what provides `MapContext` —
@@ -395,7 +398,8 @@ const projection = vi.hoisted(() => {
   return value;
 });
 
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     get capabilities() {
       return {
@@ -464,6 +468,10 @@ const DRAWN_RING = [
 ];
 
 describe("MapPage", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    changeLocale("en");
+  });
   beforeEach(() => {
     draw.finish = null;
     draw.instance = null;
@@ -831,6 +839,38 @@ describe("MapPage", () => {
       ),
     ).toBeNull();
   });
+
+  it.each(PROJECTION_FAILURES)(
+    "says in the interface's language why a drawn shape was lost when $what",
+    async ({ ask, en, de }) => {
+      useModelStore.getState().loadModel({
+        features: [source],
+        receivers: [],
+        calcArea: null,
+        crs: "EPSG:25832",
+      });
+      projection.respond = (req) =>
+        req.target_crs === "EPSG:25832" ? ask(req) : projection.scaled(req);
+      for (const [locale, sentence] of [
+        [
+          "en",
+          `The drawn shape could not be projected into EPSG:25832 and was discarded: ${en}`,
+        ],
+        [
+          "de",
+          `Die gezeichnete Geometrie konnte nicht nach EPSG:25832 umgerechnet werden und wurde verworfen: ${de}`,
+        ],
+      ] as const) {
+        changeLocale(locale);
+        renderPageAt("/model?draw=1");
+        act(() => {
+          draw.finish?.("drawn-1");
+        });
+        expect(await screen.findByText(sentence)).toBeVisible();
+        cleanup();
+      }
+    },
+  );
 
   it("refuses a finished shape where no projector is reachable", () => {
     // The gate is the capability, not the CRS: what cannot be done honestly is
