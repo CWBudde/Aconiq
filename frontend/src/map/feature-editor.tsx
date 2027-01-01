@@ -38,7 +38,6 @@ import { Switch } from "@/ui/components/switch";
 import { useModelStore } from "@/model/model-store";
 import { useModelValidation } from "@/model/use-model-validation";
 import type {
-  FeatureKind,
   GeometryType,
   ModelFeature,
   SourceType,
@@ -115,6 +114,7 @@ import {
   withSourceReviewStatus,
   type SourceReviewStatus,
 } from "@/model/source-review";
+import { kindLabel } from "./kind-label";
 import { MapPanel } from "./map-panel";
 import { TracedFromOrthophotoField } from "./traced-evidence";
 import type { ReshapeNote } from "./use-geometry-edit";
@@ -127,21 +127,6 @@ import { m } from "@/i18n/messages";
 // the rest of the app and left this editor in English until a full reload.
 // `draw-toolbar.tsx` has the pattern these follow, and it is also why every
 // field table below holds a label *function* rather than a string.
-function featureKindLabel(kind: FeatureKind): string {
-  switch (kind) {
-    case "source":
-      return m.option_source();
-    case "building":
-      return m.option_building();
-    case "barrier":
-      return m.option_barrier();
-    case "ground-zone":
-      return m.option_ground_zone();
-    case "window":
-      return m.option_window();
-  }
-}
-
 function vehicleClassLabel(
   vehicleClass: "pkw" | "lkw1" | "lkw2" | "krad",
 ): string {
@@ -244,7 +229,7 @@ export function FeatureEditor({
   if (!feature) return null;
 
   return (
-    <EditorPanel title={featureKindLabel(feature.kind)} onClose={onClose}>
+    <EditorPanel title={kindLabel(feature.kind)} onClose={onClose}>
       <IdentityFields
         id={feature.id}
         geometry={feature.geometry.type}
@@ -255,7 +240,7 @@ export function FeatureEditor({
       <DeleteButton
         title={m.confirm_delete_feature_title()}
         description={m.confirm_delete_feature_desc({
-          kind: featureKindLabel(feature.kind),
+          kind: kindLabel(feature.kind),
           id: feature.id,
         })}
         onDelete={handleDelete}
@@ -427,11 +412,11 @@ function ShowInResultsLink({
  *
  * **Docked, not floating over the controls.** It used to be anchored to the
  * top-right corner, which is where MapLibre's navigation control and the layer
- * control already are — opening the editor buried both. It now takes a column
- * down the left of the canvas, clear of the draw toolbar above it and the
- * validation panel below, and scrolls on its own: the source field groups are
- * long, and a panel that grows past the viewport cannot reach its own delete
- * button.
+ * control already are — opening the editor buried both. It now fills what the
+ * notices leave of a column down the left of the canvas (`pages/map.tsx`),
+ * clear of the validation panel below, and scrolls on its own: the source field
+ * groups are long, and a panel that grows past the viewport cannot reach its own
+ * delete button.
  *
  * **`role="dialog"` with a focus trap and Escape**, because it behaves as one:
  * it opens on a selection, it is the only thing that can edit that selection,
@@ -440,6 +425,9 @@ function ShowInResultsLink({
  * `AlertDialog` portals its content outside this subtree, so the `contains`
  * guard below skips a key pressed inside it and Radix keeps its own trap and
  * its own Escape.
+ *
+ * The notices above it are part of the round Tab makes, because one of them is
+ * about the reshape that closing the editor would end.
  *
  * It is deliberately *not* `aria-modal`: the map behind it stays pannable and
  * the toolbar reachable, and claiming modality would tell a screen reader the
@@ -490,13 +478,18 @@ function EditorPanel({
         return;
       }
 
+      // They come before the panel, so the browser leads from them into it.
+      const notices =
+        panel.parentElement?.querySelector<HTMLElement>("[data-map-notices]");
+      const above = notices ? focusableWithin(notices) : [];
+
       const active = document.activeElement;
       if (event.shiftKey && (active === first || active === panel)) {
         event.preventDefault();
-        last.focus();
+        (above.at(-1) ?? last).focus();
       } else if (!event.shiftKey && active === last) {
         event.preventDefault();
-        first.focus();
+        (above[0] ?? first).focus();
       }
     },
     [onClose],
@@ -506,9 +499,8 @@ function EditorPanel({
     <MapPanel
       ref={panelRef}
       position="top-left"
-      inset="bottom-16 left-3 top-16"
-      width="w-80"
-      className="flex flex-col overflow-y-auto p-4"
+      inset="static"
+      className="pointer-events-auto flex min-h-[min(12rem,50%)] w-80 max-w-full flex-1 flex-col overflow-y-auto p-4"
       role="dialog"
       aria-labelledby={headingId}
       tabIndex={-1}
@@ -541,7 +533,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
-/** Tab stops inside the panel, in document order. */
+/** Tab stops inside the element, in document order. */
 function focusableWithin(panel: HTMLElement): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
     (element) =>

@@ -26,6 +26,7 @@ import { ValidationPanel } from "@/map/validation-panel";
 import { FeatureFocus } from "@/map/feature-focus";
 import type { FocusRequest } from "@/map/feature-focus";
 import { FindingStepper } from "@/map/finding-stepper";
+import { ReshapeFailureNotice } from "@/map/reshape-failure-notice";
 import { UndoRedoBar } from "@/map/undo-redo-bar";
 import { ModelLayers } from "@/map/model-layers";
 import { ResultLayers } from "@/map/result-layers";
@@ -584,23 +585,36 @@ function MapWorkspace() {
               setCoordinateEntry(true);
             }}
           />
-          <DrawProjectionNotice
-            status={drawProjection.status}
-            onDismiss={drawProjection.dismiss}
-          />
           <LayerControl />
           <CoordinateDisplay />
-          <FeatureEditor
-            featureId={editingFeatureId}
-            resultRun={resultRun}
-            onSelect={focusFeature}
-            reshapeNote={
-              reshape?.featureId === editingFeatureId ? reshape.note : null
-            }
-            onClose={() => {
-              setEditingFeatureId(null);
-            }}
-          />
+          {/* One column, so that no notice lies under another or under the
+              editor, which is open while a feature is reshaped. The notices stand
+              beside the first tool; without one the editor starts below it. In
+              a low window they scroll and leave the editor its part; in a narrow
+              one they lie over the controls on the right. */}
+          <div className="pointer-events-none absolute inset-x-3 bottom-16 top-3 flex max-w-85 flex-col gap-2">
+            <div
+              data-map-notices
+              className="z-20 ml-13 flex min-h-11 flex-col gap-2 overflow-y-auto *:shrink-0"
+            >
+              <DrawProjectionNotice
+                status={drawProjection.status}
+                onDismiss={drawProjection.dismiss}
+              />
+              <ReshapeFailureNotice />
+            </div>
+            <FeatureEditor
+              featureId={editingFeatureId}
+              resultRun={resultRun}
+              onSelect={focusFeature}
+              reshapeNote={
+                reshape?.featureId === editingFeatureId ? reshape.note : null
+              }
+              onClose={() => {
+                setEditingFeatureId(null);
+              }}
+            />
+          </div>
           <UndoRedoBar />
           {calcArea ? (
             <MapPanel
@@ -894,12 +908,11 @@ function DrawProjectionNotice({
   return (
     <MapPanel
       position="top-left"
-      inset="left-16 top-3"
-      width="w-72"
+      inset="static"
       translucent
       role="status"
       aria-label={m.label_draw_projection()}
-      className="space-y-1 text-xs leading-relaxed"
+      className="pointer-events-auto space-y-1 text-xs leading-relaxed wrap-anywhere"
     >
       {status.status === "projecting" ? (
         <p>{m.msg_draw_projecting({ crs: status.targetCRS })}</p>

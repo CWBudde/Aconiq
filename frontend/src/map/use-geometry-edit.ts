@@ -267,10 +267,11 @@ export function useGeometryEdit({
    *
    * The deferred commit is projected here rather than at `change` time, which
    * is the whole point of holding it — one transform per drag instead of one
-   * per pointer move. A projection that fails drops the reshape without a word:
-   * the handles stay where the user left them, and the model's old shape shows
-   * below them. The next drag of the feature writes both; without one, the
-   * dragged shape is gone when the selection changes.
+   * per pointer move. When a projection fails, the map names the feature and the
+   * reason (`reshape-failure-notice.tsx`). The handles stay where the user left
+   * them, and the model's old shape shows below them. The next drag of the
+   * feature writes both; without one, the dragged shape is gone when the
+   * selection changes.
    */
   const endGesture = useCallback(
     (session: EditSession) => {
