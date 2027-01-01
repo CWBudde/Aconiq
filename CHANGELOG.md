@@ -369,6 +369,14 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- **Browser mode counts the columns and rows of an automatic receiver grid as `aconiq run` does.** The
+  CLI adds the spacing up again and again and keeps a position up to 1e-9 m past the edge; the browser
+  divided the extent by the spacing, which comes out one apart now and then. A new browser run can
+  therefore have a row or a column more than an older one, for any road, when the padded extent is a
+  multiple of the spacing or a hair short of it: rarely at whole metres, more often at a spacing such
+  as 0.1 m. At one such as 0.3 or 2.3 m it can also have one less. With another number of columns a
+  receiver id names another place. The level at a given point does not change, and neither do stored
+  runs or `aconiq run`. The run dialog previews the same count.
 - **numeric** **Browser mode lays the automatic receiver grid where `aconiq run` lays it for roads with
   a `lane_count` of 2 or more.** An RLS-19 run moves such a road to the right of its drawn line; the
   CLI laid its grid around the moved line, browser mode around the drawn one. Both now use the moved

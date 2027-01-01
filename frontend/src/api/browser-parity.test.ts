@@ -1243,6 +1243,34 @@ describe.skipIf(skipReason !== null)("the automatic RLS-19 grid", () => {
     },
   );
 
+  // `grid_cells_golden_test.go` lays the CLI's grid over these two roads; its
+  // padding is another one, which moves both sides alike.
+  it("keeps the last column of an extent a hair short of it", async () => {
+    const road = (id: string, x: number, ys: [number, number]) => ({
+      id,
+      kind: "source" as const,
+      sourceType: "line" as const,
+      properties: { lane_count: 2 },
+      geometry: {
+        type: "LineString" as const,
+        coordinates: ys.map((y): [number, number] => [x, y]),
+      },
+    });
+    useModelStore.setState({
+      features: [
+        road("southbound", 550000, [5800100, 5800000]),
+        road("northbound", 550096.4999999999, [5800000, 5800100]),
+      ],
+      receivers: [],
+      calcArea: null,
+      crs: "EPSG:25832",
+    });
+
+    const { shape } = await runGrid();
+    expect(shape).toMatchObject({ width: 21, height: 21 });
+    expect(await previewGrid()).toEqual(shape);
+  });
+
   it("is the same for a metric workspace", async () => {
     const workspace = { ...load("road_lanes"), crs: "EPSG:4326" };
     useModelStore.setState(workspace);
