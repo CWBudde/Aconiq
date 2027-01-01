@@ -30,12 +30,14 @@ import type {
   ModelReceiver,
   Position,
 } from "@/model/types";
+import { TooltipProvider } from "@/ui/components/tooltip";
 import { getNodeKernel, kernelSkipReason } from "@/wasm/kernel-node";
 import type { TransformRequest } from "@/wasm/types";
 import { DISPLAY_CRS, useDisplayModel } from "./display-model";
 import { DrawProvider } from "./draw-provider";
 import { FeatureEditor } from "./feature-editor";
 import { ReshapeFailureNotice } from "./reshape-failure-notice";
+import { UndoRedoBar } from "./undo-redo-bar";
 import { useDrawContext } from "./use-draw-context";
 import type { DrawApi } from "./use-draw-context";
 import { useGeometryEdit } from "./use-geometry-edit";
@@ -2052,6 +2054,96 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
     expect(held().features[0]).toBe(houses[0]);
     expect(held().features[1]).toBe(renamed);
     expect(copyOf("A")).toEqual(before);
+  });
+
+  describe("the undo button", () => {
+    const undoButton = () =>
+      screen.getByRole("button", { name: m.tooltip_undo() });
+    const redoButton = () =>
+      screen.getByRole("button", { name: m.tooltip_redo() });
+    const available = () => !undoButton().hasAttribute("aria-disabled");
+    const expectFocusKept = () => {
+      expect(undoButton()).toHaveFocus();
+      // A browser takes the focus from a `disabled` button; jsdom does not.
+      expect(undoButton()).toBeEnabled();
+    };
+
+    beforeEach(() => {
+      render(
+        <TooltipProvider>
+          <UndoRedoBar />
+        </TooltipProvider>,
+      );
+    });
+
+    it.each<[string, () => void]>([
+      [
+        "button",
+        () => {
+          fireEvent.click(undoButton());
+        },
+      ],
+      [
+        "key",
+        () => {
+          fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+        },
+      ],
+    ])("takes back the first drag on its way, as a %s", async (_, undo) => {
+      const before = copyOf("A");
+      expect(available()).toBe(false);
+      await dragged("A", corner(3));
+      expect(held().canUndo).toBe(false);
+      expect(available()).toBe(true);
+      expect(redoButton()).toHaveAttribute("aria-disabled", "true");
+
+      undoButton().focus();
+      undo();
+      expect(available()).toBe(false);
+      expectFocusKept();
+      await answer(0);
+      expect(copyOf("A")).toEqual(before);
+      expect(held().features).toBe(houses);
+      expect(held().canRedo).toBe(false);
+      expect(redoButton()).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("stays available when the drag lands, which is an undo step then", async () => {
+      await dragged("A", corner(3));
+      await answer(0);
+      expect(held().canUndo).toBe(true);
+      expect(available()).toBe(true);
+      fireEvent.click(undoButton());
+      expect(held().features[0]).toBe(houses[0]);
+      expect(available()).toBe(false);
+    });
+
+    it("is unavailable once the last one on its way has failed", async () => {
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      undoButton().focus();
+      asked.list[0]?.fail();
+      await settle();
+      expect(available()).toBe(true);
+      asked.list[1]?.fail();
+      await settle();
+      expect(available()).toBe(false);
+      expectFocusKept();
+    });
+
+    it("is unavailable once another model is loaded", async () => {
+      await dragged("A", corner(3));
+      expect(available()).toBe(true);
+      act(() => {
+        held().loadModel({
+          features: houses,
+          receivers: [],
+          calcArea: null,
+          crs: "EPSG:25833",
+        });
+      });
+      expect(available()).toBe(false);
+    });
   });
 
   it("warns before the tab is closed while one is on its way", async () => {

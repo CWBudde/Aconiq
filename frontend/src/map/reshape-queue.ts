@@ -94,6 +94,14 @@ export const useReshapeFailures = create<{
 
 let queue: readonly Reshape[] = [];
 
+/**
+ * Whether a drag is on its way. Ctrl+Z takes it back although it is no undo step
+ * yet, so the undo button goes by this beside `canUndo`.
+ */
+export const useReshapesOnTheirWay = create<{ any: boolean }>(() => ({
+  any: false,
+}));
+
 const warnOfLoss = (event: BeforeUnloadEvent) => {
   event.preventDefault();
 };
@@ -104,6 +112,7 @@ const warnOfLoss = (event: BeforeUnloadEvent) => {
  */
 function setQueue(next: readonly Reshape[]): void {
   queue = next;
+  useReshapesOnTheirWay.setState({ any: queue.length > 0 });
   if (queue.length > 0) window.addEventListener("beforeunload", warnOfLoss);
   else window.removeEventListener("beforeunload", warnOfLoss);
 }

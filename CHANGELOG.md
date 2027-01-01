@@ -379,6 +379,8 @@ with results produced after them.
   longer returns with the next one. It did when a later drag of the same feature had failed: the
   handles kept both, and the next drag wrote them into the model. Now the handles go back to the shape
   the model holds.
+- The undo button takes back a drag that is still being converted, as Ctrl+Z does. It was greyed out
+  until the first one had landed.
 - The map says when a drag could not be converted into the CRS of a metric model, because the server
   was gone or a cancelled run took the browser's kernel with it. Such a drag was lost without a word.
   A notice beside the drawing tools now names each feature concerned and the reason, until it is
