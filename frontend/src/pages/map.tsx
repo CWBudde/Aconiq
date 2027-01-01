@@ -37,6 +37,7 @@ import { useDrawContext } from "@/map/use-draw-context";
 import { useDrawProjection } from "@/map/use-draw-projection";
 import type { DrawProjectionStatus } from "@/map/use-draw-projection";
 import { useGeometryEdit } from "@/map/use-geometry-edit";
+import type { ReshapeObstacle } from "@/map/use-geometry-edit";
 import type { DisplayModel } from "@/map/display-model";
 import { useGlobalShortcut } from "@/ui/hooks/use-global-shortcut";
 import { backend } from "@/api/backend";
@@ -192,6 +193,10 @@ function MapWorkspace() {
   // terra-draw copy removed, so clicking it again reaches only MapLibre, which
   // sets the id this page already holds and would otherwise change nothing.
   const [selectionEpoch, setSelectionEpoch] = useState(0);
+  // Why the map cannot reshape the selected feature, reported by `GeometryEdit`
+  // for the editor to say. With the id it is about: the report follows the
+  // selection by one render, and must not stand under the next feature.
+  const [obstacle, setObstacle] = useState<ObstacleReport | null>(null);
   const [newGeometry, setNewGeometry] = useState<Geometry | null>(null);
   // The keyboard path into the same dialog. A separate flag rather than a
   // sentinel geometry: the dialog tells the two apart by `geometry === null`,
@@ -266,10 +271,9 @@ function MapWorkspace() {
   // the store. In a store that holds metres that would mix degrees into the
   // model — a round trip through the map quietly becoming the model, which is
   // the one thing the map must never be. `useDrawProjection` closes that by
-  // moving the shape into the store's CRS first; the draw-finish callback is
-  // the only coordinate writer on the map side (`FeatureEditor` writes
-  // attributes only, and nothing ever calls `draw.addFeatures`), so one inverse
-  // transform there covers the whole surface.
+  // moving the shape into the store's CRS first. A reshape, the other coordinate
+  // writer on the map side, goes through the same transform (`GeometryEdit`);
+  // `FeatureEditor` writes attributes only.
   //
   // What is left to refuse is every case where that transform could not
   // succeed; `drawingDisabled` below enumerates them. Each way *into* an active
@@ -569,6 +573,7 @@ function MapWorkspace() {
             featureId={editingFeatureId}
             selectionEpoch={selectionEpoch}
             disabled={drawingDisabled}
+            onObstacle={setObstacle}
           />
           <DrawGuard disabled={drawingDisabled} />
           <DrawShortcuts />
@@ -589,6 +594,9 @@ function MapWorkspace() {
             featureId={editingFeatureId}
             resultRun={resultRun}
             onSelect={focusFeature}
+            reshapeObstacle={
+              obstacle?.featureId === editingFeatureId ? obstacle.reason : null
+            }
             onClose={() => {
               setEditingFeatureId(null);
             }}
@@ -795,14 +803,32 @@ function GeometryEdit({
   featureId,
   selectionEpoch,
   disabled,
+  onObstacle,
 }: {
   display: DisplayModel;
   featureId: string | null;
   selectionEpoch: number;
   disabled: boolean;
+  /** Told why the feature cannot be reshaped, and null once that is over. */
+  onObstacle: (report: ObstacleReport | null) => void;
 }) {
-  useGeometryEdit({ display, featureId, selectionEpoch, disabled });
+  const reason = useGeometryEdit({
+    display,
+    featureId,
+    selectionEpoch,
+    disabled,
+  });
+  useEffect(() => {
+    onObstacle(
+      featureId === null || reason === null ? null : { featureId, reason },
+    );
+  }, [featureId, reason, onObstacle]);
   return null;
+}
+
+interface ObstacleReport {
+  featureId: string;
+  reason: ReshapeObstacle;
 }
 
 /**

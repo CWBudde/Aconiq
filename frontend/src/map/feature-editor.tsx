@@ -117,6 +117,7 @@ import {
 } from "@/model/source-review";
 import { MapPanel } from "./map-panel";
 import { TracedFromOrthophotoField } from "./traced-evidence";
+import type { ReshapeObstacle } from "./use-geometry-edit";
 import { useOrthophotoShown, useTracedEvidence } from "./use-traced-evidence";
 import { m } from "@/i18n/messages";
 
@@ -185,6 +186,24 @@ interface FeatureEditorProps {
    * directions, which replaces the one this panel was opened for.
    */
   onSelect?: (featureId: string) => void;
+  /**
+   * Why select mode, which is armed, cannot reshape this feature, or null. The
+   * click that shows no handles on the map is the one that opens this panel.
+   */
+  reshapeObstacle?: ReshapeObstacle | null;
+}
+
+function reshapeObstacleText(obstacle: ReshapeObstacle): string {
+  switch (obstacle) {
+    case "parts":
+      return m.msg_reshape_obstacle_parts();
+    case "hole":
+      return m.msg_reshape_obstacle_hole();
+    case "facade":
+      return m.msg_reshape_obstacle_facade();
+    case "refused":
+      return m.msg_reshape_obstacle_refused();
+  }
 }
 
 export function FeatureEditor({
@@ -192,6 +211,7 @@ export function FeatureEditor({
   onClose,
   resultRun = null,
   onSelect,
+  reshapeObstacle = null,
 }: FeatureEditorProps) {
   const feature = useModelStore((s) =>
     featureId ? s.getFeatureById(featureId) : undefined,
@@ -212,6 +232,7 @@ export function FeatureEditor({
       <ReceiverEditor
         receiverId={receiver.id}
         resultRun={resultRun}
+        reshapeObstacle={reshapeObstacle}
         onClose={onClose}
       />
     );
@@ -221,7 +242,11 @@ export function FeatureEditor({
 
   return (
     <EditorPanel title={featureKindLabel(feature.kind)} onClose={onClose}>
-      <IdentityFields id={feature.id} geometry={feature.geometry.type} />
+      <IdentityFields
+        id={feature.id}
+        geometry={feature.geometry.type}
+        reshapeObstacle={reshapeObstacle}
+      />
       <FeatureIssues featureId={feature.id} />
       <FeatureFields feature={feature} onSelect={onSelect} />
       <DeleteButton
@@ -239,10 +264,12 @@ export function FeatureEditor({
 function ReceiverEditor({
   receiverId,
   resultRun,
+  reshapeObstacle,
   onClose,
 }: {
   receiverId: string;
   resultRun: RunSummary | null;
+  reshapeObstacle: ReshapeObstacle | null;
   onClose: () => void;
 }) {
   const receiver = useModelStore((s) => s.getReceiverById(receiverId));
@@ -289,7 +316,11 @@ function ReceiverEditor({
 
   return (
     <EditorPanel title={m.label_receiver()} onClose={onClose}>
-      <IdentityFields id={receiver.id} geometry={receiver.geometry.type} />
+      <IdentityFields
+        id={receiver.id}
+        geometry={receiver.geometry.type}
+        reshapeObstacle={reshapeObstacle}
+      />
       <FeatureIssues featureId={receiver.id} />
       <div className="grid gap-1.5">
         <Label htmlFor="receiver-height" className="text-xs">
@@ -518,9 +549,11 @@ function focusableWithin(panel: HTMLElement): HTMLElement[] {
 function IdentityFields({
   id,
   geometry,
+  reshapeObstacle,
 }: {
   id: string;
   geometry: GeometryType | "Point";
+  reshapeObstacle: ReshapeObstacle | null;
 }) {
   return (
     <>
@@ -533,6 +566,14 @@ function IdentityFields({
           {m.label_geometry()}
         </Label>
         <p className="text-xs">{geometry}</p>
+        {/* The live region is there before its text, so that it is announced. */}
+        <div role="status">
+          {reshapeObstacle !== null ? (
+            <p className="mt-1 rounded-md border bg-muted/30 p-2 text-2xs leading-relaxed">
+              {reshapeObstacleText(reshapeObstacle)}
+            </p>
+          ) : null}
+        </div>
       </div>
     </>
   );

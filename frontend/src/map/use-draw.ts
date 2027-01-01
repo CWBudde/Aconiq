@@ -26,6 +26,17 @@ interface UseDrawOptions {
 
 type UseDrawReturn = DrawApi;
 
+/**
+ * Terra-draw's own rule takes only ids of 36 characters, the UUIDs the app gives
+ * to what is drawn in it, and so refused nearly every imported feature. The ids
+ * it makes itself, for handles and for shapes being drawn, stay UUIDs, so that
+ * they cannot meet one of the model's.
+ */
+const idStrategy = {
+  isValidId: (id: string | number) => typeof id === "string" && id !== "",
+  getId: () => crypto.randomUUID(),
+};
+
 /** "calc-area" reuses terra-draw's polygon mode but is tracked separately. */
 function terraModeFor(mode: DrawMode): string {
   return mode === "calc-area" ? "polygon" : mode;
@@ -61,6 +72,7 @@ export function useDraw(options: UseDrawOptions = {}): UseDrawReturn {
 
     const draw = new TerraDraw({
       adapter: new TerraDrawMapLibreGLAdapter({ map }),
+      idStrategy,
       modes: [
         new TerraDrawPointMode(),
         new TerraDrawLineStringMode(),
@@ -71,6 +83,9 @@ export function useDraw(options: UseDrawOptions = {}): UseDrawReturn {
             linestring: {
               feature: {
                 draggable: true,
+                // A ramp or a roundabout drawn as one way crosses itself, which
+                // validation only warns of. Without this no vertex of it moves.
+                selfIntersectable: true,
                 coordinates: {
                   midpoints: true,
                   draggable: true,
@@ -204,22 +219,29 @@ export function useDraw(options: UseDrawOptions = {}): UseDrawReturn {
     setActiveMode("static");
   }, []);
 
-  const addFeatures = useCallback((features: GeoJSON.Feature[]): boolean => {
-    const draw = drawRef.current;
-    if (!draw) return false;
-    try {
-      const results = draw.addFeatures(
-        features as Parameters<TerraDraw["addFeatures"]>[0],
-      );
-      // Terra-draw validates rather than throws, and a rejected feature leaves
-      // an id nothing holds — which `selectFeature` would then throw on. The
-      // caller checks this before selecting.
-      return results.every((result) => result.valid);
-    } catch (error) {
-      console.warn("useDraw: terra-draw rejected a feature", error);
-      return false;
-    }
-  }, []);
+  const addFeatures = useCallback(
+    (features: GeoJSON.Feature[]): boolean | undefined => {
+      const draw = drawRef.current;
+      if (!draw) return undefined;
+      try {
+        const results = draw.addFeatures(
+          features as Parameters<TerraDraw["addFeatures"]>[0],
+        );
+        // Terra-draw validates rather than throws, and a rejected feature leaves
+        // an id nothing holds — which `selectFeature` would then throw on. The
+        // caller checks this before selecting.
+        const rejected = results.filter((result) => !result.valid);
+        for (const { id, reason } of rejected) {
+          console.warn("useDraw: terra-draw rejected a feature", id, reason);
+        }
+        return rejected.length === 0;
+      } catch (error) {
+        console.warn("useDraw: terra-draw rejected a feature", error);
+        return false;
+      }
+    },
+    [],
+  );
 
   const selectFeature = useCallback((id: string) => {
     try {

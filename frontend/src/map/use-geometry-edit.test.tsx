@@ -1,0 +1,933 @@
+// Reshaping with the real terra-draw, its real MapLibre adapter and real
+// pointer events, over a stand-in for the map that only knows where a pixel is.
+//
+// `pages/map.test.tsx` covers the events with a stub of terra-draw. What the
+// library accepts, and what it hands back, a stub answers as it was written to:
+// one that took any id hid that the real one refused every imported feature.
+//
+// The metric half needs the kernel, for the projection and for what validation
+// says about facade links. Skipped, not failed, when it is not built:
+// `kernelSkipReason()` turns that into a failure under ACONIQ_REQUIRE_WASM,
+// which CI sets.
+
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { m } from "@/i18n/messages";
+import { useModelStore } from "@/model/model-store";
+import { modelToGeoJSON } from "@/model/to-geojson";
+import type {
+  Geometry,
+  ModelFeature,
+  ModelReceiver,
+  Position,
+} from "@/model/types";
+import { getNodeKernel, kernelSkipReason } from "@/wasm/kernel-node";
+import type { TransformRequest } from "@/wasm/types";
+import { DISPLAY_CRS, useDisplayModel } from "./display-model";
+import { DrawProvider } from "./draw-provider";
+import { FeatureEditor } from "./feature-editor";
+import { useDrawContext } from "./use-draw-context";
+import type { DrawApi } from "./use-draw-context";
+import { useGeometryEdit } from "./use-geometry-edit";
+import type { ReshapeObstacle } from "./use-geometry-edit";
+import { MapContext } from "./use-map";
+
+vi.mock(
+  "@/wasm/validation-kernel",
+  () => import("@/wasm/validation-kernel-node"),
+);
+vi.mock("@/api/backend", () => ({
+  backend: {
+    capabilities: { canReprojectForDisplay: true },
+    transformCoordinates: async (req: TransformRequest) => {
+      if (req.source_crs === "EPSG:4326") await wayBack.current;
+      return (await getNodeKernel()).transform(req);
+    },
+  },
+}));
+
+/** What a reshape waits for on its way into a metric model. */
+const wayBack = vi.hoisted(() => ({ current: Promise.resolve() }));
+
+const METRIC = "EPSG:25832";
+const skipReason = kernelSkipReason();
+const CRSES = skipReason === null ? [DISPLAY_CRS, METRIC] : [DISPLAY_CRS];
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** A footprint in metres, aligned to the axes as a surveyed one often is. */
+const E = 547000;
+const N = 5795000;
+const FOOTPRINT: Position[] = [
+  [E, N],
+  [E + 20, N],
+  [E + 20, N + 12],
+  [E + 8, N + 15],
+  [E, N + 12],
+  [E, N],
+];
+
+async function transform(
+  positions: readonly Position[],
+  source_crs: string,
+  target_crs: string,
+): Promise<Position[]> {
+  if (source_crs === target_crs) return [...positions];
+  const { coordinates } = await (
+    await getNodeKernel()
+  ).transform({ source_crs, target_crs, coordinates: positions.flat() });
+  return positions.map(
+    (_, i): Position => [
+      coordinates[2 * i] ?? NaN,
+      coordinates[2 * i + 1] ?? NaN,
+    ],
+  );
+}
+
+/** The footprint in degrees, with every decimal a projection gives. */
+const FOOTPRINT_DEG: Position[] = [
+  [9.689299534026746, 52.303329826132746],
+  [9.68959282993865, 52.30332811414951],
+  [9.689594505917125, 52.303435992248744],
+  [9.689418946835268, 52.30346398905552],
+  [9.689301209292537, 52.30343770423858],
+  [9.689299534026746, 52.303329826132746],
+];
+
+// --- The map ---------------------------------------------------------------
+
+const PX_PER_DEGREE = 1e6;
+const [WEST, SOUTH] = FOOTPRINT_DEG[0] as Position;
+
+const canvas = document.createElement("canvas");
+/** What the adapter drew last, per GeoJSON source of its own. */
+const drawn = new Map<string, GeoJSON.Feature[]>();
+
+/** All the adapter asks of a MapLibre map. */
+function fakeMap(): MapLibreMap {
+  const handler = () => ({
+    isEnabled: () => true,
+    enable: vi.fn(),
+    disable: vi.fn(),
+  });
+  const sources = new Map<string, unknown>();
+  return {
+    on: vi.fn(),
+    off: vi.fn(),
+    getCanvas: () => canvas,
+    getContainer: () => canvas,
+    dragPan: handler(),
+    dragRotate: handler(),
+    doubleClickZoom: handler(),
+    addSource: (id: string) =>
+      sources.set(id, {
+        setData: (data: GeoJSON.FeatureCollection) =>
+          drawn.set(id, data.features),
+      }),
+    getSource: (id: string) => sources.get(id),
+    removeSource: (id: string) => sources.delete(id),
+    addLayer: vi.fn(),
+    getLayer: vi.fn(),
+    removeLayer: vi.fn(),
+    project: ({ lng, lat }: { lng: number; lat: number }) => ({
+      x: (lng - WEST) * PX_PER_DEGREE,
+      y: (SOUTH - lat) * PX_PER_DEGREE,
+    }),
+    unproject: ({ x, y }: { x: number; y: number }) => ({
+      lng: WEST + x / PX_PER_DEGREE,
+      lat: SOUTH - y / PX_PER_DEGREE,
+    }),
+  } as unknown as MapLibreMap;
+}
+
+// --- The page --------------------------------------------------------------
+
+let draw: DrawApi;
+/** Every obstacle a render showed, null among them. */
+let shown: (ReshapeObstacle | null)[] = [];
+
+function Workspace({ id, disabled }: { id: string; disabled: boolean }) {
+  draw = useDrawContext();
+  const obstacle = useGeometryEdit({
+    display: useDisplayModel(),
+    featureId: id,
+    selectionEpoch: 0,
+    disabled,
+  });
+  shown.push(obstacle);
+  return (
+    <FeatureEditor
+      featureId={id}
+      onClose={vi.fn()}
+      reshapeObstacle={obstacle}
+    />
+  );
+}
+
+let setMap: (map: MapLibreMap | null) => void;
+
+function Page({ id, disabled }: { id: string; disabled: boolean }) {
+  const [map, set] = useState<MapLibreMap | null>(fakeMap);
+  setMap = set;
+  return (
+    <MapContext value={map}>
+      <DrawProvider onFinish={vi.fn()}>
+        <Workspace id={id} disabled={disabled} />
+      </DrawProvider>
+    </MapContext>
+  );
+}
+
+/** Long enough for a projection there and back, and the re-arming after it. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+}
+
+interface Loaded {
+  features?: ModelFeature[];
+  receivers?: ModelReceiver[];
+  crs: string;
+}
+
+/** The model with `id` selected and select mode armed. */
+async function open(
+  id: string,
+  { features = [], receivers = [], crs }: Loaded,
+  disabled = false,
+) {
+  useModelStore
+    .getState()
+    .loadModel({ features, receivers, calcArea: null, crs });
+  const view = render(<Page id={id} disabled={disabled} />);
+  act(() => {
+    draw.setMode("select");
+  });
+  await settle();
+  return view;
+}
+
+// --- The pointer -----------------------------------------------------------
+
+type Button = "left" | "right";
+
+function pointer(type: string, [lng, lat]: Position, button: Button = "left") {
+  const code = { left: 0, right: 2 }[button];
+  act(() => {
+    canvas.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: (lng - WEST) * PX_PER_DEGREE,
+        clientY: (SOUTH - lat) * PX_PER_DEGREE,
+        button: type === "pointermove" ? -1 : code,
+        isPrimary: true,
+        bubbles: true,
+      }),
+    );
+  });
+}
+
+function click(at: Position, button: Button = "left") {
+  pointer("pointerdown", at, button);
+  pointer("pointerup", at, button);
+}
+
+const along = (from: Position, to: Position, share: number): Position => [
+  from[0] + (to[0] - from[0]) * share,
+  from[1] + (to[1] - from[1]) * share,
+];
+
+function drag(from: Position, to: Position) {
+  // Over the handle first, as a hand does: terra-draw picks what to drag there.
+  pointer("pointermove", from);
+  pointer("pointerdown", from);
+  for (const share of [0.3, 0.6, 0.8, 1]) {
+    pointer("pointermove", along(from, to, share));
+  }
+  pointer("pointerup", to);
+}
+
+const offset = ([x, y]: Position, dx: number, dy: number): Position => [
+  x + dx,
+  y + dy,
+];
+
+// --- The model -------------------------------------------------------------
+
+const footprintIn = (crs: string) =>
+  crs === METRIC ? FOOTPRINT : FOOTPRINT_DEG;
+const corner = (i: number) => FOOTPRINT_DEG[i] as Position;
+
+const building = (
+  id: string,
+  coordinates: Position[][],
+  properties: Record<string, unknown> = {},
+): ModelFeature => ({
+  id,
+  kind: "building",
+  heightM: 9,
+  properties,
+  geometry: { type: "Polygon", coordinates },
+});
+const road = (id: string, coordinates: Position[]): ModelFeature => ({
+  id,
+  kind: "source",
+  sourceType: "line",
+  properties: { surface: "SMA", "osm:tags": { lanes: "2" } },
+  geometry: { type: "LineString", coordinates },
+});
+
+/** The list with `count` elements taken out at `at`. */
+const without = <T,>(list: readonly T[], at: number, count = 1): T[] =>
+  list.filter((_, i) => i < at || i >= at + count);
+
+const held = () => useModelStore.getState();
+const geometryOf = (id: string): Geometry => {
+  const found =
+    held().features.find((f) => f.id === id) ??
+    held().receivers.find((r) => r.id === id);
+  if (found === undefined) throw new Error(`no ${id} in the model`);
+  return found.geometry;
+};
+const ringOf = (id: string) =>
+  (geometryOf(id).coordinates as Position[][])[0] ?? [];
+
+/** Where a position of the model is, in degrees. */
+const inDegrees = async (position: Position, crs: string) => {
+  const [moved] = await transform([position], crs, DISPLAY_CRS);
+  if (moved === undefined) throw new Error("no position");
+  return moved;
+};
+
+async function expectAt(
+  position: Position | undefined,
+  at: Position,
+  crs: string,
+) {
+  const [x, y] = await inDegrees(position as Position, crs);
+  expect(x).toBeCloseTo(at[0], 8);
+  expect(y).toBeCloseTo(at[1], 8);
+}
+
+beforeEach(() => {
+  document.body.append(canvas);
+  drawn.clear();
+  shown = [];
+  wayBack.current = Promise.resolve();
+  held().reset();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const IDS = [
+  "osm-way-123",
+  "4711",
+  "0",
+  "way/123:4#a?b=c d",
+  "Gebäude Süd – Straße 7",
+  "3f8b2c1e-9a4d-4e0f-8b6a-1c2d3e4f5a6b",
+];
+
+describe.each(CRSES)("a model in %s", (crs) => {
+  it.each(IDS)("reshapes feature %s in one undo step", async (id) => {
+    const house = building(id, [footprintIn(crs)]);
+    await open(id, { features: [house], crs });
+
+    const to = offset(corner(3), 4e-5, 3e-5);
+    drag(corner(3), to);
+    await settle();
+
+    await expectAt(ringOf(id)[3], to, crs);
+    expect(held().features.map((f) => f.id)).toEqual([id]);
+
+    act(() => {
+      held().undo();
+    });
+    expect(held().features[0]).toBe(house);
+    expect(held().canUndo).toBe(false);
+  });
+
+  it.each(IDS)("moves receiver %s in one undo step", async (id) => {
+    const receiver: ModelReceiver = {
+      id,
+      heightM: 4,
+      properties: { bimschv16_area_category: "wohngebiet" },
+      geometry: { type: "Point", coordinates: footprintIn(crs)[1] as Position },
+    };
+    await open(id, { receivers: [receiver], crs });
+
+    const to = offset(corner(1), 4e-5, -3e-5);
+    drag(corner(1), to);
+    await settle();
+
+    await expectAt(geometryOf(id).coordinates as Position, to, crs);
+    expect({ ...held().receivers[0], geometry: null }).toEqual({
+      ...receiver,
+      geometry: null,
+    });
+
+    act(() => {
+      held().undo();
+    });
+    expect(held().receivers[0]).toBe(receiver);
+    expect(held().canUndo).toBe(false);
+  });
+
+  it("changes the geometry and no other property", async () => {
+    const tags = { "addr:street": "Weg", nested: { list: [1, "2"] } };
+    const house = building("osm-1", [footprintIn(crs)], tags);
+    await open("osm-1", { features: [house], crs });
+    drag(corner(3), offset(corner(3), 4e-5, 3e-5));
+    await settle();
+
+    const reshaped = held().features[0];
+    expect(reshaped?.geometry).not.toEqual(house.geometry);
+    expect({ ...reshaped, geometry: null }).toEqual({
+      ...house,
+      geometry: null,
+    });
+  });
+
+  describe("the vertices not touched", () => {
+    const id = "osm-way-5";
+    const before = footprintIn(crs);
+
+    beforeEach(async () => {
+      await open(id, { features: [building(id, [before])], crs });
+    });
+
+    it("stay exact when one is dragged", async () => {
+      const to = offset(corner(2), 3e-5, 4e-5);
+      drag(corner(2), to);
+      await settle();
+      const after = ringOf(id);
+      await expectAt(after[2], to, crs);
+      expect(without(after, 2)).toEqual(without(before, 2));
+    });
+
+    it("stay exact when the first one is dragged, and the ring stays closed", async () => {
+      const to = offset(corner(0), -3e-5, -4e-5);
+      drag(corner(0), to);
+      await settle();
+      const after = ringOf(id);
+      await expectAt(after[0], to, crs);
+      expect(after[5]).toEqual(after[0]);
+      expect(after.slice(1, 5)).toEqual(before.slice(1, 5));
+    });
+
+    it("stay exact when one is added, in the closing edge too", async () => {
+      click(along(corner(1), corner(2), 0.5));
+      await settle();
+      const added = ringOf(id);
+      expect(added).toHaveLength(7);
+      expect(without(added, 2)).toEqual(before);
+
+      click(along(corner(4), corner(5), 0.5));
+      await settle();
+      const again = ringOf(id);
+      expect(again).toHaveLength(8);
+      expect(without(again, 6)).toEqual(added);
+    });
+
+    it("stay exact when one is deleted", async () => {
+      click(corner(3), "right");
+      await settle();
+      expect(ringOf(id)).toEqual(without(before, 3));
+    });
+
+    it("stay exact when the first one is deleted", async () => {
+      click(corner(0), "right");
+      await settle();
+      expect(ringOf(id)).toEqual([...before.slice(1, 5), before[1]]);
+    });
+
+    it.each(["with", "without"])(
+      "stay exact over two drags, %s time for the first to be written",
+      async (pause) => {
+        drag(corner(2), offset(corner(2), 3e-5, 4e-5));
+        if (pause === "with") await settle();
+        const first = ringOf(id)[2];
+        const to = offset(corner(3), -2e-5, 5e-5);
+        drag(corner(3), to);
+        await settle();
+
+        const after = ringOf(id);
+        if (pause === "with") expect(after[2]).toEqual(first);
+        await expectAt(after[2], offset(corner(2), 3e-5, 4e-5), crs);
+        await expectAt(after[3], to, crs);
+        expect(without(after, 2, 2)).toEqual(without(before, 2, 2));
+      },
+    );
+
+    it("are none when the whole feature is moved", async () => {
+      const middle = along(corner(0), corner(2), 0.5);
+      drag(middle, offset(middle, 5e-5, 0));
+      await settle();
+      const after = ringOf(id);
+      expect(after).toHaveLength(6);
+      for (const [i, position] of after.entries()) {
+        await expectAt(position, offset(corner(i), 5e-5 * 0.7, 0), crs);
+      }
+    });
+  });
+
+  it("keeps the heights of a line, and its other vertices exact", async () => {
+    const before = footprintIn(crs)
+      .slice(0, 4)
+      .map((p, i) => [...p, 50.25 + i] as unknown as Position);
+    await open("way", { features: [road("way", before)], crs });
+
+    drag(corner(1), offset(corner(1), 4e-5, -4e-5));
+    await settle();
+    const after = geometryOf("way").coordinates as Position[];
+    expect(without(after, 1)).toEqual(without(before, 1));
+    expect(after[1]).not.toEqual(before[1]);
+    expect((after[1] as number[])[2]).toBe(51.25);
+  });
+
+  it("keeps what follows a height in the vertices not touched", async () => {
+    const before = footprintIn(crs)
+      .slice(0, 4)
+      .map((p, i) => [...p, 50 + i, 7.5, i] as unknown as Position);
+    await open("way", { features: [road("way", before)], crs });
+    drag(corner(1), offset(corner(1), 4e-5, -4e-5));
+    await settle();
+    const after = geometryOf("way").coordinates as Position[];
+    expect(without(after, 1)).toEqual(without(before, 1));
+  });
+
+  it("keeps every height when several changes are written at once", async () => {
+    // The first projection fails, so what it was to write goes with the next.
+    const before = footprintIn(crs)
+      .slice(0, 5)
+      .map((p, i) => [...p, 10 * (i + 1)] as unknown as Position);
+    const way = road("way", before);
+    way.properties = { centerline_elevations: [10, 20, 30, 40, 50] };
+    await open("way", { features: [way], crs });
+
+    wayBack.current = Promise.reject(new Error("no answer"));
+    wayBack.current.catch(() => {});
+    click(corner(1), "right");
+    await settle();
+    wayBack.current = Promise.resolve();
+    click(along(corner(3), corner(4), 0.5));
+    await settle();
+
+    const after = geometryOf("way").coordinates as Position[];
+    expect(without(after, 3)).toEqual(without(before, 1));
+    expect((after[3] as number[])[2]).toBeCloseTo(45, 3);
+    const listed = held().features[0]?.properties?.["centerline_elevations"];
+    expect(listed).toEqual(after.map((p) => (p as number[])[2]));
+  });
+
+  it("repairs a footprint that crosses itself", async () => {
+    const bow = [0, 2, 1, 4, 0].map((i) => footprintIn(crs)[i] as Position);
+    await open("bow", { features: [building("bow", [bow])], crs });
+    const to = offset(corner(0), -1e-5, 2e-4);
+    drag(corner(2), to);
+    await settle();
+    await expectAt(ringOf("bow")[1], to, crs);
+  });
+
+  it("reshapes a road that crosses itself", async () => {
+    // A ramp or a roundabout drawn as one way; validation only warns of it.
+    const loop = [0, 2, 1, 4].map((i) => footprintIn(crs)[i] as Position);
+    await open("ramp", { features: [road("ramp", loop)], crs });
+    const to = offset(corner(4), -4e-5, 4e-5);
+    drag(corner(4), to);
+    await settle();
+    await expectAt((geometryOf("ramp").coordinates as Position[])[3], to, crs);
+  });
+
+  it("warns that the directional lines of an imported road stayed", async () => {
+    const line = footprintIn(crs).slice(0, 2);
+    const way = road("osm-way-9", line);
+    way.properties = { rls19_directional_sources: [{ centerline: line }] };
+    await open("osm-way-9", { features: [way], crs });
+    const warning = () =>
+      screen.queryByText(m.msg_directional_lines_left_behind());
+    expect(warning()).toBeNull();
+
+    drag(corner(1), offset(corner(1), 4e-5, 3e-5));
+    await settle();
+    expect(warning()).not.toBeNull();
+    expect(held().features[0]?.properties).toEqual(way.properties);
+
+    act(() => {
+      held().undo();
+    });
+    await settle();
+    expect(warning()).toBeNull();
+  });
+
+  it("gives its own handles ids that are none of the model's", async () => {
+    await open("7", { features: [building("7", [footprintIn(crs)])], crs });
+    await waitFor(() => {
+      expect(drawn.get("td-point")?.length).toBeGreaterThan(5);
+    });
+    for (const handle of drawn.get("td-point") ?? []) {
+      expect(handle.id).toMatch(UUID);
+    }
+    expect(drawn.get("td-polygon")?.map((f) => f.id)).toEqual(["7"]);
+  });
+
+  describe("the note in the editor", () => {
+    const ring = footprintIn(crs);
+    const courtyard = [1, 2, 3, 1].map((i) =>
+      along(ring[0] as Position, ring[i] as Position, 0.5),
+    );
+    const note = () =>
+      [
+        m.msg_reshape_obstacle_parts(),
+        m.msg_reshape_obstacle_hole(),
+        m.msg_reshape_obstacle_facade(),
+        m.msg_reshape_obstacle_refused(),
+      ].filter((text) => screen.queryByText(text) !== null);
+
+    it("names a courtyard, until the tool or the selection changes", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const house = building("block", [ring, courtyard]);
+      const other = building("plain", [ring]);
+      const view = await open("block", { features: [house, other], crs });
+      expect(note()).toEqual([m.msg_reshape_obstacle_hole()]);
+      expect(
+        screen
+          .getByText(m.msg_reshape_obstacle_hole())
+          .closest('[role="status"]'),
+      ).not.toBeNull();
+      // Nothing was asked of terra-draw, and nothing of the feature changed.
+      expect(warn).not.toHaveBeenCalled();
+      expect(draw.getFeature("block")).toBeUndefined();
+      expect(held().features[0]).toBe(house);
+
+      view.rerender(<Page id="plain" disabled={false} />);
+      expect(note()).toEqual([]);
+      view.rerender(<Page id="block" disabled={false} />);
+      expect(note()).toEqual([m.msg_reshape_obstacle_hole()]);
+      act(() => {
+        draw.cancel();
+      });
+      expect(note()).toEqual([]);
+    });
+
+    it.each<Geometry>([
+      { type: "MultiPolygon", coordinates: [[ring]] },
+      { type: "MultiLineString", coordinates: [ring] },
+      { type: "MultiPoint", coordinates: ring },
+    ])("names the parts of a $type", async (geometry) => {
+      await open("m", { features: [{ ...road("m", []), geometry }], crs });
+      expect(note()).toEqual([m.msg_reshape_obstacle_parts()]);
+      expect(draw.getFeature("m")).toBeUndefined();
+    });
+
+    it("names the facade of a window and of a facade receiver", async () => {
+      // Neither's facade key nor a window's frame would follow the point, and
+      // validation would find nothing wrong with it.
+      const geometry = { type: "Point" as const, coordinates: corner(1) };
+      const facade = { building_ref: "b", part: 0, ring: 0, edge: 0 };
+      const view = await open("w", {
+        features: [
+          { id: "w", kind: "window", properties: { facade }, geometry },
+        ],
+        receivers: [
+          { id: "r", heightM: 4, properties: { facade }, geometry },
+          { id: "free", heightM: 4, properties: { facade: null }, geometry },
+        ],
+        crs: DISPLAY_CRS,
+      });
+      for (const id of ["w", "r"]) {
+        view.rerender(<Page id={id} disabled={false} />);
+        await settle();
+        expect(note()).toEqual([m.msg_reshape_obstacle_facade()]);
+        expect(draw.getFeature(id)).toBeUndefined();
+      }
+      view.rerender(<Page id="free" disabled={false} />);
+      await settle();
+      expect(note()).toEqual([]);
+      expect(draw.getFeature("free")).toBeDefined();
+    });
+
+    it("refuses an id that two features share", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const features = [ring, ring.map((p) => offset(p, 1e-4, 1e-4))].map((r) =>
+        building("twin", [r]),
+      );
+      await open("twin", { features, crs });
+      expect(note()).toEqual([m.msg_reshape_obstacle_refused()]);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("useGeometryEdit"),
+        "twin",
+      );
+      drag(corner(3), offset(corner(3), 4e-5, 3e-5));
+      await settle();
+      expect(held().features).toEqual(features);
+    });
+
+    it("names any other refusal, with terra-draw's reason on the console", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await open("open", {
+        features: [building("open", [ring.slice(0, 5)])],
+        crs,
+      });
+      expect(note()).toEqual([m.msg_reshape_obstacle_refused()]);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("useDraw"),
+        "open",
+        "Feature coordinates are not closed",
+      );
+    });
+
+    it("gives way to handles when the feature changes into one without a hole", async () => {
+      await open("block", {
+        features: [building("block", [ring, courtyard])],
+        crs,
+      });
+      act(() => {
+        held().updateFeature(building("block", [ring]));
+      });
+      await settle();
+      expect(note()).toEqual([]);
+      expect(draw.getFeature("block")).toBeDefined();
+    });
+
+    it("is not there where the map cannot project the model at all", async () => {
+      await open(
+        "block",
+        { features: [building("block", [ring, courtyard])], crs },
+        true,
+      );
+      expect(note()).toEqual([]);
+    });
+
+    it("never shows for a feature that can be edited", async () => {
+      await open("fine", { features: [building("fine", [ring])], crs });
+      drag(corner(2), offset(corner(2), 3e-5, 4e-5));
+      await settle();
+      // A basemap switch: the map goes, and another one comes a little later.
+      act(() => {
+        setMap(null);
+      });
+      act(() => {
+        held().updateFeature({
+          ...(held().features[0] as ModelFeature),
+          heightM: 7,
+        });
+      });
+      await settle();
+      act(() => {
+        draw.cancel();
+      });
+      act(() => {
+        draw.setMode("select");
+      });
+      await settle();
+      act(() => {
+        setMap(fakeMap());
+      });
+      await settle();
+      expect(draw.getFeature("fine")).toBeDefined();
+      expect(new Set(shown)).toEqual(new Set([null]));
+    });
+  });
+});
+
+it.skipIf(skipReason !== null)(
+  "does not write a reshape over an undo that came before its answer",
+  async () => {
+    const house = building("osm-1", [FOOTPRINT]);
+    await open("osm-1", { features: [house], crs: METRIC });
+    drag(corner(2), offset(corner(2), 3e-5, 4e-5));
+    await settle();
+
+    let answer = () => {};
+    wayBack.current = new Promise((resolve) => {
+      answer = resolve;
+    });
+    drag(corner(3), offset(corner(3), 3e-5, 4e-5));
+    act(() => {
+      held().undo();
+    });
+    answer();
+    await settle();
+    expect(held().features[0]).toBe(house);
+    expect(held().canUndo).toBe(false);
+  },
+);
+
+it.skipIf(skipReason !== null)(
+  "drops a reshape when another edit is undone before its answer",
+  async () => {
+    const house = building("osm-1", [FOOTPRINT]);
+    const other = road("other", FOOTPRINT.slice(0, 2));
+    await open("osm-1", { features: [house, other], crs: METRIC });
+    const renamed = { ...other, properties: { surface: "DSH-V" } };
+    const shape = () => draw.getFeature("osm-1")?.geometry;
+    const before = shape();
+
+    // Undone, and done again: the building's geometry is the same throughout.
+    for (const redo of [false, true]) {
+      act(() => {
+        held().updateFeature(renamed);
+      });
+      await settle();
+      let answer = () => {};
+      wayBack.current = new Promise((resolve) => {
+        answer = resolve;
+      });
+      drag(corner(3), offset(corner(3), 3e-5, 4e-5));
+      expect(shape()).not.toEqual(before);
+      act(() => {
+        held().undo();
+        if (redo) held().redo();
+      });
+      answer();
+      await settle();
+      expect(held().features[0]).toBe(house);
+      expect(held().features[1]).toBe(redo ? renamed : other);
+      expect(held().canRedo).toBe(!redo);
+      // The map shows the model's shape again, and takes the next drag.
+      expect(shape()).toEqual(before);
+    }
+    const to = offset(corner(3), 4e-5, 3e-5);
+    drag(corner(3), to);
+    await settle();
+    await expectAt(ringOf("osm-1")[3], to, METRIC);
+  },
+);
+
+it.skipIf(skipReason !== null)(
+  "takes back the first reshape of a session undone before its answer",
+  async () => {
+    // Nothing is on the undo stack yet, so no change of the model arms it anew.
+    const house = building("osm-1", [FOOTPRINT]);
+    await open("osm-1", { features: [house], crs: METRIC });
+    const before = draw.getFeature("osm-1")?.geometry;
+    drag(corner(3), offset(corner(3), 3e-5, 4e-5));
+    act(() => {
+      held().undo();
+    });
+    await settle();
+    expect(held().features[0]).toBe(house);
+    expect(draw.getFeature("osm-1")?.geometry).toEqual(before);
+  },
+);
+
+describe.skipIf(skipReason !== null).each(CRSES)(
+  "the facade links of an imported building in %s",
+  (crs) => {
+    const id = "DENI_0815";
+
+    /** The building with the receivers a facade run placed on it, one a storey. */
+    async function withFacadeReceivers(): Promise<ModelReceiver[]> {
+      const kernel = await getNodeKernel();
+      const placed = await kernel.facadeReceivers({
+        crs: METRIC,
+        model: modelToGeoJSON({
+          features: [building(id, [FOOTPRINT], { "building:levels": "1" })],
+          receivers: [],
+          calcArea: null,
+        }),
+        standard_id: "rls19-road",
+        buildings: [id],
+        spacing_m: 100,
+        allow_unconfirmed: true,
+      });
+      return Promise.all(
+        placed.receivers.map(async ({ facade, ...receiver }) => {
+          const [at, from, to] = await transform(
+            [[receiver.point.x, receiver.point.y], facade.from, facade.to],
+            METRIC,
+            crs,
+          );
+          return {
+            id: `edge-${String(facade.edge)}`,
+            heightM: receiver.height_m,
+            properties: {
+              placement_rule: receiver.placement_rule,
+              review_status: "confirmed",
+              facade: { ...facade, from, to },
+            },
+            geometry: { type: "Point", coordinates: at as Position },
+          };
+        }),
+      );
+    }
+
+    /** A window in the middle of an edge, keyed as the elevation view does it. */
+    async function windowOn(edge: number): Promise<ModelFeature> {
+      const { feature } = await (
+        await getNodeKernel()
+      ).placeWindow({
+        crs: METRIC,
+        model: modelToGeoJSON({
+          features: [building(id, [FOOTPRINT])],
+          receivers: [],
+          calcArea: null,
+        }),
+        window: {
+          id: `window-${String(edge)}`,
+          building_ref: id,
+          part: 0,
+          ring: 0,
+          edge,
+          window: { u_m: 4, sill_z_m: 1, width_m: 1, height_m: 1 },
+          sensitive: true,
+        },
+      });
+      const properties = feature.properties;
+      const facade = properties["facade"] as Record<string, Position>;
+      const [at, from, to] = await transform(
+        [
+          feature.geometry.coordinates as Position,
+          facade["from"] as Position,
+          facade["to"] as Position,
+        ],
+        METRIC,
+        crs,
+      );
+      return {
+        id: `window-${String(edge)}`,
+        kind: "window",
+        properties: { ...properties, facade: { ...facade, from, to } },
+        geometry: { type: "Point", coordinates: at as Position },
+      };
+    }
+
+    /** What the kernel reports as no longer on its facade. */
+    async function reported(): Promise<string[]> {
+      const { features, receivers } = held();
+      const kernel = await getNodeKernel();
+      const { report } = await kernel.validateModel(
+        modelToGeoJSON({ features, receivers, calcArea: null }),
+        crs,
+      );
+      return [...(report?.errors ?? []), ...(report?.warnings ?? [])]
+        .filter((finding) => finding.code.endsWith(".facade.moved"))
+        .map((finding) => finding.feature_id ?? "")
+        .sort();
+    }
+
+    it("stay valid but for the two edges a dragged corner ends", async () => {
+      const receivers = await withFacadeReceivers();
+      expect(receivers.map((r) => r.id)).toEqual(
+        [0, 1, 2, 3, 4].map((edge) => `edge-${String(edge)}`),
+      );
+      const house = building(id, [footprintIn(crs)]);
+      const windows = [await windowOn(0), await windowOn(2)];
+      const features = [house, ...windows];
+      await open(id, { features, receivers, crs });
+      expect(await reported()).toEqual([]);
+
+      drag(corner(3), offset(corner(3), 4e-5, 3e-5));
+      await settle();
+
+      expect(ringOf(id)[3]).not.toEqual(footprintIn(crs)[3]);
+      expect(await reported()).toEqual(["edge-2", "edge-3", "window-2"]);
+      // Nothing is moved along with the building.
+      expect(held().receivers).toBe(receivers);
+      expect(held().features.slice(1)).toEqual(windows);
+    });
+  },
+);

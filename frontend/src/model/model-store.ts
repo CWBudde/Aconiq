@@ -64,7 +64,12 @@ interface ModelState {
    * shape back a pixel at a time. The commands carry `geometry:<id>`, so the
    * stack merges a run of them into one step and `sealHistory` ends it.
    */
-  updateFeatureGeometry: (id: string, geometry: Geometry) => void;
+  updateFeatureGeometry: (
+    id: string,
+    geometry: Geometry,
+    /** Which vertex each one of a line was, for its height: `reshapedFeature`. */
+    origins?: readonly number[],
+  ) => void;
   removeFeature: (id: string) => void;
   /**
    * Replaces one feature by `replacements`, in its place in the list, as
@@ -78,6 +83,12 @@ interface ModelState {
 
   undo: () => void;
   redo: () => void;
+  /**
+   * Counts every undo and redo asked for. An edit that waits for an answer
+   * compares it: one made before an undo must not land after it, where it would
+   * clear the redo stack as well.
+   */
+  historyMoves: number;
   /**
    * Ends the current coalescing run, so the next edit is a new undo step even
    * when it carries the same key. Called by whoever knows a gesture finished.
@@ -327,6 +338,7 @@ export const useModelStore = create<ModelState>((set, get) => {
     dirty: false,
     canUndo: false,
     canRedo: false,
+    historyMoves: 0,
 
     // Not an undoable command and not a `dirty` edit: it declares what the
     // stored coordinates already were, rather than changing them.
@@ -431,10 +443,10 @@ export const useModelStore = create<ModelState>((set, get) => {
     // `undo` when it merges. Each step of a drag holds the geometry it
     // personally replaced, so only this first one holds the shape the drag
     // started from.
-    updateFeatureGeometry: (id, geometry) => {
+    updateFeatureGeometry: (id, geometry, origins) => {
       const previous = get().features.find((f) => f.id === id);
       if (!previous) return;
-      const next = reshapedFeature(previous, geometry);
+      const next = reshapedFeature(previous, geometry, origins);
       markLinesLeftBehind(next);
       commandStack.execute({
         description: `Reshape ${previous.kind} ${id}`,
@@ -521,10 +533,12 @@ export const useModelStore = create<ModelState>((set, get) => {
 
     undo: () => {
       commandStack.undo();
+      set((s) => ({ historyMoves: s.historyMoves + 1 }));
     },
 
     redo: () => {
       commandStack.redo();
+      set((s) => ({ historyMoves: s.historyMoves + 1 }));
     },
 
     sealHistory: () => {

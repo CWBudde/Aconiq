@@ -206,18 +206,27 @@ vi.mock("@/map/feature-editor", () => ({
   FeatureEditor: ({
     featureId,
     resultRun,
+    reshapeObstacle,
   }: {
     featureId: string | null;
     resultRun?: RunSummary | null;
-  }) =>
-    featureId === null ? null : (
+    reshapeObstacle?: string | null;
+  }) => {
+    if (reshapeObstacle)
+      obstaclesShown.add(`${String(featureId)}: ${reshapeObstacle}`);
+    return featureId === null ? null : (
       // The run is echoed, not rendered as a link: whether the editor offers
       // one, and for which ids, is `map/feature-editor.test.tsx`'s question.
       // The page's half is handing the editor the run its circles came from.
-      <div data-testid="feature-editor" data-result-run={resultRun?.id ?? ""}>
+      <div
+        data-testid="feature-editor"
+        data-result-run={resultRun?.id ?? ""}
+        data-reshape-obstacle={reshapeObstacle ?? ""}
+      >
         {featureId}
       </div>
-    ),
+    );
+  },
 }));
 // Renders only when it is open, which is the signal that a drawn shape
 // reached the page at all, and carries the geometry it was handed — the
@@ -423,6 +432,9 @@ const draw: {
   instance: DrawStub | null;
 } = { finish: null, instance: null };
 
+/** Every obstacle the editor was ever rendered with, and the feature it was on. */
+const obstaclesShown = new Set<string>();
+
 /** Which feature, and which result receiver, the `MapView` stub reports. */
 const mapClick = { featureId: "", resultReceiverId: "" };
 
@@ -455,6 +467,7 @@ describe("MapPage", () => {
   beforeEach(() => {
     draw.finish = null;
     draw.instance = null;
+    obstaclesShown.clear();
     mapClick.featureId = "";
     mapClick.resultReceiverId = "";
     drawnRun.current = null;
@@ -1199,9 +1212,45 @@ describe("MapPage", () => {
       expect(
         useModelStore.getState().features[0]?.geometry.coordinates,
       ).toEqual([
-        [9.73403713, 52.1, 5],
+        // The model's own again, and not the nine decimals terra-draw was given.
+        [9.734037130239646, 52.1, 5],
         [9.9, 52.3, 6],
       ]);
+    });
+
+    it("tells the editor why a feature cannot be reshaped, and about no other", async () => {
+      const block: ModelFeature = {
+        id: "block",
+        kind: "building",
+        heightM: 9,
+        geometry: {
+          type: "MultiPolygon",
+          coordinates: [[DRAWN_RING as [number, number][]]],
+        },
+      };
+      useModelStore.getState().loadModel({
+        features: [block, source],
+        receivers: [],
+        calcArea: null,
+      });
+      renderPageAt("/model?select=block");
+      const editor = () => screen.getByTestId("feature-editor");
+      expect(editor()).toHaveAttribute("data-reshape-obstacle", "");
+
+      armSelect();
+      await waitFor(() => {
+        expect(editor()).toHaveAttribute("data-reshape-obstacle", "parts");
+      });
+
+      mapClick.featureId = "src-1";
+      fireEvent.click(screen.getByRole("button", { name: "click-feature" }));
+      expect(editor()).toHaveTextContent("src-1");
+      expect(editor()).toHaveAttribute("data-reshape-obstacle", "");
+      await waitFor(() => {
+        expect(draw.instance?.selectFeature).toHaveBeenCalledWith("src-1");
+      });
+      // Not for one render either.
+      expect([...obstaclesShown]).toEqual(["block: parts"]);
     });
 
     it("commits every change, and a whole drag is one undo step", async () => {

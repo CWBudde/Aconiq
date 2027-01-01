@@ -50,11 +50,13 @@ export interface DrawApi {
    * Coordinates go in and come out in `DISPLAY_CRS` — terra-draw knows nothing
    * about the model's CRS.
    *
-   * Returns false when any feature was rejected, or when there is no terra-draw
-   * instance yet. Terra-draw *validates* rather than throws, so without this the
-   * caller would go on to select an id nothing holds.
+   * Returns false when any feature was rejected, with terra-draw's reason on the
+   * console, and undefined when there is no terra-draw instance, which is no
+   * verdict on the features: it comes with the map, see {@link instanceEpoch}.
+   * Terra-draw *validates* rather than throws, so without this the caller would
+   * go on to select an id nothing holds.
    */
-  addFeatures: (features: GeoJSON.Feature[]) => boolean;
+  addFeatures: (features: GeoJSON.Feature[]) => boolean | undefined;
   /** Arms select mode on a feature already added through {@link addFeatures}. */
   selectFeature: (id: string) => void;
   /** Takes features back out of terra-draw's store. Unknown ids are ignored. */

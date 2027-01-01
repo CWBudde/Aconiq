@@ -15,12 +15,16 @@ const PROP_ELEVATIONS = "centerline_elevations";
  * refuses both. Vertices that stay keep their height, a new one gets the height
  * between its neighbours, and a removed one takes its own with it.
  *
+ * `origins` names for each vertex the one of the line before that it is, moved
+ * or not, and -1 for an added one. Without it they are found by the best fit.
+ *
  * Heights that did not fit the line before are left alone: there is nothing to
  * tell which vertex they belong to.
  */
 export function reshapedFeature(
   previous: ModelFeature,
   geometry: Geometry,
+  origins?: readonly number[],
 ): ModelFeature {
   const next: ModelFeature = { ...previous, geometry };
   if (
@@ -31,16 +35,19 @@ export function reshapedFeature(
   }
   const before = previous.geometry.coordinates as Vertex[];
   const after = geometry.coordinates as Vertex[];
+  const from = origins ?? fittedOrigins(before, after);
 
   const z = heightsOf(before.map((position) => position[2]));
   if (z !== null) {
-    const carried = carryHeights(before, after, z);
+    const carried = carryHeights(after, z, from);
     next.geometry = {
       ...geometry,
       coordinates: after.map((p, i) => [
         p[0],
         p[1],
         carried[i] ?? 0,
+        // Nothing reads what may follow a height, and a save keeps it.
+        ...(p as readonly number[]).slice(3),
       ]) as unknown as Position[],
     };
   }
@@ -50,7 +57,7 @@ export function reshapedFeature(
   if (list !== null && list.length === before.length) {
     next.properties = {
       ...previous.properties,
-      [PROP_ELEVATIONS]: carryHeights(before, after, list),
+      [PROP_ELEVATIONS]: carryHeights(after, list, from),
     };
   }
   return next;
@@ -69,37 +76,60 @@ function heightsOf(values: readonly unknown[]): number[] | null {
     : null;
 }
 
+/** Each vertex's own height, and an added one's between its neighbours'. */
 function carryHeights(
-  before: readonly Vertex[],
   after: readonly Vertex[],
   heights: readonly number[],
+  from: readonly number[],
 ): number[] {
-  const added = after.length - before.length;
-  if (added === 0) return [...heights];
-  const at = changedAt(before, after);
-  if (added < 0) return heights.filter((_, i) => i < at || i >= at - added);
+  return after.map((_, i) => {
+    const own = heights[from[i] ?? -1];
+    if (own !== undefined) return own;
 
-  const left = heights[at - 1];
-  const right = heights[at];
-  // Distances along the new line, from the vertex before the added ones.
-  const along = [0];
-  for (let i = at; i <= at + added && i < after.length; i++) {
-    along.push((along.at(-1) ?? 0) + distance(after[i - 1], after[i]));
-  }
-  const total = along[added + 1] ?? 0;
-  const between = Array.from({ length: added }, (_, i) => {
+    const isOld = (at: number) => heights[from[at] ?? -1] !== undefined;
+    let first = i;
+    while (first >= 0 && !isOld(first)) first--;
+    let last = i;
+    while (last < after.length && !isOld(last)) last++;
+    const left = heights[from[first] ?? -1];
+    const right = heights[from[last] ?? -1];
     if (left === undefined || right === undefined) return left ?? right ?? 0;
-    const share = total > 0 ? (along[i + 1] ?? 0) / total : 0;
+    const total = lengthBetween(after, first, last);
+    const share = total > 0 ? lengthBetween(after, first, i) / total : 0;
     return left + (right - left) * share;
   });
-  return [...heights.slice(0, at), ...between, ...heights.slice(at)];
+}
+
+function lengthBetween(
+  line: readonly Vertex[],
+  first: number,
+  last: number,
+): number {
+  let length = 0;
+  for (let i = first + 1; i <= last; i++) {
+    length += distance(line[i - 1], line[i]);
+  }
+  return length;
+}
+
+/** The origins if one run of vertices was added or removed, or none was. */
+function fittedOrigins(
+  before: readonly Vertex[],
+  after: readonly Vertex[],
+): number[] {
+  const added = after.length - before.length;
+  const at = added === 0 ? after.length : changedAt(before, after);
+  return after.map((_, i) => {
+    if (i < at) return i;
+    return i < at + added ? -1 : i - added;
+  });
 }
 
 /**
  * Where the one run of added or removed vertices starts.
  *
- * By the best fit of all others and not by equality: over a metric model the
- * vertices that did not move come back from a projection, off by a rounding.
+ * By the best fit of all others and not by equality: vertices that did not move
+ * may come back from a projection, off by a rounding.
  */
 function changedAt(
   before: readonly Vertex[],
