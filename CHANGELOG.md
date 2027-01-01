@@ -375,6 +375,10 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- In a model in a metric CRS, a drag taken back with Ctrl+Z while it was still being converted no
+  longer returns with the next one. It did when a later drag of the same feature had failed: the
+  handles kept both, and the next drag wrote them into the model. Now the handles go back to the shape
+  the model holds.
 - The map says when a drag could not be converted into the CRS of a metric model, because the server
   was gone or a cancelled run took the browser's kernel with it. Such a drag was lost without a word.
   A notice beside the drawing tools now names each feature concerned and the reason, until it is

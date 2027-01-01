@@ -53,7 +53,9 @@
  * is no longer that object re-arms the session on the model's version and drops
  * a commit still on its way. Reference identity is exact here rather than approximate:
  * the remembered object is read back out of the store, and undo restores the
- * distinct object it captured.
+ * distinct object it captured. An undo or a redo also takes out the drags still on
+ * their way, which changes no geometry; a session whose copy holds one of them is
+ * armed again too, whatever became of the later drags it holds (`isCurrent`).
  *
  * **A vertex the user did not touch is written back as the model had it.**
  * Terra-draw's copy is rounded, and over a metric model projected besides; see
@@ -65,12 +67,13 @@ import { ValidateNotSelfIntersecting } from "terra-draw";
 import { useModelStore } from "@/model/model-store";
 import type { Geometry, ModelFeature, ModelReceiver } from "@/model/types";
 import {
+  isCurrent,
   lastQueued,
   queueReshape,
   storedGeometry,
   writeReshape,
 } from "./reshape-queue";
-import type { Reshape, Reshaped } from "./reshape-queue";
+import type { Reshaped } from "./reshape-queue";
 import { originsFollowing, originsOf } from "./vertex-origins";
 import { DISPLAY_CRS } from "./display-model";
 import type { DisplayModel } from "./display-model";
@@ -177,8 +180,6 @@ interface EditSession extends Reshaped {
   drawn: string;
   /** The latest display-CRS geometry, held for the single deferred commit. */
   pending: Geometry | null;
-  /** The last drag that was sent on its way: terra-draw's copy contains it. */
-  last: Reshape | null;
 }
 
 export interface GeometryEditOptions {
@@ -271,7 +272,7 @@ export function useGeometryEdit({
    * reason (`reshape-failure-notice.tsx`). The handles stay where the user left
    * them, and the model's old shape shows below them. The next drag of the
    * feature writes both; without one, the dragged shape is gone when the
-   * selection changes.
+   * selection changes, or an undo takes back a drag before it.
    */
   const endGesture = useCallback(
     (session: EditSession) => {
@@ -280,7 +281,7 @@ export function useGeometryEdit({
       if (pending === null) {
         sealHistory();
       } else if (useModelStore.getState().crs === sessionCRS) {
-        session.last = queueReshape(session, pending, sessionCRS);
+        queueReshape(session, pending, sessionCRS);
       }
     },
     [sealHistory],
@@ -359,10 +360,10 @@ export function useGeometryEdit({
     const held = session ?? unarmedRef.current;
     if (!held) return;
     const current = storedGeometry(held.id, held.receiver);
-    const known = session?.written.geometry ?? unarmedRef.current?.geometry;
     // Gone from the model entirely, which ends the session by `selecting`.
     if (current === null) return;
-    if (current === known && session?.last?.dropped !== true) return;
+    if (session ? isCurrent(session) : current === unarmedRef.current?.geometry)
+      return;
     // Anything still held is measured against a shape the model no longer has,
     // so it is dropped rather than landed: committing it on the way out would
     // undo the undo that got us here.
@@ -501,7 +502,6 @@ export function useGeometryEdit({
       drawn,
       origins,
       pending: null,
-      last: queued ?? null,
       written: queued?.written ?? { geometry: stored, ids: origins.ids },
     };
     selectFeature(featureId);

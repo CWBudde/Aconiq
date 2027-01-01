@@ -41,6 +41,12 @@ interface Written {
   geometry: Geometry;
   /** The vertices of it, by their number in {@link VertexOrigins}. */
   ids: readonly number[];
+  /**
+   * An undo, a redo or a change of the CRS took out a drag on its way. Whatever
+   * was made over these writes may contain that one, so none of it lands, and
+   * terra-draw's copy is as stale as against another geometry.
+   */
+  dropped?: true;
 }
 
 /** A feature in terra-draw's hands, and what the model holds of it. */
@@ -59,8 +65,6 @@ export interface Reshape extends Reshaped {
   shape: Geometry;
   /** The same in the model's CRS, once the projection has answered. */
   projected: Geometry | null;
-  /** Taken out by an undo, a redo or a change of the CRS. */
-  dropped: boolean;
   /** A later one, which holds this shape too, has failed: what there is to say. */
   superseded: boolean;
 }
@@ -117,13 +121,15 @@ export function storedGeometry(id: string, receiver: boolean): Geometry | null {
   return stored(id, receiver)?.geometry ?? null;
 }
 
-const isCurrent = ({ id, receiver, written }: Reshaped) =>
-  storedGeometry(id, receiver) === written.geometry;
+/** Whether terra-draw's copy still is the model's shape and drags made over it. */
+export const isCurrent = ({ id, receiver, written }: Reshaped) =>
+  written.dropped !== true && storedGeometry(id, receiver) === written.geometry;
 
 /** Writes `geometry`, terra-draw's copy in the model's CRS, into the model. */
 export function writeReshape(reshaped: Reshaped, geometry: Geometry): void {
   const { id, receiver, origins, written } = reshaped;
-  // The shape was made over one that another edit has replaced, or removed.
+  // The shape was made over one that another edit has replaced, or removed, or
+  // contains a drag that was taken back.
   if (!isCurrent(reshaped)) return;
 
   const next = withUntouchedVertices(origins, geometry);
@@ -151,7 +157,7 @@ export function queueReshape(
   { id, receiver, origins, written }: Reshaped,
   shape: Geometry,
   crs: string,
-): Reshape {
+): void {
   const reshape: Reshape = {
     id,
     receiver,
@@ -159,7 +165,6 @@ export function queueReshape(
     written,
     shape,
     projected: null,
-    dropped: false,
     superseded: false,
   };
   setQueue([...queue, reshape]);
@@ -189,7 +194,6 @@ export function queueReshape(
       writeAnswered();
     },
   );
-  return reshape;
 }
 
 function reportFailure(
@@ -256,7 +260,7 @@ useModelStore.subscribe((now, before) => {
   // it would take the redo of that away; so the drag counts as undone with it.
   // What is projected for a CRS the model has left must not be written either.
   if (now.historyMoves !== before.historyMoves || now.crs !== before.crs) {
-    for (const reshape of queue) reshape.dropped = true;
+    for (const { written } of queue) written.dropped = true;
     setQueue([]);
     return;
   }

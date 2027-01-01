@@ -1414,6 +1414,136 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
     expect(copyOf("A")).toEqual(before);
   });
 
+  describe("an undo of a drag the handles hold with a later one", () => {
+    const fail = async (i: number) => {
+      asked.list[i]?.fail();
+      await settle();
+    };
+    const undo = async () => {
+      act(() => {
+        held().undo();
+      });
+      await settle();
+    };
+    /** The next drag of A lands, and nothing but it. */
+    async function expectOnlyTheNext() {
+      const to = by(corner(1), 3e-5, -4e-5);
+      await dragged("A", corner(1), to);
+      for (const { answer: release } of asked.list) release();
+      await settle();
+      await expectAt(ringOf("A")[1], to, METRIC);
+      expect(without(ringOf("A"), 1)).toEqual(without(FOOTPRINT, 1));
+      expectSteps("A");
+    }
+
+    it.each<[string, number, (number | "undo")[]]>([
+      ["the later one has failed", 2, [1, "undo"]],
+      ["the later one fails afterwards", 2, ["undo", 1]],
+      ["the earlier one has failed", 2, [0, "undo"]],
+      ["the last of three has failed", 3, [2, "undo"]],
+      ["the last two of three have failed", 3, [2, 1, "undo"]],
+      ["the first and the last of three have failed", 3, [0, 2, "undo"]],
+    ])("takes both off the map when %s", async (_, count, events) => {
+      const before = copyOf("A");
+      for (let i = 0; i < count; i++) await dragged("A", corner(i + 2));
+      for (const event of events) {
+        if (event === "undo") await undo();
+        else await fail(event);
+      }
+      expect(copyOf("A")).toEqual(before);
+      expect(held().features).toBe(houses);
+      await expectOnlyTheNext();
+    });
+
+    it("takes both off the map when the earlier one was answered and waits for another feature", async () => {
+      await select("B");
+      await dragged("B", cornerB(3));
+      await select("A");
+      const before = copyOf("A");
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await answer(1);
+      await fail(2);
+      expect(held().features).toBe(houses);
+      await undo();
+      expect(copyOf("A")).toEqual(before);
+      await expectOnlyTheNext();
+    });
+
+    it("takes both off the map when a redo drops the earlier one", async () => {
+      const renamed = { ...houses[1], heightM: 5 } as ModelFeature;
+      act(() => {
+        held().updateFeature(renamed);
+        held().undo();
+      });
+      await settle();
+      const before = copyOf("A");
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(1);
+      act(() => {
+        held().redo();
+      });
+      await settle();
+      expect(copyOf("A")).toEqual(before);
+      const to = await dragged("A", corner(3));
+      await answer(2);
+      await expectAt(ringOf("A")[3], to, METRIC);
+      expect(without(ringOf("A"), 3)).toEqual(without(FOOTPRINT, 3));
+    });
+
+    it("leaves the drag under the pointer, over the model's shape", async () => {
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(1);
+      const to = by(corner(1), 3e-5, -4e-5);
+      const copy = copyOf("A");
+      grab(corner(1), to);
+      expect(copyOf("A")).not.toEqual(copy);
+      await undo();
+      drop(corner(1), to);
+      await settle();
+      expect(asked.list).toHaveLength(3);
+      for (const i of [0, 2]) await answer(i);
+      await expectAt(ringOf("A")[1], to, METRIC);
+      expect(without(ringOf("A"), 1)).toEqual(without(FOOTPRINT, 1));
+      expectSteps("A");
+    });
+
+    it("takes the earlier one off the map after the feature was selected anew", async () => {
+      const before = copyOf("A");
+      await dragged("A", corner(2));
+      const first = copyOf("A");
+      await dragged("A", corner(3));
+      await fail(1);
+      await select("B");
+      await select("A");
+      // The failed one went with the selection, the one on its way did not.
+      expect(copyOf("A")).toEqual(first);
+      await undo();
+      expect(copyOf("A")).toEqual(before);
+      await expectOnlyTheNext();
+    });
+
+    it("keeps a failed one with nothing on its way, whose next drag writes both", async () => {
+      await select("B");
+      await dragged("B", cornerB(3));
+      await select("A");
+      await dragged("A", corner(3));
+      await fail(1);
+      const after = copyOf("A");
+      // B's is what the undo takes back.
+      await undo();
+      expect(copyOf("A")).toEqual(after);
+      await dragged("A", corner(2));
+      await answer(2);
+      await expectAt(ringOf("A")[2], by(corner(2)), METRIC);
+      await expectAt(ringOf("A")[3], by(corner(3)), METRIC);
+      expect(ringOf("B")).toEqual(FOOTPRINT_B);
+      expectSteps("A");
+    });
+  });
+
   it.each(["A", "B"])(
     "drops what an undo finds on its way, with %s under the pointer",
     async (id) => {
@@ -1841,6 +1971,21 @@ describe.skipIf(skipReason !== null)("drags not yet answered", () => {
       act(drop);
       await settle();
       await fail(1);
+      expect(lines()).toEqual([]);
+    });
+
+    it("is still named when an undo takes back the one before it", async () => {
+      await dragged("A", corner(2));
+      await dragged("A", corner(3));
+      await fail(1);
+      act(() => {
+        held().undo();
+      });
+      await settle();
+      expect(ringOf("A")).toEqual(FOOTPRINT);
+      expect(lines()).toEqual([said("A")]);
+      await dragged("A", corner(1), by(corner(1), 3e-5, -4e-5));
+      await answer(2);
       expect(lines()).toEqual([]);
     });
 
