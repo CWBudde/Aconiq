@@ -38,7 +38,6 @@ import { Switch } from "@/ui/components/switch";
 import { useModelStore } from "@/model/model-store";
 import { useModelValidation } from "@/model/use-model-validation";
 import type {
-  FeatureKind,
   GeometryType,
   ModelFeature,
   SourceType,
@@ -115,6 +114,7 @@ import {
   withSourceReviewStatus,
   type SourceReviewStatus,
 } from "@/model/source-review";
+import { kindLabel } from "./kind-label";
 import { MapPanel } from "./map-panel";
 import { TracedFromOrthophotoField } from "./traced-evidence";
 import type { ReshapeNote } from "./use-geometry-edit";
@@ -127,21 +127,6 @@ import { m } from "@/i18n/messages";
 // the rest of the app and left this editor in English until a full reload.
 // `draw-toolbar.tsx` has the pattern these follow, and it is also why every
 // field table below holds a label *function* rather than a string.
-function featureKindLabel(kind: FeatureKind): string {
-  switch (kind) {
-    case "source":
-      return m.option_source();
-    case "building":
-      return m.option_building();
-    case "barrier":
-      return m.option_barrier();
-    case "ground-zone":
-      return m.option_ground_zone();
-    case "window":
-      return m.option_window();
-  }
-}
-
 function vehicleClassLabel(
   vehicleClass: "pkw" | "lkw1" | "lkw2" | "krad",
 ): string {
@@ -244,7 +229,7 @@ export function FeatureEditor({
   if (!feature) return null;
 
   return (
-    <EditorPanel title={featureKindLabel(feature.kind)} onClose={onClose}>
+    <EditorPanel title={kindLabel(feature.kind)} onClose={onClose}>
       <IdentityFields
         id={feature.id}
         geometry={feature.geometry.type}
@@ -255,7 +240,7 @@ export function FeatureEditor({
       <DeleteButton
         title={m.confirm_delete_feature_title()}
         description={m.confirm_delete_feature_desc({
-          kind: featureKindLabel(feature.kind),
+          kind: kindLabel(feature.kind),
           id: feature.id,
         })}
         onDelete={handleDelete}
