@@ -1,6 +1,7 @@
 // A Worker for the tests of what becomes of a kernel, and not of what it
 // computes. jsdom has none; put it there with `vi.stubGlobal("Worker", ...)`.
 
+import { KernelLoadErrorName, namedError } from "./kernel-client";
 import type { KernelWorkerEvent, KernelWorkerPort } from "./kernel-client";
 import type { KernelCall, WorkerMessage } from "./protocol";
 
@@ -10,6 +11,13 @@ const READY: WorkerMessage = {
   standards: "[]",
   defaultConfig: "{}",
 };
+
+/** The error of a kernel that could not be loaded, as `getKernel()` has it. */
+export const kernelNotLoaded = () =>
+  namedError(
+    KernelLoadErrorName,
+    "Failed to load x. Run `just wasm-build` to generate the WASM kernel.",
+  );
 
 /** Loads or does not, as {@link loads} says, and answers no call. */
 export class FakeKernelWorker implements KernelWorkerPort {

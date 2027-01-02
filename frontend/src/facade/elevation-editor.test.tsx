@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { m } from "@/i18n/messages";
+import { kernelNotLoaded } from "@/wasm/kernel-worker-testing";
 import { getLocale, overwriteGetLocale } from "@/i18n/runtime";
 import { resetComputeModelCacheForTests } from "@/model/compute-crs";
 import { useModelStore } from "@/model/model-store";
@@ -32,7 +33,7 @@ const kernel = vi.hoisted(() => {
   const value: {
     placed: PlaceWindowRequest[];
     rectified: PhotoTransform[];
-    refuse: string | null;
+    refuse: string | Error | null;
     holdRectify: boolean;
     /** When set, every answer waits for it: a placement held in flight. */
     gate: Promise<void> | null;
@@ -46,12 +47,17 @@ const kernel = vi.hoisted(() => {
   return value;
 });
 
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     placeWindow: (req: PlaceWindowRequest): Promise<PlaceWindowResponse> => {
       kernel.placed.push(req);
       if (kernel.refuse !== null) {
-        return Promise.reject(new Error(kernel.refuse));
+        return Promise.reject(
+          kernel.refuse instanceof Error
+            ? kernel.refuse
+            : new Error(kernel.refuse),
+        );
       }
       const answer: PlaceWindowResponse = {
         feature: {
@@ -90,6 +96,7 @@ vi.mock("@/api/backend", () => ({
       kernel.rectified.push(req);
       // A rectification still on its way, for as long as the test needs.
       if (kernel.holdRectify) return new Promise<never>(() => undefined);
+      if (kernel.refuse instanceof Error) return Promise.reject(kernel.refuse);
       return Promise.resolve({
         matrix: [0.01, 0, 0, 0, -0.01, 9, 0, 0, 1],
         inverse: [100, 0, 0, 0, -100, 900, 0, 0, 1],
@@ -564,6 +571,17 @@ describe("ElevationEditor", () => {
     expect(stored("w1")?.properties?.window).toEqual(bedroomFrame);
   });
 
+  it("says in plain words when the kernel could not be loaded", async () => {
+    kernel.refuse = kernelNotLoaded();
+    renderEditor();
+    const w1 = screen.getByRole("button", { name: /^Window w1/ });
+    w1.focus();
+    fireEvent.keyDown(w1, { key: "ArrowRight" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      m.msg_window_place_failed({ error: m.error_kernel_not_loaded() }),
+    );
+  });
+
   it("edits the selected window from its form", async () => {
     renderEditor();
     // jsdom does not move focus onto an SVG element; the event is what the
@@ -769,6 +787,19 @@ describe("ElevationEditor", () => {
         kind: "site-photo",
         transform: kernel.rectified[0],
       });
+    });
+
+    it("says in plain words when the kernel could not be loaded, and can be tried again", async () => {
+      renderEditor();
+      choosePhoto();
+      kernel.refuse = kernelNotLoaded();
+      await clickCorners({ drawn: false });
+      const said = m.msg_photo_failed({ error: m.error_kernel_not_loaded() });
+      expect(await screen.findByText(said)).toBeVisible();
+
+      kernel.refuse = null;
+      await clickCorners();
+      expect(screen.queryByText(said)).toBeNull();
     });
 
     it("rectifies the next photo after one abandoned while its rectification was on its way", async () => {

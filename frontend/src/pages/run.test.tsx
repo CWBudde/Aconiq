@@ -155,7 +155,8 @@ vi.mock("@/wasm/validation-kernel", async () => {
   };
 });
 
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     reviewSources: (req: ReviewSourcesRequest) => {
       state.reviewRequests.push(req);

@@ -15,6 +15,7 @@ import { Input } from "@/ui/components/input";
 import { Label } from "@/ui/components/label";
 import { Switch } from "@/ui/components/switch";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
+import { failureText } from "@/ui/failure-text";
 import type {
   ElevationWindow,
   FacadeElevation,
@@ -296,7 +297,7 @@ export function ElevationEditor({
       if (token !== photoToken.current) return;
       setPhotoError(
         m.msg_photo_failed({
-          error: err instanceof Error ? err.message : String(err),
+          error: failureText(err),
         }),
       );
       // Corners a window recorded that no longer solve are clicked again.
@@ -417,7 +418,7 @@ export function ElevationEditor({
       setPending(null);
       setError(
         m.msg_window_place_failed({
-          error: err instanceof Error ? err.message : String(err),
+          error: failureText(err),
         }),
       );
       return false;

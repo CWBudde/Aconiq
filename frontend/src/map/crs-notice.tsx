@@ -1,5 +1,6 @@
 import { MapPanel } from "./map-panel";
 import type { DisplayModel } from "./display-model";
+import { failureText } from "@/ui/failure-text";
 import { m } from "@/i18n/messages";
 
 /**
@@ -60,7 +61,7 @@ function noticeText(model: DisplayModel): string {
     case "failed":
       return m.msg_map_crs_failed({
         crs: model.sourceCRS,
-        reason: model.error.message,
+        reason: failureText(model.error),
       });
   }
 }

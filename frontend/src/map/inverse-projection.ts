@@ -27,10 +27,11 @@
  */
 
 import { isServerUnreachable } from "@/api/api-error";
-import { backend, isKernelLoadFailure, isRunCancelled } from "@/api/backend";
+import { backend, isRunCancelled } from "@/api/backend";
 import { projectGeometry } from "@/model/compute-crs";
 import { useModelStore } from "@/model/model-store";
 import type { Geometry } from "@/model/types";
+import { failureText } from "@/ui/failure-text";
 import { DISPLAY_CRS } from "./display-model";
 import { m } from "@/i18n/messages";
 
@@ -71,6 +72,5 @@ export function projectIntoModel(
 export function projectionFailureReason(error: Error): string {
   if (isServerUnreachable(error)) return m.error_server_unreachable();
   if (isRunCancelled(error)) return m.error_projection_cancelled();
-  if (isKernelLoadFailure(error)) return m.error_kernel_not_loaded();
-  return error.message;
+  return failureText(error);
 }

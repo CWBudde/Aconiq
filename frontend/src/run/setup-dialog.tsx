@@ -29,6 +29,7 @@ import {
 } from "@/ui/components/select";
 import { Label } from "@/ui/components/label";
 import { Callout } from "@/ui/callout";
+import { failureText } from "@/ui/failure-text";
 import { LoadingLine } from "@/ui/loading-line";
 import { ModelUncheckedCallout } from "@/ui/model-check-status";
 import { SectionHeading } from "@/ui/page-header";
@@ -113,7 +114,7 @@ function RunCreateError({ error }: { error: Error }) {
         optInRequired ? m.msg_experimental_opt_in_required_error() : undefined
       }
     >
-      <p>{error.message}</p>
+      <p>{failureText(error)}</p>
       {apiError?.hint !== undefined ? <p>{apiError.hint}</p> : null}
     </Callout>
   );
@@ -549,7 +550,7 @@ function RunSetupForm({
         </div>
       ) : error ? (
         <Callout variant="destructive" icon={AlertCircle}>
-          {m.msg_api_error_standards()}
+          {failureText(error, m.msg_api_error_standards())}
         </Callout>
       ) : createRun.isError && !createRun.cancelled ? (
         <RunCreateError error={createRun.error} />

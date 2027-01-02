@@ -375,6 +375,11 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- A calculation kernel that could not be loaded is named in the interface's language in the run dialog,
+  on the project page and on the map, and where a road is split, contours are traced, a facade is opened,
+  a window or a photo is placed in it, or a terrain is imported. These showed an English text for
+  developers, and the run dialog's list of standards asked in browser mode whether the API server was
+  running.
 - "Retry" after a check of the model that failed is no longer answered by an attempt that began before
   the click. The run dialog loads the checking kernel for its preview of the grid too; while that
   attempt was still failing, the click was answered with its failure, and in browser mode the run stayed
