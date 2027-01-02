@@ -1848,7 +1848,7 @@ before the pages they protect are cut apart.
       they run. **Terra-draw's copy is its own**: an undo or any other outside write leaves it
       stale, so a session re-arms when the store's geometry object is no longer the one it wrote,
       and on `DrawApi.instanceEpoch`, because a basemap switch rebuilds the instance and empties its
-      store. **One inverse transform, two callers** (`map/use-inverse-projection.ts`), so the map
+      store. **One inverse transform, two callers** (`map/inverse-projection.ts`), so the map
       still has exactly one place where a coordinate travels into the model. Left out: `Multi*`
       geometry is refused rather than silently reduced to its first ring.
 - [x] **Editor completeness**: the array-valued `schall03_operations` and `schall03_track_features`
@@ -1999,7 +1999,7 @@ before the pages they protect are cut apart.
       basemap would hide.
       No proj4 was added and projection stays `aconiq.transform`'s, so the frontend cannot place a
       model where `aconiq run` would not — including the one direction that writes,
-      `use-draw-projection.ts`'s inverse 4326 → `store.crs` transform on the draw-finish path. That
+      `map/drawn-shape.ts`'s inverse 4326 → `store.crs` transform on the draw-finish path. That
       path is the single deliberate exception to "a projection _of_ the model, never a source _for_
       it"; anything else on the map side that wants to write a coordinate is a second exception and
       needs arguing for. Drawing is gated on `backend.capabilities.canReprojectForDisplay`, not on
@@ -2020,7 +2020,7 @@ before the pages they protect are cut apart.
       controls that set the page's `editingFeatureId`. Two constraints stay live. **The typed
       numbers are read as the store's own CRS and written into the store untouched, and no transform
       may be added to that path** — that is why it is no second exception to "a projection _of_ the
-      model, never a source _for_ it"; `use-draw-projection.ts` needs its inverse only because
+      model, never a source _for_ it"; `map/drawn-shape.ts` needs its inverse only because
       terra-draw emits 4326 whatever the model holds. And the coordinate control must **not** take
       the `drawingDisabled` gate the drawing tools take: every reason that gate fires is a reason
       terra-draw's 4326 output could not be moved into the model's CRS, and on such a model typing is
@@ -2334,14 +2334,23 @@ before the pages they protect are cut apart.
 - [x] **Every page says that a drag was lost** (#210), in the header and the run dialog. Both read the one
       list of failures, now in `model/reshapes-on-their-way.ts`; a run may still start over the old shape,
       and neither its log nor its provenance says so.
-- [ ] A newly drawn shape whose projection is pending or has failed is known to the map page only. Leaving
-      the page loses it, and its notice, while the header can say "saved". Closing the tab does not warn.
-- [ ] At 360 px the header is wider than the window in German with unsaved changes (401 px), and in both
-      languages after a failed save, so the page scrolls sideways. #210 lets it wrap only for a lost drag.
+- [x] **A newly drawn shape outlives a visit to the map** (#211), on its way, waiting for its details or
+      lost: `model/drawn-shape.ts` holds the one there is, and closing the tab warns of it. A save and a
+      run do not wait for it, nor for a calculation area on its way. Another model or CRS drops it.
+- [x] The header wraps where its content does not fit (#211), so it no longer makes the page scroll.
+- [ ] Some ways are left to lose a drawn shape without a word. A server that answers only after the start
+      loads the project's model over one that waits, because it does not count as unsaved work. Ctrl+Z
+      while a calculation area is on its way takes back the step before it. A shape that lands while
+      coordinates are being typed takes over their dialog, and the typed ones are gone.
+- [ ] At 360 px the tabs of the import page are about 120 px wider than the window.
+- [ ] `e2e/validation.spec.ts`, "browser mode says so, starts no run, and recovers on a retry", failed once
+      under heavy load (#211): Start stayed disabled for 30 s after the retry. It passed 45 times alone.
+      Find out whether the retry can hang.
 - [ ] A kernel that cannot be loaded shows its English developer message ("Run `just wasm-build`") in the
       run dialog, on the project page and on the map, and the list of standards asks for an API server.
 - [ ] A projection request that is never answered holds up every drag after it, and since #209 a save
-      and a run too, until the drag is taken back on the map.
+      and a run too, until the drag is taken back on the map. For a drawn shape it pauses the draw tools,
+      since #211 also after the map was left and opened again.
 - [ ] Splitting a road, or placing a window in the facade view, while a drag of that road or building is
       on its way works on the old shape: the split drops the drag without a notice, the window keeps a
       key to the edge that then moves.
