@@ -375,6 +375,8 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- The notice about a calculation kernel that could not be loaded says to try again before it says to
+  reload the page, because the next attempt loads the kernel anew.
 - In a model in a metric CRS, a save or a run no longer takes the model without the last drag on the
   map. Such a drag is converted before it is written; until then a save sent the old shape, a run
   computed it, and the header said that the model was saved. Now a save waits for the drag and shows

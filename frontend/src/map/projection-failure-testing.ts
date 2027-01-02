@@ -60,7 +60,7 @@ export const PROJECTION_FAILURES: ProjectionFailure[] = [
       FakeKernelWorker.loads = false;
       return failing(browserBackend.transformCoordinates(req));
     },
-    en: "The calculation kernel could not be loaded. Reload the page.",
-    de: "Der Rechenkern konnte nicht geladen werden. Laden Sie die Seite neu.",
+    en: "The calculation kernel could not be loaded. Try again, or reload the page.",
+    de: "Der Rechenkern konnte nicht geladen werden. Versuchen Sie es noch einmal, oder laden Sie die Seite neu.",
   },
 ];
