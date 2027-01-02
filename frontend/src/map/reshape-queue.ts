@@ -7,18 +7,19 @@
  * waits for those before it. Each is one undo step. One whose projection fails
  * leaves the queue; a later one of the same feature holds its shape too, and
  * writes both. Without a later one on its way the failed one is a
- * {@link ReshapeFailure}, which the map names.
+ * `ReshapeFailure`, which the map names.
  *
  * The queue belongs to the model and not to the page, like the undo stack: a
  * drag lands after the page was left, and before one made when it is open again.
  * So do the failures.
  */
 
-import { create } from "zustand";
 import { useModelStore } from "@/model/model-store";
-import { useReshapesOnTheirWay } from "@/model/reshapes-on-their-way";
+import {
+  useReshapeFailures,
+  useReshapesOnTheirWay,
+} from "@/model/reshapes-on-their-way";
 import type {
-  FeatureKind,
   Geometry,
   ModelFeature,
   ModelReceiver,
@@ -69,29 +70,6 @@ export interface Reshape extends Reshaped {
   /** A later one, which holds this shape too, has failed: what there is to say. */
   superseded: boolean;
 }
-
-/**
- * A drag the model did not take because its projection failed.
- *
- * It is one for as long as the model holds the shape the drag was lost over. A
- * later drag of the feature, another edit of its shape, its deletion and another
- * model all put a different geometry object there, or none.
- */
-export interface ReshapeFailure {
-  id: string;
-  kind: FeatureKind | "receiver";
-  error: Error;
-  /** The store's geometry object, by reference as in {@link Written}. */
-  geometry: Geometry;
-  crs: string;
-  /** Drags of the feature that ended before it: they land without it. */
-  ahead: readonly Reshape[];
-}
-
-/** One for each feature, the newest first. */
-export const useReshapeFailures = create<{
-  failures: readonly ReshapeFailure[];
-}>(() => ({ failures: [] }));
 
 let queue: readonly Reshape[] = [];
 
@@ -221,7 +199,7 @@ function reportFailure(
   useReshapesOnTheirWay.setState(({ losses }) => ({ losses: losses + 1 }));
 }
 
-/** Takes out the failures that are none any more: {@link ReshapeFailure}. */
+/** Takes out the failures that are none any more: `ReshapeFailure`. */
 function dropSettledFailures(): void {
   const { crs } = useModelStore.getState();
   useReshapeFailures.setState(({ failures }) => ({

@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Map,
   FileInput,
   Play,
@@ -10,6 +11,8 @@ import {
 import { Link, matchPath, useLocation, useMatch } from "react-router";
 import type { LucideIcon } from "lucide-react";
 import { useProjectStatus } from "@/api/hooks";
+import { useReshapeLost } from "@/model/reshapes-on-their-way";
+import { Button } from "@/ui/components/button";
 import {
   Sidebar,
   SidebarContent,
@@ -26,6 +29,7 @@ import {
   SidebarTrigger,
 } from "@/ui/components/sidebar";
 import { Separator } from "@/ui/components/separator";
+import { cn } from "@/ui/lib/utils";
 import { ThemeToggle } from "@/ui/theme-toggle";
 import { LanguageToggle } from "@/ui/language-toggle";
 import { SaveStatus } from "@/ui/save-status";
@@ -62,9 +66,11 @@ const importNav: NavEntry = {
   path: "/import",
 };
 
+const MAP_PATH = "/model";
+
 const navMain: NavEntry[] = [
   projectNav,
-  { title: m.nav_model, icon: Map, path: "/model" },
+  { title: m.nav_model, icon: Map, path: MAP_PATH },
   importNav,
   { title: m.nav_run, icon: Play, path: "/run" },
   // The two parameterised sections: `/results` and `/results/<id>` are the
@@ -185,9 +191,42 @@ function PageTitle() {
   );
 }
 
+/**
+ * Says on the pages without the map that the model did not take a drag. The map
+ * names each (`map/reshape-failure-notice.tsx`), and only there can it be closed.
+ *
+ * In a narrow header it has a row of its own, in a wide one the room between the
+ * title and the buttons.
+ */
+function LostReshapeNotice({ shown }: { shown: boolean }) {
+  return (
+    <div
+      className={
+        shown
+          ? "order-last flex basis-full items-center gap-2 pb-2 text-xs text-warning @5xl:order-none @5xl:min-w-0 @5xl:flex-1 @5xl:justify-end @5xl:pb-0"
+          : "absolute"
+      }
+    >
+      {shown ? (
+        <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+      ) : null}
+      {/* There before its text, so that the text is announced, and not again
+          between two pages without the map: both stay as they are. */}
+      <span role="status">{shown ? m.msg_reshape_lost() : null}</span>
+      {shown ? (
+        <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+          <Link to={MAP_PATH}>{m.action_go_to_map()}</Link>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** The id the skip link targets; the content wrapper below carries it. */
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const onMap = useMatch(MAP_PATH) !== null;
+  const lost = useReshapeLost() && !onMap;
   return (
     <SidebarProvider>
       {/* First focusable element in the document: keyboard users jump past
@@ -202,17 +241,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* SidebarInset is the document's one <main>; the wrapper below is a
           plain div so no second main landmark nests inside it. */}
       <SidebarInset>
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+        {/* One row of a fixed height. Only the sentence about a lost drag makes
+            it wrap, where it is narrow. */}
+        <header
+          className={cn(
+            "flex shrink-0 items-center gap-2 border-b px-4",
+            lost ? "@container min-h-12 flex-wrap py-0.5" : "h-12",
+          )}
+        >
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 h-4" />
-          <div className="flex flex-1 items-center justify-between">
+          <div
+            className={
+              lost ? "contents" : "flex flex-1 items-center justify-between"
+            }
+          >
             <PageTitle />
-            <div className="flex items-center gap-1">
+            <LostReshapeNotice shown={lost} />
+            <div
+              className={cn(
+                "ml-auto flex items-center gap-1",
+                lost && "flex-wrap justify-end",
+              )}
+            >
               {/* Leftmost: SaveStatus renders nothing in browser mode, and a
                   chip that moved with the mode would be worse than one
                   anchored to the cluster's edge. */}
               <ModeChip />
-              <SaveStatus />
+              <SaveStatus reshapeLost={lost} />
               <LanguageToggle />
               <ThemeToggle />
             </div>

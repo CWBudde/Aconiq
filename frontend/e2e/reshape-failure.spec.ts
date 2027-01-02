@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { appPath, message, useLocale, waitForPage } from "./app";
+import { appPath, message, navLink, useLocale, waitForPage } from "./app";
 import { answerAPI, serveHTTPMode } from "./http-mode";
 
 /**
@@ -8,6 +8,7 @@ import { answerAPI, serveHTTPMode } from "./http-mode";
  * Which drags it names is `src/map/use-geometry-edit.test.tsx`'s to show. Here it
  * is that the words can be read: a drag fails while the editor is open, which
  * lay over the place of the notice, and a drawn shape can have failed before it.
+ * So can those in the header of another page, which has little room for them.
  */
 
 const CRS = "EPSG:25832";
@@ -28,7 +29,7 @@ interface TransformBody {
   coordinates: number[];
 }
 
-test("the notices of a failed drag and a failed shape lie clear of the editor and of each other", async ({
+test("the notices of a failed drag and a failed shape lie clear of the editor, of each other and of the header's buttons", async ({
   page,
 }) => {
   const served = await serveHTTPMode(page);
@@ -127,7 +128,35 @@ test("the notices of a failed drag and a failed shape lie clear of the editor an
   // A click would fail on a button that lies under something.
   const close = { name: message("en", "action_close") };
   await drawn.getByRole("button", close).click({ timeout: 2000 });
-  await failed.getByRole("button", close).click({ timeout: 2000 });
   await expect(drawn).toBeHidden();
+
+  // On another page the header says it: in its one row where that is wide, and
+  // in a row of its own where it is narrow.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await navLink(page, message("en", "nav_run")).click();
+  const header = page.locator("header");
+  const toMap = header.getByRole("link", {
+    name: message("en", "action_go_to_map"),
+  });
+  const lastButton = header.getByRole("button").last();
+  await expect(
+    header.getByText(message("en", "msg_reshape_lost")),
+  ).toBeVisible();
+  expect((await header.boundingBox())?.height).toBe(48);
+
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect(async () => {
+    const [link, button] = await Promise.all(
+      [toMap, lastButton].map((item) => item.boundingBox()),
+    );
+    if (!link || !button) throw new Error("the header lacks an item");
+    expect(link.y).toBeGreaterThanOrEqual(button.y + button.height);
+    expect(link.x + link.width).toBeLessThanOrEqual(360);
+    expect(button.x + button.width).toBeLessThanOrEqual(360);
+  }).toPass({ timeout: 5000 });
+
+  await toMap.click({ timeout: 2000 });
+  await expect(header).not.toContainText(message("en", "msg_reshape_lost"));
+  await failed.getByRole("button", close).click({ timeout: 2000 });
   await expect(failed).toBeHidden();
 });

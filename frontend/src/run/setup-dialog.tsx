@@ -52,7 +52,10 @@ import { isScaffoldTier } from "@/api/evidence-tier";
 import type { ParameterDefinition } from "@/api/client";
 import { sourcesCarryHeights } from "@/model/line-heights";
 import { useModelStore } from "@/model/model-store";
-import { useReshapesOnTheirWay } from "@/model/reshapes-on-their-way";
+import {
+  useReshapeLost,
+  useReshapesOnTheirWay,
+} from "@/model/reshapes-on-their-way";
 import { useModelValidation } from "@/model/use-model-validation";
 import {
   projectHydrationStore,
@@ -292,6 +295,9 @@ function RunSetupForm({
   // in neither the store nor the project. Where the run reads the project it is
   // an unsaved change once it has landed, and only then is the save asked for.
   const reshaping = useReshapesOnTheirWay((s) => s.any);
+  // One that was lost is said and holds nothing: the user may want the run
+  // without it.
+  const reshapeLost = useReshapeLost();
   const unsavedChanges = projectSync.enabled && projectSync.dirty && !reshaping;
 
   // The gate on the model itself, by the same findings the workspace shows.
@@ -1031,6 +1037,17 @@ function RunSetupForm({
           ) : null}
         </div>
       )}
+
+      {/* The live region is there before its text, which is then announced once:
+          a modal dialog hides the header's from a screen reader. Empty, it takes
+          no place. */}
+      <div role="status" className={reshapeLost ? undefined : "absolute"}>
+        {reshapeLost ? (
+          <Callout variant="warning" role="group" icon={AlertCircle}>
+            {m.msg_reshape_lost()}
+          </Callout>
+        ) : null}
+      </div>
 
       {/* A cancelled run is not a failed one: nothing went wrong and nothing
           was written, so the form stays on screen with a neutral note rather

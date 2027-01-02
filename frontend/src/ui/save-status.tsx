@@ -12,6 +12,7 @@ import {
 } from "@/ui/components/dialog";
 import { FindingBody } from "@/ui/finding-reason";
 import { useGlobalShortcut } from "@/ui/hooks/use-global-shortcut";
+import { cn } from "@/ui/lib/utils";
 import { m } from "@/i18n/messages";
 
 /**
@@ -20,7 +21,15 @@ import { m } from "@/i18n/messages";
  * thing (browser mode, or no project loaded) — there the draft is the
  * persistence and nothing needs saying.
  */
-export function SaveStatus() {
+export function SaveStatus({
+  reshapeLost = false,
+}: {
+  /**
+   * The header says that a drag was lost: so it does not say "saved" too, and
+   * it may wrap.
+   */
+  reshapeLost?: boolean;
+}) {
   const { enabled, status, dirty, error, save } = useProjectSync();
   const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -46,7 +55,10 @@ export function SaveStatus() {
     <div
       data-testid="save-status"
       data-status={status}
-      className="mr-2 flex items-center gap-2 text-xs"
+      className={cn(
+        "mr-2 flex items-center gap-2 text-xs",
+        reshapeLost && "flex-wrap justify-end",
+      )}
     >
       {/* One live region for every state, so a transition is announced. */}
       <span
@@ -58,10 +70,12 @@ export function SaveStatus() {
         }
       >
         {status === "clean" ? (
-          <>
-            <Check className="h-3.5 w-3.5" aria-hidden />
-            {m.status_saved_to_project()}
-          </>
+          reshapeLost ? null : (
+            <>
+              <Check className="h-3.5 w-3.5" aria-hidden />
+              {m.status_saved_to_project()}
+            </>
+          )
         ) : status === "error" ? (
           <>
             <AlertCircle className="h-3.5 w-3.5" aria-hidden />

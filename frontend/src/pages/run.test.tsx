@@ -1041,6 +1041,83 @@ describe("RunPage with a drag on its way into the model", () => {
     expect(note()).toBeNull();
     expect(callout()).toBeVisible();
   });
+
+  describe.each([
+    ["where runs read the saved model", true],
+    ["in browser mode", false],
+  ])("and lost, %s", (_, runsAgainstSavedModel) => {
+    const LOST = "A change on the map was not applied.";
+    const lost = () => within(screen.getByRole("dialog")).queryByText(LOST);
+
+    it("says so and still starts the run", async () => {
+      openWithDrag(runsAgainstSavedModel);
+      const regions = screen.getAllByRole("status");
+      expect(lost()).toBeNull();
+      held[0]?.fail();
+      await settle();
+
+      expect(lost()).toBeVisible();
+      // Announced: by a region that was there before its text.
+      expect(regions.some((region) => region.textContent === LOST)).toBe(true);
+      expect(startRunButton()).toBeEnabled();
+      fireEvent.click(startRunButton());
+      expect(state.runSpecs).toHaveLength(1);
+    });
+
+    it("says so of a drag that was lost before it was opened", async () => {
+      openWithDrag(runsAgainstSavedModel);
+      held[0]?.fail();
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: m.action_cancel() }));
+      expect(screen.queryByText(LOST)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: m.action_new_run() }));
+      expect(lost()).toBeVisible();
+      expect(startRunButton()).toBeEnabled();
+    });
+
+    it("stops saying so when the shape is changed", async () => {
+      openWithDrag(runsAgainstSavedModel);
+      held[0]?.fail();
+      await settle();
+      expect(lost()).toBeVisible();
+      act(() => {
+        useModelStore.getState().updateFeatureGeometry(sampleFeature.id, {
+          type: "Point",
+          coordinates: [7, 7],
+        });
+      });
+      await settle();
+      expect(lost()).toBeNull();
+    });
+
+    it("keeps the line of another one that is on its way", async () => {
+      openWithDrag(runsAgainstSavedModel);
+      act(() => {
+        const store = useModelStore.getState();
+        store.addReceiver({
+          id: "r1",
+          heightM: 4,
+          geometry: { type: "Point", coordinates: [500, 500] },
+        });
+        store.markClean();
+        grab("r1")([2, 2]);
+      });
+      held[0]?.fail();
+      await settle();
+      expect(lost()).toBeVisible();
+      expect(note()).toBeVisible();
+      expect(startRunButton()).toBeDisabled();
+
+      held[1]?.fail();
+      await settle();
+      act(() => {
+        settleModelCheckAsValid();
+      });
+      expect(lost()).toBeVisible();
+      expect(note()).toBeNull();
+      expect(startRunButton()).toBeEnabled();
+    });
+  });
 });
 
 describe("RunPage model gate", () => {

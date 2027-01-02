@@ -2327,12 +2327,19 @@ before the pages they protect are cut apart.
       whatever became of the later ones.
 - [x] The undo button takes back a drag on its way, as Ctrl+Z does (#208).
 - [x] The next call loads the kernel again after the one that replaced a cancelled one failed to load
-      (#209). `error_kernel_not_loaded` still tells the user to reload, which is no longer needed first.
+      (#209), and `error_kernel_not_loaded` says to try again before it says to reload (#210).
 - [x] **A save and a run wait for the drags on their way** (#209). `model/reshapes-on-their-way.ts` says
       whether there is one; the queue reports there last, when the model holds the drag or its loss is
       counted. A save sends nothing when a drag was lost or the model was replaced meanwhile.
-- [ ] A lost drag is named on the map page only. Elsewhere the header says "saved" after Ctrl+S, and the
-      run dialog lets the run start over the old shape without a word.
+- [x] **Every page says that a drag was lost** (#210), in the header and the run dialog. Both read the one
+      list of failures, now in `model/reshapes-on-their-way.ts`; a run may still start over the old shape,
+      and neither its log nor its provenance says so.
+- [ ] A newly drawn shape whose projection is pending or has failed is known to the map page only. Leaving
+      the page loses it, and its notice, while the header can say "saved". Closing the tab does not warn.
+- [ ] At 360 px the header is wider than the window in German with unsaved changes (401 px), and in both
+      languages after a failed save, so the page scrolls sideways. #210 lets it wrap only for a lost drag.
+- [ ] A kernel that cannot be loaded shows its English developer message ("Run `just wasm-build`") in the
+      run dialog, on the project page and on the map, and the list of standards asks for an API server.
 - [ ] A projection request that is never answered holds up every drag after it, and since #209 a save
       and a run too, until the drag is taken back on the map.
 - [ ] Splitting a road, or placing a window in the facade view, while a drag of that road or building is
