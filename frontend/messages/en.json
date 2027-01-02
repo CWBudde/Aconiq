@@ -1112,6 +1112,7 @@
   "msg_reshape_crossing": "The outline crosses or touches itself. A corner can only be moved to where it no longer does. Deleting one with a right-click still works.",
   "msg_reshape_failed": "The change to {kind} {id} was not applied: {reason}",
   "status_reshape_on_its_way": "A change on the map is still being applied.",
+  "msg_reshape_lost": "A change on the map was not applied.",
   "label_reshape_failures": "Changes not applied",
   "error_server_unreachable": "The server cannot be reached.",
   "error_projection_cancelled": "The cancelled calculation ended the projection as well.",

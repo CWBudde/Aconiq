@@ -3,12 +3,15 @@
  * Each test renders a component and checks for zero axe violations.
  */
 import { describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import axe from "axe-core";
 import type { RunOptions } from "axe-core";
 import { ErrorBoundary } from "./error-boundary";
 import { AppShell } from "./app-shell";
+import { backend } from "@/api/backend";
+import { grab, held, holdProjection } from "@/map/reshape-testing";
+import { useModelStore } from "@/model/model-store";
 
 vi.mock("@/api/hooks", () => ({
   useProjectStatus: () => ({
@@ -100,5 +103,39 @@ describe("Accessibility: AppShell", () => {
         ],
       },
     });
+  });
+
+  it("has no violations while it says that a drag was lost", async () => {
+    vi.spyOn(backend, "transformCoordinates").mockImplementation(
+      holdProjection,
+    );
+    useModelStore.getState().hydrateModel({
+      features: [],
+      receivers: [
+        {
+          id: "R",
+          heightM: 4,
+          geometry: { type: "Point", coordinates: [500, 500] },
+        },
+      ],
+      calcArea: null,
+      crs: "EPSG:25832",
+    });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/run"]}>
+        <AppShell>
+          <h2>Page</h2>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    await act(async () => {
+      grab("R")([1, 1]);
+      held[0]?.fail();
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+    expect(
+      screen.getByText("A change on the map was not applied."),
+    ).toBeVisible();
+    await expectAccessible(container);
   });
 });

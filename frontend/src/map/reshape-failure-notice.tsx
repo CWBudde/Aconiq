@@ -1,15 +1,16 @@
+import { useReshapeFailures } from "@/model/reshapes-on-their-way";
+import type { ReshapeFailure } from "@/model/reshapes-on-their-way";
 import { Button } from "@/ui/components/button";
 import { kindLabel } from "./kind-label";
 import { MapPanel } from "./map-panel";
-import { useReshapeFailures } from "./reshape-queue";
-import type { ReshapeFailure } from "./reshape-queue";
 import { projectionFailureReason } from "./use-inverse-projection";
 import { m } from "@/i18n/messages";
 
 /**
  * Names the features whose last drag the model did not take, because it could
  * not be projected into the model's CRS. A line goes when it is no longer true
- * (`reshape-queue.ts`), and all of them when the notice is closed.
+ * (`reshape-queue.ts`), and all of them when the notice is closed. The header of
+ * the other pages and the run dialog read the same list.
  *
  * A server that is gone fails every drag, so the list scrolls within a fixed
  * height and the button stays below it. Where no scroll bar shows, the count is

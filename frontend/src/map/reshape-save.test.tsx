@@ -8,7 +8,10 @@ import type { ModelSaveRequest } from "@/api/client";
 import { m } from "@/i18n/messages";
 import { useModelStore } from "@/model/model-store";
 import type { LoadedModel } from "@/model/model-store";
-import { useReshapesOnTheirWay } from "@/model/reshapes-on-their-way";
+import {
+  useReshapeFailures,
+  useReshapesOnTheirWay,
+} from "@/model/reshapes-on-their-way";
 import type { ModelFeature, ModelReceiver, Position } from "@/model/types";
 import {
   projectSyncStore,
@@ -17,7 +20,7 @@ import {
 } from "@/model/use-project-sync";
 import { SaveStatus } from "@/ui/save-status";
 import type { TransformRequest } from "@/wasm/types";
-import { storedGeometry, useReshapeFailures } from "./reshape-queue";
+import { storedGeometry } from "./reshape-queue";
 import { grab, held, holdProjection, projected } from "./reshape-testing";
 
 const saves = vi.hoisted(() => ({
