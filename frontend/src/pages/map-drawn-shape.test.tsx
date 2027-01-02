@@ -404,6 +404,20 @@ it.each([
   },
 );
 
+it("leaves no dialog for typed coordinates behind when it took its place and is dropped", async () => {
+  await open();
+  await finish();
+  await change(() => {
+    fireEvent.click(tool(m.action_enter_coordinates()));
+  });
+  await answer();
+  expect(details()).toBeVisible();
+  await change(() => {
+    store().setCRS("EPSG:25833");
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 describe("the notice of a shape whose projection failed", () => {
   it("is there on the next visit, whether it failed on the map or elsewhere", async () => {
     await open();

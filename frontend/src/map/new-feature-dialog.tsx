@@ -261,6 +261,13 @@ export function NewFeatureDialog({
   useEffect(() => {
     if (!open) abortPendingSave();
   }, [open, abortPendingSave]);
+  // Nor does it outlive the model, the CRS or the shape it was started for: it
+  // would add the source where its coordinates mean another place.
+  const replacements = useModelStore((s) => s.replacements);
+  useEffect(
+    () => abortPendingSave,
+    [replacements, crs, geometry, abortPendingSave],
+  );
   const close = useCallback(() => {
     abortPendingSave();
     onClose();

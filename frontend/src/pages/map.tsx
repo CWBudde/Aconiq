@@ -207,6 +207,11 @@ function MapWorkspace() {
   // sentinel geometry: the dialog tells the two apart by `geometry === null`,
   // and a placeholder shape would be a coordinate this page invented.
   const [coordinateEntry, setCoordinateEntry] = useState(false);
+  // A drawn shape that lands takes the dialog over. Were the flag to stay, the
+  // dialog would be left behind, empty, when another model drops the shape.
+  useEffect(() => {
+    if (drawnGeometry !== null) setCoordinateEntry(false);
+  }, [drawnGeometry]);
   // A focus request is not a selection: every focus selects, but a click on
   // the canvas selects without moving the camera under the reader's pointer.
   // `FeatureFocus` serves it; the epoch is what makes asking twice for the same

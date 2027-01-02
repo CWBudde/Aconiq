@@ -384,7 +384,8 @@ with results produced after them.
   for a shape without details. Closing the tab warns of one.
 - A drawn shape no longer enters a model or a CRS it was not drawn in. It did when another model in the
   same CRS was loaded while the shape was being converted, and when Ctrl+Z took back an import while the
-  dialog for its details was open.
+  dialog for its details was open. Nor does a source that was being saved with its orthophoto evidence
+  when that happened.
 - The header no longer makes the page scroll sideways in a narrow window, with unsaved changes or after
   a failed save. What does not fit into its row now moves to further rows.
 - Every page now says when a drag on the map could not be converted into the CRS of a metric model.
