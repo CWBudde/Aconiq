@@ -375,6 +375,8 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- The header no longer makes the page scroll sideways in a narrow window, with unsaved changes or after
+  a failed save. What does not fit into its row now moves to further rows.
 - Every page now says when a drag on the map could not be converted into the CRS of a metric model.
   Only the map said so; on any other page the header could say that the model was saved, and the
   run dialog started a run over the old shape without a word. Now the header says "A change on the map

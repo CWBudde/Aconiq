@@ -29,7 +29,6 @@ import {
   SidebarTrigger,
 } from "@/ui/components/sidebar";
 import { Separator } from "@/ui/components/separator";
-import { cn } from "@/ui/lib/utils";
 import { ThemeToggle } from "@/ui/theme-toggle";
 import { LanguageToggle } from "@/ui/language-toggle";
 import { SaveStatus } from "@/ui/save-status";
@@ -196,14 +195,14 @@ function PageTitle() {
  * names each (`map/reshape-failure-notice.tsx`), and only there can it be closed.
  *
  * In a narrow header it has a row of its own, in a wide one the room between the
- * title and the buttons.
+ * title and the buttons, which move to the next row where there is too little.
  */
 function LostReshapeNotice({ shown }: { shown: boolean }) {
   return (
     <div
       className={
         shown
-          ? "order-last flex basis-full items-center gap-2 pb-2 text-xs text-warning @5xl:order-none @5xl:min-w-0 @5xl:flex-1 @5xl:justify-end @5xl:pb-0"
+          ? "order-last flex basis-full items-center gap-2 pb-2 text-xs text-warning @5xl:order-none @5xl:flex-auto @5xl:justify-end @5xl:pb-0"
           : "absolute"
       }
     >
@@ -241,34 +240,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* SidebarInset is the document's one <main>; the wrapper below is a
           plain div so no second main landmark nests inside it. */}
       <SidebarInset>
-        {/* One row of a fixed height. Only the sentence about a lost drag makes
-            it wrap, where it is narrow. */}
-        <header
-          className={cn(
-            "flex shrink-0 items-center gap-2 border-b px-4",
-            lost ? "@container min-h-12 flex-wrap py-0.5" : "h-12",
-          )}
-        >
+        {/* One row of 12, and more of them only where that is too narrow. */}
+        <header className="@container flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-0.5">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 h-4" />
-          <div
-            className={
-              lost ? "contents" : "flex flex-1 items-center justify-between"
-            }
-          >
-            <PageTitle />
-            <LostReshapeNotice shown={lost} />
-            <div
-              className={cn(
-                "ml-auto flex items-center gap-1",
-                lost && "flex-wrap justify-end",
-              )}
-            >
-              {/* Leftmost: SaveStatus renders nothing in browser mode, and a
-                  chip that moved with the mode would be worse than one
-                  anchored to the cluster's edge. */}
-              <ModeChip />
-              <SaveStatus reshapeLost={lost} />
+          <PageTitle />
+          <LostReshapeNotice shown={lost} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            {/* Leftmost: SaveStatus renders nothing in browser mode, and a
+                chip that moved with the mode would be worse than one
+                anchored to the cluster's edge. */}
+            <ModeChip />
+            <SaveStatus reshapeLost={lost} />
+            <div className="flex gap-1">
               <LanguageToggle />
               <ThemeToggle />
             </div>
