@@ -2326,12 +2326,18 @@ before the pages they protect are cut apart.
       the `Written` that all drags over that shape share, so the handles go back to the model's shape
       whatever became of the later ones.
 - [x] The undo button takes back a drag on its way, as Ctrl+Z does (#208).
-- [ ] When the kernel started in place of a cancelled one cannot be loaded, `cancelKernel()` keeps the
-      failed load, and every later call fails until the page is reloaded. After any other failed load
-      the next call tries again.
-- [ ] A projection request that is never answered holds up every drag after it.
-- [ ] A save or a run started while a drag is on its way takes the model without it, and the run dialog
-      does not say so.
+- [x] The next call loads the kernel again after the one that replaced a cancelled one failed to load
+      (#209). `error_kernel_not_loaded` still tells the user to reload, which is no longer needed first.
+- [x] **A save and a run wait for the drags on their way** (#209). `model/reshapes-on-their-way.ts` says
+      whether there is one; the queue reports there last, when the model holds the drag or its loss is
+      counted. A save sends nothing when a drag was lost or the model was replaced meanwhile.
+- [ ] A lost drag is named on the map page only. Elsewhere the header says "saved" after Ctrl+S, and the
+      run dialog lets the run start over the old shape without a word.
+- [ ] A projection request that is never answered holds up every drag after it, and since #209 a save
+      and a run too, until the drag is taken back on the map.
+- [ ] Splitting a road, or placing a window in the facade view, while a drag of that road or building is
+      on its way works on the old shape: the split drops the drag without a notice, the window keeps a
+      key to the edge that then moves.
 - [x] Ctrl+Y with nothing to redo leaves the drags on their way alone (#206). Ctrl+Z with an empty stack
       still drops them, because the user means the drag that is not there yet.
 - [x] **The editor says when a self-crossing outline holds its corners back** (#205). Terra-draw checks
