@@ -26,7 +26,7 @@
  * once more before it hands anything over.
  */
 
-import { isServerUnreachable } from "@/api/api-error";
+import { ServerTimeout, isServerUnreachable } from "@/api/api-error";
 import { backend, isRunCancelled } from "@/api/backend";
 import { projectGeometry } from "@/model/compute-crs";
 import { useModelStore } from "@/model/model-store";
@@ -38,20 +38,44 @@ import { m } from "@/i18n/messages";
 /**
  * Projects a WGS84 geometry into `crs`, the one the store is in, and hands it to
  * `deliver`, or to nobody if the store has left that CRS meanwhile.
+ *
+ * It fails after `capabilities.projectionLimitMs`, because a save, a run, later
+ * drags and the draw tools wait for it, and nothing it brings after that counts.
+ * What is returned drops it: then neither function is called any more.
  */
 export function projectIntoModel(
   geometry: Geometry,
   crs: string,
   deliver: (geometry: Geometry) => void,
   fail: (error: Error) => void,
-): void {
+): () => void {
+  const request = new AbortController();
+  let over = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const end = () => {
+    over = true;
+    clearTimeout(timer);
+  };
+  const drop = () => {
+    end();
+    request.abort();
+  };
+  const limitMs = backend.capabilities.projectionLimitMs;
+  if (limitMs !== null) {
+    timer = setTimeout(() => {
+      drop();
+      fail(new ServerTimeout(limitMs));
+    }, limitMs);
+  }
   void projectGeometry(
-    (req) => backend.transformCoordinates(req),
+    (req) => backend.transformCoordinates(req, request.signal),
     geometry,
     DISPLAY_CRS,
     crs,
   ).then(
     (projected) => {
+      if (over) return;
+      end();
       // The store's CRS as of now, not as of the request. The callers drop what
       // is on its way when it changes; writing is the irreversible half, so it
       // is checked twice.
@@ -59,9 +83,12 @@ export function projectIntoModel(
       deliver(projected.geometry);
     },
     (error: unknown) => {
+      if (over) return;
+      end();
       fail(error instanceof Error ? error : new Error(String(error)));
     },
   );
+  return drop;
 }
 
 /**
@@ -71,6 +98,7 @@ export function projectIntoModel(
  */
 export function projectionFailureReason(error: Error): string {
   if (isServerUnreachable(error)) return m.error_server_unreachable();
+  if (error instanceof ServerTimeout) return m.error_server_timeout();
   if (isRunCancelled(error)) return m.error_projection_cancelled();
   return failureText(error);
 }

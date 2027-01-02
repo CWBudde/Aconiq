@@ -35,6 +35,7 @@ vi.mock("@/api/backend", () => ({
       return {
         kind: api.server ? "http" : "browser",
         runsAgainstSavedModel: api.server,
+        projectionLimitMs: null,
       };
     },
     transformCoordinates: (req: TransformRequest) => holdProjection(req),

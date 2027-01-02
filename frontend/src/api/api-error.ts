@@ -154,6 +154,17 @@ export function isServerUnreachable(error: unknown): boolean {
 }
 
 /**
+ * The local API took a request and did not answer it in the time there was. It
+ * is not {@link isServerUnreachable}: the server may well be there.
+ */
+export class ServerTimeout extends Error {
+  constructor(limitMs: number) {
+    super(`The server did not answer within ${String(limitMs)} ms`);
+    this.name = "ServerTimeout";
+  }
+}
+
+/**
  * Narrow an unknown error — react-query types a mutation error as `Error` —
  * to an API envelope. Returns `null` for anything else: a network failure or
  * a thrown string carries no code, and must not be treated as if it did.

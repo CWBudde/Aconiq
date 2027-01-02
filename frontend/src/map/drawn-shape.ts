@@ -34,17 +34,22 @@ export function acceptDrawn(mode: DrawMode, { geometry }: GeoJSON.Feature) {
 
   const shape: DrawnShape = { geometry: null };
   useDrawnShape.setState({ shape });
-  const awaited = () => useDrawnShape.getState().shape === shape;
-  projectIntoModel(
+  const drop = projectIntoModel(
     drawn,
     crs,
     (projected) => {
-      if (awaited()) land(mode, projected);
+      land(mode, projected);
     },
     (failure) => {
-      if (awaited()) useDrawnShape.setState({ shape: null, failure });
+      useDrawnShape.setState({ shape: null, failure });
     },
   );
+  // Whatever takes its place, and its own end too, which drops nothing.
+  const stop = useDrawnShape.subscribe((now) => {
+    if (now.shape === shape) return;
+    stop();
+    drop();
+  });
 }
 
 /** Takes a shape in the model's CRS to its dialog. A calculation area has none. */

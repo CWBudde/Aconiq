@@ -1116,6 +1116,7 @@
   "msg_drawn_shape_lost": "Eine neu gezeichnete Form wurde nicht übernommen.",
   "label_reshape_failures": "Nicht übernommene Änderungen",
   "error_server_unreachable": "Der Server ist nicht erreichbar.",
+  "error_server_timeout": "Der Server hat nicht rechtzeitig geantwortet.",
   "error_projection_cancelled": "Die abgebrochene Berechnung hat die Umrechnung mit beendet.",
   "error_kernel_not_loaded": "Der Rechenkern konnte nicht geladen werden. Versuchen Sie es noch einmal, oder laden Sie die Seite neu.",
   "msg_directional_lines_note": "Eine RLS-19-Berechnung verwendet die Richtungslinien dieser Straße (auf der Karte gestrichelt) statt der gezeichneten Linie. Die Richtungslinien lassen sich hier nicht bearbeiten.",

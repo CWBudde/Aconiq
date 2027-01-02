@@ -183,6 +183,7 @@ vi.mock("@/api/backend", async (importOriginal) => ({
         runsChangeExternally: state.runsAgainstSavedModel,
         exportsOutliveRunDelete: state.runsAgainstSavedModel,
         canReprojectForDisplay: !state.runsAgainstSavedModel,
+        projectionLimitMs: null,
         // The same split the shipped modes have: browser mode owns the worker
         // and can terminate it; the API's `startRun` resolves on the 202.
         runsAreCancellable: !state.runsAgainstSavedModel,
