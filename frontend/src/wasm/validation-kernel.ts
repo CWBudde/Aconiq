@@ -42,10 +42,16 @@ function release(connection: Promise<KernelClient>): void {
  * It rejects only when the kernel gave no answer: it did not load, or it died.
  * The Worker is then given up, so the next call starts a fresh one, and so is
  * one that dies while nobody is asking.
+ *
+ * One that was started for an earlier question and did not load is no answer to
+ * this one: what kept it from loading may have passed since, and a user who asks
+ * for another try is owed one. So this one is put once more, to a later Worker.
  */
 async function ask<T>(
   question: (client: KernelClient) => Promise<T>,
+  again = true,
 ): Promise<T> {
+  const joined = connecting !== null;
   const connection = (connecting ??= connect());
   let client: KernelClient | undefined;
   try {
@@ -56,6 +62,7 @@ async function ask<T>(
     return await question(client);
   } catch (cause) {
     release(connection);
+    if (client === undefined && joined && again) return ask(question, false);
     client?.cancel();
     throw cause;
   }

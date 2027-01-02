@@ -168,6 +168,41 @@ describe("validateWithKernel", () => {
     expect(await retried).toEqual(answer);
   });
 
+  it("asks another Worker when the one an earlier question started does not load", async () => {
+    // The run dialog's preview asks first, and then the user retries the check.
+    const { rls19SourceExtentWithKernel, validateWithKernel } =
+      await import("./validation-kernel");
+    const preview = rls19SourceExtentWithKernel({ crs: "EPSG:25832", model });
+    const retried = validateWithKernel(model, "EPSG:4326");
+    expect(validationWorkers).toHaveLength(1);
+    validationWorkers[0]?.emit({ kind: "fatal", error: "404" });
+    await expect(preview).rejects.toThrow("404");
+
+    await flush();
+    expect(validationWorkers).toHaveLength(2);
+    validationWorkers[1]?.ready();
+    await flush();
+    validationWorkers[1]?.reply(answer);
+    expect(await retried).toEqual(answer);
+  });
+
+  it("gives up when one that was started after the question does not load either", async () => {
+    const { validateWithKernel } = await import("./validation-kernel");
+    const checks = [1, 2, 3].map(() => validateWithKernel(model, "EPSG:4326"));
+    const settled = Promise.allSettled(checks);
+    for (let i = 0; i < 2; i += 1) {
+      expect(validationWorkers).toHaveLength(i + 1);
+      validationWorkers[i]?.emit({ kind: "fatal", error: "404" });
+      await flush();
+    }
+    expect((await settled).map(({ status }) => status)).toEqual([
+      "rejected",
+      "rejected",
+      "rejected",
+    ]);
+    expect(validationWorkers).toHaveLength(2);
+  });
+
   it("starts another Worker after one that died", async () => {
     const { validateWithKernel } = await import("./validation-kernel");
     const failed = validateWithKernel(model, "EPSG:4326");

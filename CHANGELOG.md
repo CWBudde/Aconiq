@@ -375,6 +375,10 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- "Retry" after a check of the model that failed is no longer answered by an attempt that began before
+  the click. The run dialog loads the checking kernel for its preview of the grid too; while that
+  attempt was still failing, the click was answered with its failure, and in browser mode the run stayed
+  blocked until the next click.
 - In a model in a metric CRS, a newly drawn shape is no longer lost when the map is left before its
   details are entered. Until now it was gone without a word, as was the notice about a shape that could
   not be converted. Now the dialog for the details opens when the map is open again, also for a shape
