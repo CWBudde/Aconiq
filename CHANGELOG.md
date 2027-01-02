@@ -375,6 +375,21 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- On a server that takes a request and never answers it, a drag or a newly drawn shape in a model in a
+  metric CRS no longer waits for ever to be converted. After 30 seconds it counts as one that could not
+  be converted, and the notice on the map says "The server did not answer in time." Until now a save and
+  a run waited for such a drag, and so did every later drag, and after a drawn shape the drawing tools
+  stayed off. An answer that still comes is ignored. Browser mode has no such limit, because there the
+  conversion may have to wait for a calculation.
+- A calculation kernel that could not be loaded is named in the interface's language in the run dialog,
+  on the project page and on the map, and where a road is split, contours are traced, a facade is opened,
+  a window or a photo is placed in it, or a terrain is imported. These showed an English text for
+  developers, and the run dialog's list of standards asked in browser mode whether the API server was
+  running.
+- "Retry" after a check of the model that failed is no longer answered by an attempt that began before
+  the click. The run dialog loads the checking kernel for its preview of the grid too; while that
+  attempt was still failing, the click was answered with its failure, and in browser mode the run stayed
+  blocked until the next click.
 - In a model in a metric CRS, a newly drawn shape is no longer lost when the map is left before its
   details are entered. Until now it was gone without a word, as was the notice about a shape that could
   not be converted. Now the dialog for the details opens when the map is open again, also for a shape
@@ -401,8 +416,7 @@ with results produced after them.
   computed it, and the header said that the model was saved. Now a save waits for the drag and shows
   that it is saving, and the run dialog says that a change on the map is still being applied and
   neither starts a run nor asks for an estimate until it is. If the drag cannot be converted, nothing
-  is saved, the map names it, and the next save goes without it. If the conversion is never answered,
-  save and run wait until the drag is taken back with Ctrl+Z on the map.
+  is saved, the map names it, and the next save goes without it.
 - In browser mode, a calculation kernel that could not be loaded after a cancelled run is loaded again
   when it is next needed. Until now every later calculation and every drag in a metric model failed
   until the page was reloaded.

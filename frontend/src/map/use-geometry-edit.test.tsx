@@ -61,7 +61,7 @@ vi.mock("terra-draw", async (importOriginal) => {
 vi.mock("@/api/backend", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
-    capabilities: { canReprojectForDisplay: true },
+    capabilities: { canReprojectForDisplay: true, projectionLimitMs: null },
     transformCoordinates: async (req: TransformRequest) => {
       if (req.source_crs === "EPSG:4326") {
         if (through.current !== null) return through.current(req);

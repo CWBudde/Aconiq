@@ -7,6 +7,7 @@ import { queryClient } from "@/api/query-client";
 import { useModelStore } from "@/model/model-store";
 import { MAX_TERRAIN_BYTES } from "@/model/terrain";
 import { m } from "@/i18n/messages";
+import { kernelNotLoaded } from "@/wasm/kernel-worker-testing";
 import type { TerrainCRS, TransformRequest } from "@/wasm/types";
 import { TerrainImport } from "./terrain-import";
 
@@ -39,7 +40,8 @@ vi.mock("@/wasm/validation-kernel", () => ({
     }),
 }));
 
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     capabilities: { canImportTerrain: true },
     getTerrain: () => Promise.resolve(state.terrain),
@@ -153,8 +155,15 @@ describe("TerrainImport", () => {
     ).toBeDisabled();
   });
 
-  it("passes on why a file is refused", async () => {
-    state.refusal = new Error("not a TIFF");
+  it.each([
+    ["why a file is refused", new Error("not a TIFF"), () => "not a TIFF"],
+    [
+      "in plain words that the kernel could not be loaded",
+      kernelNotLoaded(),
+      m.error_kernel_not_loaded,
+    ],
+  ])("passes on %s", async (_, refusal, reason) => {
+    state.refusal = refusal;
     const user = userEvent.setup();
     const onError = renderTab();
 
@@ -165,7 +174,7 @@ describe("TerrainImport", () => {
 
     await waitFor(() => {
       expect(onError).toHaveBeenLastCalledWith(
-        `${m.error_terrain_failed()}: not a TIFF`,
+        `${m.error_terrain_failed()}: ${reason()}`,
       );
     });
   });

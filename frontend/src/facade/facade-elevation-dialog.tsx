@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/ui/components/dialog";
 import { Label } from "@/ui/components/label";
+import { failureText } from "@/ui/failure-text";
 import { FindingReason } from "@/ui/finding-reason";
 import { formatNumber, MISSING_VALUE } from "@/ui/format";
 import type {
@@ -83,7 +84,7 @@ export default function FacadeElevationDialog({
         if (current)
           setState({
             status: "failed",
-            error: err instanceof Error ? err.message : String(err),
+            error: failureText(err),
           });
       },
     );

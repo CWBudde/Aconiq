@@ -155,7 +155,8 @@ vi.mock("@/wasm/validation-kernel", async () => {
   };
 });
 
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     reviewSources: (req: ReviewSourcesRequest) => {
       state.reviewRequests.push(req);
@@ -182,6 +183,7 @@ vi.mock("@/api/backend", () => ({
         runsChangeExternally: state.runsAgainstSavedModel,
         exportsOutliveRunDelete: state.runsAgainstSavedModel,
         canReprojectForDisplay: !state.runsAgainstSavedModel,
+        projectionLimitMs: null,
         // The same split the shipped modes have: browser mode owns the worker
         // and can terminate it; the API's `startRun` resolves on the 202.
         runsAreCancellable: !state.runsAgainstSavedModel,

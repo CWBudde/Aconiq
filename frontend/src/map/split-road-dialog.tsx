@@ -12,6 +12,7 @@ import { Button } from "@/ui/components/button";
 import { Input } from "@/ui/components/input";
 import { Label } from "@/ui/components/label";
 import { UnitInput } from "@/ui/components/unit-input";
+import { failureText } from "@/ui/failure-text";
 import { UNIT_PERCENT } from "@/standards/units";
 import { useModelStore } from "@/model/model-store";
 import { featureBBox, tracedFromImagery } from "@/model/source-review";
@@ -137,7 +138,7 @@ export default function SplitRoadDialog({
     } catch (caught) {
       if (signal.aborted) return;
       setBusy(false);
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(failureText(caught));
     }
   }
 

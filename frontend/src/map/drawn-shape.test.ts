@@ -32,7 +32,11 @@ const projection = vi.hoisted(() => {
 
 vi.mock("@/api/backend", () => ({
   backend: {
-    capabilities: { kind: "browser", canReprojectForDisplay: true },
+    capabilities: {
+      kind: "browser",
+      canReprojectForDisplay: true,
+      projectionLimitMs: null,
+    },
     transformCoordinates: (req: TransformRequest) => {
       projection.requests.push(req);
       return projection.respond(req);

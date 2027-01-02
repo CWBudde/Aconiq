@@ -16,6 +16,7 @@
  */
 import { useMemo } from "react";
 import { backend } from "@/api/backend";
+import { failureText } from "@/ui/failure-text";
 import type { ContourLine } from "@/api/backend";
 import type { RunSummary } from "@/api/client";
 import { useRunContours } from "@/api/hooks";
@@ -109,10 +110,10 @@ export function useResultContours(
     if (run === null || !hasRaster) return NONE;
     if (!canReproject) return { status: "unsupported" };
     if (fetchError) {
-      // The backend's own words, whichever boundary answered — "these
+      // The backend's own words where it answered, whichever boundary did — "these
       // receivers were placed individually", or a CRS it could not move them
       // into. Restating them here would make two answers to one question.
-      return { status: "failed", reason: fetchError.message };
+      return { status: "failed", reason: failureText(fetchError) };
     }
     if (data === undefined) return isLoading ? LOADING : NONE;
 

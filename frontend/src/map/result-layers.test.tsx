@@ -5,6 +5,7 @@ import type { RunContours } from "@/api/backend";
 import type { RasterMetadata, ReceiverTable, RunSummary } from "@/api/client";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
 import { m } from "@/i18n/messages";
+import { kernelNotLoaded } from "@/wasm/kernel-worker-testing";
 import { MapContext } from "./use-map";
 import { useMapStore } from "./map-store";
 import {
@@ -74,7 +75,8 @@ const state = vi.hoisted(() => {
   return value;
 });
 
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     get capabilities() {
       return {
@@ -1324,6 +1326,13 @@ describe("ResultLayers: the result contours", () => {
       "title",
       "contours can only be moved between CRS…",
     );
+  });
+
+  it("says in plain words when the kernel could not be loaded", async () => {
+    state.contoursError = kernelNotLoaded();
+    renderLayers(new FakeMap());
+    const notice = await screen.findByText(m.msg_result_contours_failed());
+    expect(notice).toHaveAttribute("title", m.error_kernel_not_loaded());
   });
 
   it("stays silent when the panel has already said the receivers are no grid", async () => {

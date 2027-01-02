@@ -409,6 +409,7 @@ vi.mock("@/api/backend", async (importOriginal) => ({
         runsChangeExternally: false,
         exportsOutliveRunDelete: false,
         canReprojectForDisplay: projection.canReprojectForDisplay,
+        projectionLimitMs: null,
       };
     },
     transformCoordinates: (req: TransformRequest) => {

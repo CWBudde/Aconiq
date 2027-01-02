@@ -68,7 +68,8 @@ export const useReshapeLost = () =>
  * another model or another CRS took the place of this one. A drag taken back is
  * not lost.
  *
- * It waits for as long as a projection does, and there is no limit to that.
+ * It waits for as long as a projection does. Only in server mode is there a limit
+ * to that (`capabilities.projectionLimitMs`).
  */
 export function reshapesLanded(): Promise<boolean> {
   const { losses } = useReshapesOnTheirWay.getState();

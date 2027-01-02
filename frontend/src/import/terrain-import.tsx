@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/ui/components/select";
 import { Callout } from "@/ui/callout";
+import { failureText } from "@/ui/failure-text";
 import { KeyValueList } from "@/ui/key-value-list";
 import { PageHeader } from "@/ui/page-header";
 import { backend, type Terrain } from "@/api/backend";
@@ -62,8 +63,7 @@ export function TerrainImport({
 
   const fail = useCallback(
     (error: unknown) => {
-      const reason = error instanceof Error ? error.message : String(error);
-      onError(`${m.error_terrain_failed()}: ${reason}`);
+      onError(`${m.error_terrain_failed()}: ${failureText(error)}`);
     },
     [onError],
   );

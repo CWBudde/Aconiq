@@ -45,6 +45,7 @@ vi.mock("@/api/backend", async (importOriginal) => ({
         kind: api.server ? "http" : "browser",
         runsAgainstSavedModel: api.server,
         canReprojectForDisplay: true,
+        projectionLimitMs: null,
       };
     },
     // Only the way into the model is held back. The way onto the map is its

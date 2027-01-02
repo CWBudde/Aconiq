@@ -2343,14 +2343,24 @@ before the pages they protect are cut apart.
       while a calculation area is on its way takes back the step before it. A shape that lands while
       coordinates are being typed takes over their dialog, and the typed ones are gone.
 - [ ] At 360 px the tabs of the import page are about 120 px wider than the window.
-- [ ] `e2e/validation.spec.ts`, "browser mode says so, starts no run, and recovers on a retry", failed once
-      under heavy load (#211): Start stayed disabled for 30 s after the retry. It passed 45 times alone.
-      Find out whether the retry can hang.
-- [ ] A kernel that cannot be loaded shows its English developer message ("Run `just wasm-build`") in the
-      run dialog, on the project page and on the map, and the list of standards asks for an API server.
-- [ ] A projection request that is never answered holds up every drag after it, and since #209 a save
-      and a run too, until the drag is taken back on the map. For a drawn shape it pauses the draw tools,
-      since #211 also after the map was left and opened again.
+- [x] **A retried model check is not answered by an earlier attempt** (#212). The run dialog's grid preview
+      asks the same validation Worker, and a retry that joined one still failing to load failed with it.
+      That was what made `e2e/validation.spec.ts` fail under load. `validation-kernel.ts` now puts such a
+      question once more, to a later Worker. One that neither loads nor fails still leaves the check at
+      "checking" without a retry; nobody has seen that happen.
+- [x] **A kernel that cannot be loaded is named in plain words** (#212). `ui/failure-text.ts` is what turns
+      a failed backend call into text: do not render `error.message` of one beside it.
+- [x] **A projection of a drag or a drawn shape fails after 30 s in server mode** (#212,
+      `capabilities.projectionLimitMs`). Browser mode has no limit, because there it may wait for a run on
+      the same Worker. No other request has one.
+- [ ] **A save can replace the project's model before that model was loaded.** While `GET /api/v1/model` is
+      on its way at the start the map is empty without a word, and a shape drawn and saved then is sent as
+      the whole model. The save does not send `expected_hash`, which the API takes, so a model changed by
+      another tab or the CLI is replaced without a word too. Found by reading (#212), not tried out.
+- [ ] The map's notice about the model's CRS lies under the layer panel and the list of objects, wide and at
+      360 px, so its reason can hardly be read when the model could not be projected (`crs-notice.tsx`).
+- [ ] The other requests to a server that never answers wait for ever: a save shows "Saving" until the page
+      is reloaded, the map stays empty or at "being projected", the run dialog spins. #212 has the list.
 - [ ] Splitting a road, or placing a window in the facade view, while a drag of that road or building is
       on its way works on the old shape: the split drops the drag without a notice, the window keeps a
       key to the edge that then moves.

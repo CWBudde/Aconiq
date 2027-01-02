@@ -10,6 +10,7 @@ import type {
   TransformResponse,
 } from "@/wasm/types";
 import { m } from "@/i18n/messages";
+import { kernelNotLoaded } from "@/wasm/kernel-worker-testing";
 import { useMapStore } from "./map-store";
 import { ORTHOPHOTO_GROUP_ID } from "./orthophoto";
 import SplitRoadDialog from "./split-road-dialog";
@@ -22,16 +23,18 @@ import SplitRoadDialog from "./split-road-dialog";
  */
 const fake = vi.hoisted(() => ({
   requests: [] as unknown[],
-  refusal: null as string | null,
+  refusal: null as string | Error | null,
   /** Set to hold the split's answer back until it resolves. */
   gate: null as Promise<void> | null,
 }));
 
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     splitRoad: async (req: SplitRoadRequest): Promise<SplitRoadResponse> => {
       fake.requests.push(req);
       if (fake.gate !== null) await fake.gate;
+      if (fake.refusal instanceof Error) throw fake.refusal;
       if (fake.refusal !== null) throw new Error(fake.refusal);
       const id = (req.feature as { id: string }).id;
       const half = (suffix: string, y: number, lanes: number) => ({
@@ -228,6 +231,21 @@ describe("SplitRoadDialog", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("roadsplit");
     expect(useModelStore.getState().getFeatureById("road-1")).toBeDefined();
+  });
+
+  it("says in plain words when the kernel could not be loaded, and can be tried again", async () => {
+    fake.refusal = kernelNotLoaded();
+    open(road());
+    const split = screen.getByRole("button", { name: m.action_split() });
+    fireEvent.click(split);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      m.error_kernel_not_loaded(),
+    );
+    fake.refusal = null;
+    fireEvent.click(split);
+    await waitFor(() => {
+      expect(useModelStore.getState().getFeatureById("road-1")).toBeUndefined();
+    });
   });
 
   it.each(["unmounted", "closed"] as const)(

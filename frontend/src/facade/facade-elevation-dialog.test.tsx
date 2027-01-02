@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { m } from "@/i18n/messages";
+import { kernelNotLoaded } from "@/wasm/kernel-worker-testing";
 import { getLocale, overwriteGetLocale } from "@/i18n/runtime";
 import { resetComputeModelCacheForTests } from "@/model/compute-crs";
 import { useModelStore } from "@/model/model-store";
@@ -35,7 +36,8 @@ const kernel = vi.hoisted(() => {
   return value;
 });
 
-vi.mock("@/api/backend", () => ({
+vi.mock("@/api/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/backend")>()),
   backend: {
     facadeElevation: (req: FacadeElevationRequest) => {
       kernel.asked.push(req);
@@ -493,6 +495,16 @@ describe("FacadeElevationDialog", () => {
       ).toBeInTheDocument();
     });
   });
+});
+
+it("says in plain words when the kernel could not be loaded", async () => {
+  kernel.answer = () => Promise.reject(kernelNotLoaded());
+  renderDialog();
+  expect(
+    await screen.findByText(
+      m.msg_facade_elevation_failed({ error: m.error_kernel_not_loaded() }),
+    ),
+  ).toBeVisible();
 });
 
 describe("compassLabel", () => {

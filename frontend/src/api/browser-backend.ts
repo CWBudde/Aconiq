@@ -2201,6 +2201,7 @@ export const browserBackend = {
     // `getHealth()` awaits `getKernel()` — so refusing to project here would
     // be refusing with the projector loaded.
     canReprojectForDisplay: true,
+    projectionLimitMs: null,
     // The kernel runs in a worker this tab owns, and terminating it ends the
     // computation for real — see `cancelKernel`. Nothing is persisted before
     // the compute returns, so a cancelled run leaves no trace.

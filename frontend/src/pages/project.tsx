@@ -5,6 +5,7 @@ import type { HealthResponse } from "@/api/client";
 import { Button } from "@/ui/components/button";
 import { Card } from "@/ui/components/card";
 import { Callout } from "@/ui/callout";
+import { failureText } from "@/ui/failure-text";
 import { formatDateTime } from "@/ui/format";
 import { KeyValueList } from "@/ui/key-value-list";
 import { LoadingLine } from "@/ui/loading-line";
@@ -110,7 +111,7 @@ function HealthSummary() {
     );
   }
   if (health.isError) {
-    return <Callout variant="destructive">{health.error.message}</Callout>;
+    return <Callout variant="destructive">{failureText(health.error)}</Callout>;
   }
   if (health.data == null) return null;
   return <HealthFacts data={health.data} />;

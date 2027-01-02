@@ -84,6 +84,7 @@ describe("httpBackend capabilities", () => {
       // `POST /api/v1/transform` projects server-side, so the map can draw a
       // model stored in a projected CRS without the 4 MB kernel.
       canReprojectForDisplay: true,
+      projectionLimitMs: 30_000,
       // `startRun` resolves on the 202, so the dialog has nothing in flight
       // to stop; the run it started is stopped from its panel instead.
       runsAreCancellable: false,

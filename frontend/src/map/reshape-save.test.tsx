@@ -31,7 +31,7 @@ const saves = vi.hoisted(() => ({
 
 vi.mock("@/api/backend", () => ({
   backend: {
-    capabilities: { runsAgainstSavedModel: true },
+    capabilities: { runsAgainstSavedModel: true, projectionLimitMs: null },
     transformCoordinates: (req: TransformRequest) => holdProjection(req),
   },
 }));

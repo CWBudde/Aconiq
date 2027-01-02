@@ -69,6 +69,8 @@ export interface Reshape extends Reshaped {
   projected: Geometry | null;
   /** A later one, which holds this shape too, has failed: what there is to say. */
   superseded: boolean;
+  /** Gives the projection up, if it is still out. */
+  drop: () => void;
 }
 
 let queue: readonly Reshape[] = [];
@@ -149,10 +151,11 @@ export function queueReshape(
     shape,
     projected: null,
     superseded: false,
+    drop: () => undefined,
   };
   queue = [...queue, reshape];
   publishQueue();
-  projectIntoModel(
+  reshape.drop = projectIntoModel(
     shape,
     crs,
     (projected) => {
@@ -161,8 +164,6 @@ export function queueReshape(
     },
     (error) => {
       const at = queue.indexOf(reshape);
-      // Dropped meanwhile, which is not a loss.
-      if (at === -1) return;
       const ahead = queue.slice(0, at);
       const after = queue.slice(at + 1);
       queue = [...ahead, ...after];
@@ -228,7 +229,10 @@ function writeAnswered(): void {
     for (let first = queue[0]; first !== undefined; first = queue[0]) {
       if (isAwaited(first)) break;
       queue = queue.slice(1);
-      if (first.projected === null) continue;
+      if (first.projected === null) {
+        first.drop();
+        continue;
+      }
       writeReshape(first, first.projected);
       for (const failure of useReshapeFailures.getState().failures) {
         if (failure.ahead.includes(first)) {
@@ -257,7 +261,10 @@ useModelStore.subscribe((now, before) => {
   // it would take the redo of that away; so the drag counts as undone with it.
   // What is projected for a CRS the model has left must not be written either.
   if (now.historyMoves !== before.historyMoves || now.crs !== before.crs) {
-    for (const { written } of queue) written.dropped = true;
+    for (const { written, drop } of queue) {
+      written.dropped = true;
+      drop();
+    }
     queue = [];
     publishQueue();
     return;

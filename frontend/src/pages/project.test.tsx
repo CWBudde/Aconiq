@@ -124,7 +124,7 @@ describe("ProjectPage", () => {
     state.health = {
       ...idle,
       isError: true,
-      error: { message: "Request failed: 500" },
+      error: new Error("Request failed: 500"),
     };
     renderPage();
 

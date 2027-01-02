@@ -102,6 +102,12 @@ export interface BackendCapabilities {
    */
   readonly canReprojectForDisplay: boolean;
   /**
+   * How long the projection of a drag or of a newly drawn shape into the model
+   * may take before it counts as failed, in milliseconds. Null for no limit: in
+   * browser mode it may have to wait for a run on the same Worker.
+   */
+  readonly projectionLimitMs: number | null;
+  /**
    * A run in flight *inside `startRun`* can be stopped, and stopping it really
    * stops the compute. When set, the run dialog turns its Cancel button into a
    * run-cancel while a run is pending; when not set, that button keeps
@@ -473,8 +479,14 @@ export interface Backend {
    * the frontend has — `internal/geo/crstransform`, in process in browser mode
    * and over the wire in API mode — so neither can place a model where
    * `aconiq run` would not compute it.
+   *
+   * Aborting `signal` gives up a request to the API. Browser mode ignores it:
+   * a call the kernel has cannot be taken back.
    */
-  transformCoordinates(req: TransformRequest): Promise<TransformResponse>;
+  transformCoordinates(
+    req: TransformRequest,
+    signal?: AbortSignal,
+  ): Promise<TransformResponse>;
   /**
    * One building of `req.model` unfolded into its facades, storeys and
    * windows, for the elevation view (P18 C2). Both modes answer from

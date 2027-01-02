@@ -88,11 +88,16 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-function postJSON<T>(path: string, body: unknown): Promise<T> {
+function postJSON<T>(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   return request<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 
@@ -177,6 +182,7 @@ export const httpBackend: Backend = {
     // `POST /api/v1/transform` projects a batch server-side, so API mode has a
     // projector without loading the 4 MB kernel it never otherwise needs.
     canReprojectForDisplay: true,
+    projectionLimitMs: 30_000,
     // `startRun` is pending only until the server answers 202, so there is
     // nothing for the dialog's Cancel to stop. The run it started is stopped
     // from its own panel, through `cancelRun`.
@@ -328,12 +334,11 @@ export const httpBackend: Backend = {
     // The same body a run takes, so the server prices exactly the run this
     // spec would start. Aborting closes the request, and the server
     // interrupts the probe it started for it.
-    return request<RunEstimate>("/api/v1/runs/estimate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildCreateRunRequest(spec)),
-      ...(signal === undefined ? {} : { signal }),
-    });
+    return postJSON<RunEstimate>(
+      "/api/v1/runs/estimate",
+      buildCreateRunRequest(spec),
+      signal,
+    );
   },
 
   cancelRun(runId) {
@@ -388,12 +393,12 @@ export const httpBackend: Backend = {
     throw await errorFromResponse(response);
   },
 
-  transformCoordinates(req) {
+  transformCoordinates(req, signal) {
     // The same projection the WASM kernel runs in browser mode and `aconiq run`
     // runs on the CLI — `internal/geo/crstransform`, reached over the wire here
     // rather than in process. The frontend grows no second transverse-Mercator
     // implementation and cannot resolve a zone the CLI would not.
-    return postJSON<TransformResponse>("/api/v1/transform", req);
+    return postJSON<TransformResponse>("/api/v1/transform", req, signal);
   },
 
   facadeElevation(req) {
