@@ -17,7 +17,7 @@ import {
 } from "@/model/use-project-sync";
 import { SaveStatus } from "@/ui/save-status";
 import type { TransformRequest } from "@/wasm/types";
-import { useReshapeFailures } from "./reshape-queue";
+import { storedGeometry, useReshapeFailures } from "./reshape-queue";
 import { grab, held, holdProjection, projected } from "./reshape-testing";
 
 const saves = vi.hoisted(() => ({
@@ -180,6 +180,26 @@ it("a drag that could not be written holds nothing up", async () => {
   stop();
   expect(rejected).toHaveBeenCalled();
   expect(useReshapesOnTheirWay.getState().any).toBe(false);
+});
+
+it("one that could not be written does not strand those answered before it", async () => {
+  await drag(grab("A"), [1, 1]);
+  await drag(grab("B"), [2, 2]);
+  await drag(grab("R"), [3, 3]);
+  await answer(1);
+  await answer(2);
+  const rejected = vi.fn();
+  process.once("unhandledRejection", rejected);
+  const stop = useModelStore.subscribe(() => {
+    stop();
+    throw new Error("a listener of the store failed");
+  });
+  held[0]?.answer();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(rejected).toHaveBeenCalled();
+  expect(useReshapesOnTheirWay.getState().any).toBe(false);
+  expect(storedGeometry("B", false)?.coordinates).toEqual(at([2, 2]));
+  expect(storedGeometry("R", true)?.coordinates).toEqual(at([3, 3]));
 });
 
 describe("a save while a drag is on its way", () => {

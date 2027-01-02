@@ -241,11 +241,14 @@ export function lastQueued(id: string, receiver: boolean): Reshape | undefined {
     .at(-1);
 }
 
+/** One the model takes no more is not waited for. */
+const isAwaited = (reshape: Reshape) =>
+  reshape.projected === null && isCurrent(reshape);
+
 function writeAnswered(): void {
   try {
     for (let first = queue[0]; first !== undefined; first = queue[0]) {
-      // One the model takes no more is not waited for.
-      if (first.projected === null && isCurrent(first)) break;
+      if (isAwaited(first)) break;
       queue = queue.slice(1);
       if (first.projected === null) continue;
       writeReshape(first, first.projected);
@@ -259,6 +262,10 @@ function writeAnswered(): void {
   } finally {
     // Also after a write that threw: a save and a run wait for this.
     publishQueue();
+    // Only such a write leaves one that could be written, and no answer is to
+    // come that would do it.
+    const next = queue[0];
+    if (next !== undefined && !isAwaited(next)) queueMicrotask(writeAnswered);
   }
 }
 
