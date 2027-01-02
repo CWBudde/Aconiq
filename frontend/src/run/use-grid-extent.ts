@@ -103,7 +103,7 @@ export function useGridExtent(
 
   const [state, setState] = useState<GridExtentState>({ status: "idle" });
 
-  // Monotonic and compared on arrival, as in `useInverseProjection`: a model
+  // Monotonic and compared on arrival, as in `useDisplayModel`: a model
   // edited while a projection or the kernel's answer is out must not have the
   // earlier answer land on top of the later one.
   const requestRef = useRef(0);

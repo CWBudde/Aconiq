@@ -10,7 +10,7 @@ import type { RunOptions } from "axe-core";
 import { ErrorBoundary } from "./error-boundary";
 import { AppShell } from "./app-shell";
 import { backend } from "@/api/backend";
-import { grab, held, holdProjection } from "@/map/reshape-testing";
+import { drawPoint, grab, held, holdProjection } from "@/map/reshape-testing";
 import { useModelStore } from "@/model/model-store";
 
 vi.mock("@/api/hooks", () => ({
@@ -105,7 +105,7 @@ describe("Accessibility: AppShell", () => {
     });
   });
 
-  it("has no violations while it says that a drag was lost", async () => {
+  it("has no violations while it says that a drag and a drawn shape were lost", async () => {
     vi.spyOn(backend, "transformCoordinates").mockImplementation(
       holdProjection,
     );
@@ -131,10 +131,15 @@ describe("Accessibility: AppShell", () => {
     await act(async () => {
       grab("R")([1, 1]);
       held[0]?.fail();
+      drawPoint();
+      held[1]?.fail();
       await new Promise((resolve) => setTimeout(resolve));
     });
     expect(
       screen.getByText("A change on the map was not applied."),
+    ).toBeVisible();
+    expect(
+      screen.getByText("A newly drawn shape was not applied."),
     ).toBeVisible();
     await expectAccessible(container);
   });

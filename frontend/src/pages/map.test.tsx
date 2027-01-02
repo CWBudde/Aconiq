@@ -843,12 +843,6 @@ describe("MapPage", () => {
   it.each(PROJECTION_FAILURES)(
     "says in the interface's language why a drawn shape was lost when $what",
     async ({ ask, en, de }) => {
-      useModelStore.getState().loadModel({
-        features: [source],
-        receivers: [],
-        calcArea: null,
-        crs: "EPSG:25832",
-      });
       projection.respond = (req) =>
         req.target_crs === "EPSG:25832" ? ask(req) : projection.scaled(req);
       for (const [locale, sentence] of [
@@ -862,6 +856,13 @@ describe("MapPage", () => {
         ],
       ] as const) {
         changeLocale(locale);
+        // The notice outlives the page, and goes with the model.
+        useModelStore.getState().loadModel({
+          features: [source],
+          receivers: [],
+          calcArea: null,
+          crs: "EPSG:25832",
+        });
         renderPageAt("/model?draw=1");
         act(() => {
           draw.finish?.("drawn-1");

@@ -197,7 +197,7 @@ describe("NewFeatureDialog", () => {
 
   it("reads a drawn shape's coordinates back in the CRS it landed in", () => {
     // The dialog used to take a geometry and never show it, so the only
-    // visible consequence of `use-draw-projection.ts` was a shape's position
+    // visible consequence of `drawn-shape.ts` was a shape's position
     // on a basemap.
     useModelStore.getState().loadModel({
       features: [],
@@ -221,7 +221,7 @@ describe("NewFeatureDialog", () => {
  * **The CRS constraint these pin down.** The typed numbers are read as the
  * store's own CRS and written into the store unchanged. Nothing here calls
  * `backend.transformCoordinates`, so this is not a second coordinate writer
- * beside `use-draw-projection.ts` — that inverse WGS 84 → store transform
+ * beside `drawn-shape.ts` — that inverse WGS 84 → store transform
  * stays the single deliberate exception to "the map is a projection *of* the
  * model, never a source *for* it". The label assertions are what would fail if
  * someone later relabelled these fields as longitude/latitude, which is the

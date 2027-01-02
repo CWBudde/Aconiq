@@ -21,10 +21,13 @@ import { m } from "@/i18n/messages";
  * persistence and nothing needs saying.
  */
 export function SaveStatus({
-  reshapeLost = false,
+  mapLoss = false,
 }: {
-  /** The header says that a drag was lost: so it does not say "saved" too. */
-  reshapeLost?: boolean;
+  /**
+   * The header says that something drawn on the map was lost: so it does not say
+   * "saved" too.
+   */
+  mapLoss?: boolean;
 }) {
   const { enabled, status, dirty, error, save } = useProjectSync();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -63,7 +66,7 @@ export function SaveStatus({
         }
       >
         {status === "clean" ? (
-          reshapeLost ? null : (
+          mapLoss ? null : (
             <>
               <Check className="h-3.5 w-3.5" aria-hidden />
               {m.status_saved_to_project()}

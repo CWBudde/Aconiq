@@ -156,7 +156,7 @@ test.describe("Keyboard navigation", () => {
     //
     // The coordinates are typed in the CRS the model is stored in and go into
     // the store untouched; nothing on this path is projected, which is why it
-    // is not a second coordinate writer beside `use-draw-projection.ts`.
+    // is not a second coordinate writer beside `drawn-shape.ts`.
     await useLocale(page, "en");
     await page.goto(appPath("/model"));
     await waitForPage(page);

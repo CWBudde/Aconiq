@@ -52,10 +52,7 @@ import { isScaffoldTier } from "@/api/evidence-tier";
 import type { ParameterDefinition } from "@/api/client";
 import { sourcesCarryHeights } from "@/model/line-heights";
 import { useModelStore } from "@/model/model-store";
-import {
-  useReshapeLost,
-  useReshapesOnTheirWay,
-} from "@/model/reshapes-on-their-way";
+import { useReshapesOnTheirWay } from "@/model/reshapes-on-their-way";
 import { useModelValidation } from "@/model/use-model-validation";
 import {
   projectHydrationStore,
@@ -86,6 +83,7 @@ import {
 import { useGridExtent } from "@/run/use-grid-extent";
 import { useSourceReview } from "@/run/use-source-review";
 import { useRunSetupSelection } from "@/run/use-run-setup-selection";
+import { useMapLosses } from "@/ui/use-map-losses";
 import { getStandardDescription, getStandardLabel } from "@/run/standards-meta";
 import { m } from "@/i18n/messages";
 
@@ -295,9 +293,9 @@ function RunSetupForm({
   // in neither the store nor the project. Where the run reads the project it is
   // an unsaved change once it has landed, and only then is the save asked for.
   const reshaping = useReshapesOnTheirWay((s) => s.any);
-  // One that was lost is said and holds nothing: the user may want the run
-  // without it.
-  const reshapeLost = useReshapeLost();
+  // One that was lost is said and holds nothing, as a newly drawn shape that was:
+  // the user may want the run without it.
+  const mapLosses = useMapLosses();
   const unsavedChanges = projectSync.enabled && projectSync.dirty && !reshaping;
 
   // The gate on the model itself, by the same findings the workspace shows.
@@ -1041,10 +1039,16 @@ function RunSetupForm({
       {/* The live region is there before its text, which is then announced once:
           a modal dialog hides the header's from a screen reader. Empty, it takes
           no place. */}
-      <div role="status" className={reshapeLost ? undefined : "absolute"}>
-        {reshapeLost ? (
+      <div
+        role="status"
+        aria-atomic={false}
+        className={mapLosses.length > 0 ? undefined : "absolute"}
+      >
+        {mapLosses.length > 0 ? (
           <Callout variant="warning" role="group" icon={AlertCircle}>
-            {m.msg_reshape_lost()}
+            {mapLosses.map((sentence) => (
+              <p key={sentence}>{sentence}</p>
+            ))}
           </Callout>
         ) : null}
       </div>

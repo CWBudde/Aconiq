@@ -375,6 +375,16 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- In a model in a metric CRS, a newly drawn shape is no longer lost when the map is left before its
+  details are entered. Until now it was gone without a word, as was the notice about a shape that could
+  not be converted. Now the dialog for the details opens when the map is open again, also for a shape
+  whose dialog was open when the browser's back button was used, and in a model in WGS 84. The notice
+  stays until it is closed, also while the next shape is drawn, and until then the header of every
+  other page and the run dialog say "A newly drawn shape was not applied." A save and a run do not wait
+  for a shape without details. Closing the tab warns of one.
+- A drawn shape no longer enters a model or a CRS it was not drawn in. It did when another model in the
+  same CRS was loaded while the shape was being converted, and when Ctrl+Z took back an import while the
+  dialog for its details was open.
 - The header no longer makes the page scroll sideways in a narrow window, with unsaved changes or after
   a failed save. What does not fit into its row now moves to further rows.
 - Every page now says when a drag on the map could not be converted into the CRS of a metric model.
