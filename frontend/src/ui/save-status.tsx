@@ -12,7 +12,6 @@ import {
 } from "@/ui/components/dialog";
 import { FindingBody } from "@/ui/finding-reason";
 import { useGlobalShortcut } from "@/ui/hooks/use-global-shortcut";
-import { cn } from "@/ui/lib/utils";
 import { m } from "@/i18n/messages";
 
 /**
@@ -22,13 +21,13 @@ import { m } from "@/i18n/messages";
  * persistence and nothing needs saying.
  */
 export function SaveStatus({
-  reshapeLost = false,
+  mapLoss = false,
 }: {
   /**
-   * The header says that a drag was lost: so it does not say "saved" too, and
-   * it may wrap.
+   * The header says that something drawn on the map was lost: so it does not say
+   * "saved" too.
    */
-  reshapeLost?: boolean;
+  mapLoss?: boolean;
 }) {
   const { enabled, status, dirty, error, save } = useProjectSync();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -55,10 +54,7 @@ export function SaveStatus({
     <div
       data-testid="save-status"
       data-status={status}
-      className={cn(
-        "mr-2 flex items-center gap-2 text-xs",
-        reshapeLost && "flex-wrap justify-end",
-      )}
+      className="mr-2 flex flex-wrap items-center justify-end gap-2 text-xs"
     >
       {/* One live region for every state, so a transition is announced. */}
       <span
@@ -70,7 +66,7 @@ export function SaveStatus({
         }
       >
         {status === "clean" ? (
-          reshapeLost ? null : (
+          mapLoss ? null : (
             <>
               <Check className="h-3.5 w-3.5" aria-hidden />
               {m.status_saved_to_project()}

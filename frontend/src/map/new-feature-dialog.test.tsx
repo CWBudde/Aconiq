@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NewFeatureDialog } from "./new-feature-dialog";
 import { useModelStore } from "@/model/model-store";
@@ -197,7 +203,7 @@ describe("NewFeatureDialog", () => {
 
   it("reads a drawn shape's coordinates back in the CRS it landed in", () => {
     // The dialog used to take a geometry and never show it, so the only
-    // visible consequence of `use-draw-projection.ts` was a shape's position
+    // visible consequence of `drawn-shape.ts` was a shape's position
     // on a basemap.
     useModelStore.getState().loadModel({
       features: [],
@@ -221,7 +227,7 @@ describe("NewFeatureDialog", () => {
  * **The CRS constraint these pin down.** The typed numbers are read as the
  * store's own CRS and written into the store unchanged. Nothing here calls
  * `backend.transformCoordinates`, so this is not a second coordinate writer
- * beside `use-draw-projection.ts` — that inverse WGS 84 → store transform
+ * beside `drawn-shape.ts` — that inverse WGS 84 → store transform
  * stays the single deliberate exception to "the map is a projection *of* the
  * model, never a source *for* it". The label assertions are what would fail if
  * someone later relabelled these fields as longitude/latitude, which is the
@@ -639,6 +645,58 @@ describe("NewFeatureDialog over the orthophoto", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(useModelStore.getState().features).toHaveLength(0);
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  // The page closes the dialog of a drawn shape then, and not one for typed
+  // coordinates: its source would land where the numbers mean another place.
+  it.each([
+    [
+      "another CRS",
+      () => {
+        useModelStore.getState().setCRS("EPSG:25833");
+      },
+    ],
+    [
+      "another model",
+      () => {
+        useModelStore.getState().hydrateModel({
+          features: [],
+          receivers: [],
+          calcArea: null,
+          crs: useModelStore.getState().crs,
+        });
+      },
+    ],
+  ])("drops a traced save when %s takes the place", async (_, replace) => {
+    let answer: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    );
+    const onClose = vi.fn();
+    render(<NewFeatureDialog open geometry={utmPoint} onClose={onClose} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: m.action_add_feature() }),
+    );
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledOnce();
+    });
+
+    act(replace);
+    await act(async () => {
+      answer(new Response("abc"));
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+    expect(useModelStore.getState().features).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: m.action_add_feature() }),
+    ).toBeEnabled();
   });
 
   it("saves an ordinary source when the tick is taken off", () => {

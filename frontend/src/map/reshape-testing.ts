@@ -1,9 +1,11 @@
-// Finished drags for the tests of who waits for them: real ones, in the real
-// queue, without a map. How the map makes them is `use-geometry-edit.test.tsx`'s.
+// Finished drags and drawn shapes for the tests of what is said of them and who
+// waits for them: real ones, without a map. How the map makes a drag is
+// `use-geometry-edit.test.tsx`'s, and a shape `pages/map-drawn-shape.test.tsx`'s.
 
 import { useModelStore } from "@/model/model-store";
 import type { Geometry, Position } from "@/model/types";
 import type { TransformRequest, TransformResponse } from "@/wasm/types";
+import { acceptDrawn } from "./drawn-shape";
 import { queueReshape, storedGeometry } from "./reshape-queue";
 import type { Reshaped } from "./reshape-queue";
 import { originsFollowing, originsOf } from "./vertex-origins";
@@ -11,7 +13,7 @@ import { originsFollowing, originsOf } from "./vertex-origins";
 /** A projection on its way, until the test answers it. */
 interface Held {
   answer: () => void;
-  fail: () => void;
+  fail: (reason?: string) => void;
 }
 
 /** What was asked, in the order the drags ended. Empty it before each test. */
@@ -31,8 +33,8 @@ export function holdProjection(
           coordinates: req.coordinates.map(projected),
         });
       },
-      fail: () => {
-        reject(new Error("no answer"));
+      fail: (reason = "no answer") => {
+        reject(new Error(reason));
       },
     });
   });
@@ -62,4 +64,13 @@ export function grab(id: string): (to: Position) => void {
     reshaped.origins = originsFollowing(reshaped.origins, shape);
     queueReshape(reshaped, shape, crs);
   };
+}
+
+/** Finishes a newly drawn point. */
+export function drawPoint(): void {
+  acceptDrawn("point", {
+    type: "Feature",
+    properties: {},
+    geometry: { type: "Point", coordinates: [10, 51] },
+  });
 }

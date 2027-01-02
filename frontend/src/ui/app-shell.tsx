@@ -11,7 +11,6 @@ import {
 import { Link, matchPath, useLocation, useMatch } from "react-router";
 import type { LucideIcon } from "lucide-react";
 import { useProjectStatus } from "@/api/hooks";
-import { useReshapeLost } from "@/model/reshapes-on-their-way";
 import { Button } from "@/ui/components/button";
 import {
   Sidebar,
@@ -29,11 +28,11 @@ import {
   SidebarTrigger,
 } from "@/ui/components/sidebar";
 import { Separator } from "@/ui/components/separator";
-import { cn } from "@/ui/lib/utils";
 import { ThemeToggle } from "@/ui/theme-toggle";
 import { LanguageToggle } from "@/ui/language-toggle";
 import { SaveStatus } from "@/ui/save-status";
 import { ModeChip } from "@/ui/mode-chip";
+import { useMapLosses } from "@/ui/use-map-losses";
 import { MAIN_CONTENT_ID } from "@/ui/main-content";
 import { m } from "@/i18n/messages";
 
@@ -192,18 +191,19 @@ function PageTitle() {
 }
 
 /**
- * Says on the pages without the map that the model did not take a drag. The map
- * names each (`map/reshape-failure-notice.tsx`), and only there can it be closed.
+ * Says on the pages without the map what the model did not take from it. The map
+ * has a notice of each, and only there can it be closed.
  *
  * In a narrow header it has a row of its own, in a wide one the room between the
- * title and the buttons.
+ * title and the buttons, which move to the next row where there is too little.
  */
-function LostReshapeNotice({ shown }: { shown: boolean }) {
+function MapLossNotice({ losses }: { losses: string[] }) {
+  const shown = losses.length > 0;
   return (
     <div
       className={
         shown
-          ? "order-last flex basis-full items-center gap-2 pb-2 text-xs text-warning @5xl:order-none @5xl:min-w-0 @5xl:flex-1 @5xl:justify-end @5xl:pb-0"
+          ? "order-last flex basis-full items-center gap-2 pb-2 text-xs text-warning @5xl:order-none @5xl:flex-auto @5xl:justify-end @5xl:pb-0"
           : "absolute"
       }
     >
@@ -212,7 +212,11 @@ function LostReshapeNotice({ shown }: { shown: boolean }) {
       ) : null}
       {/* There before its text, so that the text is announced, and not again
           between two pages without the map: both stay as they are. */}
-      <span role="status">{shown ? m.msg_reshape_lost() : null}</span>
+      <div role="status" aria-atomic={false}>
+        {losses.map((sentence) => (
+          <p key={sentence}>{sentence}</p>
+        ))}
+      </div>
       {shown ? (
         <Button asChild size="sm" variant="outline" className="h-7 text-xs">
           <Link to={MAP_PATH}>{m.action_go_to_map()}</Link>
@@ -226,7 +230,8 @@ function LostReshapeNotice({ shown }: { shown: boolean }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const onMap = useMatch(MAP_PATH) !== null;
-  const lost = useReshapeLost() && !onMap;
+  const mapLosses = useMapLosses();
+  const losses = onMap ? [] : mapLosses;
   return (
     <SidebarProvider>
       {/* First focusable element in the document: keyboard users jump past
@@ -241,34 +246,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* SidebarInset is the document's one <main>; the wrapper below is a
           plain div so no second main landmark nests inside it. */}
       <SidebarInset>
-        {/* One row of a fixed height. Only the sentence about a lost drag makes
-            it wrap, where it is narrow. */}
-        <header
-          className={cn(
-            "flex shrink-0 items-center gap-2 border-b px-4",
-            lost ? "@container min-h-12 flex-wrap py-0.5" : "h-12",
-          )}
-        >
+        {/* One row of 12, and more of them only where that is too narrow. */}
+        <header className="@container flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-0.5">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 h-4" />
-          <div
-            className={
-              lost ? "contents" : "flex flex-1 items-center justify-between"
-            }
-          >
-            <PageTitle />
-            <LostReshapeNotice shown={lost} />
-            <div
-              className={cn(
-                "ml-auto flex items-center gap-1",
-                lost && "flex-wrap justify-end",
-              )}
-            >
-              {/* Leftmost: SaveStatus renders nothing in browser mode, and a
-                  chip that moved with the mode would be worse than one
-                  anchored to the cluster's edge. */}
-              <ModeChip />
-              <SaveStatus reshapeLost={lost} />
+          <PageTitle />
+          <MapLossNotice losses={losses} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            {/* Leftmost: SaveStatus renders nothing in browser mode, and a
+                chip that moved with the mode would be worse than one
+                anchored to the cluster's edge. */}
+            <ModeChip />
+            <SaveStatus mapLoss={losses.length > 0} />
+            <div className="flex gap-1">
               <LanguageToggle />
               <ThemeToggle />
             </div>

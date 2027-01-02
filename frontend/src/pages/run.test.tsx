@@ -36,7 +36,8 @@ import {
   resetProjectHydration,
 } from "@/model/use-project-hydration";
 import type { CalcArea, ModelFeature } from "@/model/types";
-import { grab, held, holdProjection } from "@/map/reshape-testing";
+import { drawPoint, grab, held, holdProjection } from "@/map/reshape-testing";
+import { useDrawnShape } from "@/model/drawn-shape";
 import { getStandardLabel } from "@/run/standards-meta";
 import { m } from "@/i18n/messages";
 import type {
@@ -1117,6 +1118,83 @@ describe("RunPage with a drag on its way into the model", () => {
       expect(note()).toBeNull();
       expect(startRunButton()).toBeEnabled();
     });
+  });
+});
+
+describe.each([
+  ["where runs read the saved model", true],
+  ["in browser mode", false],
+])("RunPage with a newly drawn shape, %s,", (_, runsAgainstSavedModel) => {
+  const DRAWN = "A newly drawn shape was not applied.";
+  const DRAGGED = "A change on the map was not applied.";
+  const says = (sentence: string) =>
+    within(screen.getByRole("dialog")).queryByText(sentence);
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+
+  beforeEach(() => {
+    state.runsAgainstSavedModel = runsAgainstSavedModel;
+    held.length = 0;
+    useModelStore.getState().hydrateModel({
+      features: [
+        {
+          ...sampleFeature,
+          geometry: { type: "Point", coordinates: [500, 500] },
+        },
+      ],
+      receivers: [],
+      calcArea: null,
+      crs: "EPSG:25832",
+    });
+    drawPoint();
+    openRunDialog([standard("rls19-road", "normative")]);
+  });
+
+  it.each([
+    ["is being projected", false],
+    ["waits for its details", true],
+  ])("starts a run while it %s", async (__, answered) => {
+    if (answered) held[0]?.answer();
+    await settle();
+    expect(useDrawnShape.getState().shape?.geometry !== null).toBe(answered);
+    expect(screen.queryByText(m.status_reshape_on_its_way())).toBeNull();
+    expect(says(DRAWN)).toBeNull();
+    expect(state.estimateSpecs.at(-1)).not.toBeNull();
+    expect(startRunButton()).toBeEnabled();
+    fireEvent.click(startRunButton());
+    expect(state.runSpecs).toHaveLength(1);
+  });
+
+  it("says that it was lost until the map's notice is closed, and starts the run", async () => {
+    const regions = screen.getAllByRole("status");
+    held[0]?.fail();
+    await settle();
+    expect(says(DRAWN)).toBeVisible();
+    // Announced: by a region that was there before its text.
+    expect(regions.some((region) => region.textContent === DRAWN)).toBe(true);
+    expect(says(DRAGGED)).toBeNull();
+    expect(startRunButton()).toBeEnabled();
+    fireEvent.click(startRunButton());
+    expect(state.runSpecs).toHaveLength(1);
+
+    act(() => {
+      useDrawnShape.setState({ failure: null });
+    });
+    expect(says(DRAWN)).toBeNull();
+  });
+
+  it("says so beside a drag that was lost", async () => {
+    act(() => {
+      grab(sampleFeature.id)([1, 1]);
+    });
+    held[0]?.fail();
+    held[1]?.fail();
+    await settle();
+    expect(says(DRAWN)).toBeVisible();
+    expect(says(DRAGGED)).toBeVisible();
+    expect(startRunButton()).toBeEnabled();
   });
 });
 

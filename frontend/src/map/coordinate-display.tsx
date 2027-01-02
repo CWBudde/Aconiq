@@ -41,7 +41,7 @@ const PROJECT_DEBOUNCE_MS = 120;
  * second transverse-Mercator implementation.
  *
  * It is a readout and nothing more. Nothing here writes to the store, and the
- * projected pair is display-only — `use-draw-projection.ts` is the one path
+ * projected pair is display-only — `drawn-shape.ts` is the one path
  * that turns a map coordinate into a model one.
  */
 export function CoordinateDisplay() {

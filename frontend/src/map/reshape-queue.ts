@@ -25,7 +25,7 @@ import type {
   ModelReceiver,
   Position,
 } from "@/model/types";
-import { projectIntoModel } from "./use-inverse-projection";
+import { projectIntoModel } from "./inverse-projection";
 import { withUntouchedVertices } from "./vertex-origins";
 import type { VertexOrigins } from "./vertex-origins";
 

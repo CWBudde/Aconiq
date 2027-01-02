@@ -35,9 +35,8 @@ import { DISPLAY_CRS, useDisplayModel } from "@/map/display-model";
 import { DrawProvider } from "@/map/draw-provider";
 import { DRAW_PARAM, RUN_PARAM, SELECT_PARAM } from "@/map/map-params";
 import { useDrawContext } from "@/map/use-draw-context";
-import { useDrawProjection } from "@/map/use-draw-projection";
-import type { DrawProjectionStatus } from "@/map/use-draw-projection";
-import { projectionFailureReason } from "@/map/use-inverse-projection";
+import { acceptDrawn } from "@/map/drawn-shape";
+import { projectionFailureReason } from "@/map/inverse-projection";
 import { useGeometryEdit } from "@/map/use-geometry-edit";
 import type { ReshapeNote } from "@/map/use-geometry-edit";
 import type { DisplayModel } from "@/map/display-model";
@@ -45,7 +44,8 @@ import { useGlobalShortcut } from "@/ui/hooks/use-global-shortcut";
 import { backend } from "@/api/backend";
 import type { RunSummary } from "@/api/client";
 import { RECEIVER_PARAM } from "@/results/results-params";
-import type { CalcArea, Geometry, ModelFeature, Position } from "@/model/types";
+import { useDrawnShape } from "@/model/drawn-shape";
+import type { ModelFeature } from "@/model/types";
 import type { DrawMode } from "@/map/use-draw";
 import { useModelStore } from "@/model/model-store";
 import { useModelValidation } from "@/model/use-model-validation";
@@ -199,11 +199,19 @@ function MapWorkspace() {
   // `GeometryEdit` for the editor. With the id it is about: the report follows the
   // selection by one render, and must not stand under the next feature.
   const [reshape, setReshape] = useState<ReshapeReport | null>(null);
-  const [newGeometry, setNewGeometry] = useState<Geometry | null>(null);
+  // The finished shape that is being projected or waits for its details. It is
+  // not this page's state: it has to outlive a visit (`map/drawn-shape.ts`).
+  const drawnShape = useDrawnShape((s) => s.shape);
+  const drawnGeometry = drawnShape?.geometry ?? null;
   // The keyboard path into the same dialog. A separate flag rather than a
   // sentinel geometry: the dialog tells the two apart by `geometry === null`,
   // and a placeholder shape would be a coordinate this page invented.
   const [coordinateEntry, setCoordinateEntry] = useState(false);
+  // A drawn shape that lands takes the dialog over. Were the flag to stay, the
+  // dialog would be left behind, empty, when another model drops the shape.
+  useEffect(() => {
+    if (drawnGeometry !== null) setCoordinateEntry(false);
+  }, [drawnGeometry]);
   // A focus request is not a selection: every focus selects, but a click on
   // the canvas selects without moving the camera under the reader's pointer.
   // `FeatureFocus` serves it; the epoch is what makes asking twice for the same
@@ -232,7 +240,6 @@ function MapWorkspace() {
   // click on a circle, and the editor's link for a model receiver.
   const [resultRun, setResultRun] = useState<RunSummary | null>(null);
   const navigate = useNavigate();
-  const setCalcArea = useModelStore((s) => s.setCalcArea);
   const clearCalcArea = useModelStore((s) => s.clearCalcArea);
   const calcArea = useModelStore((s) => s.calcArea);
   const features = useModelStore((s) => s.features);
@@ -272,7 +279,7 @@ function MapWorkspace() {
   // terra-draw emits WGS84, and `setCalcArea`/`addFeature` write straight into
   // the store. In a store that holds metres that would mix degrees into the
   // model — a round trip through the map quietly becoming the model, which is
-  // the one thing the map must never be. `useDrawProjection` closes that by
+  // the one thing the map must never be. `acceptDrawn` closes that by
   // moving the shape into the store's CRS first. A reshape, the other coordinate
   // writer on the map side, goes through the same transform (`GeometryEdit`);
   // `FeatureEditor` writes attributes only.
@@ -283,33 +290,10 @@ function MapWorkspace() {
   // panel's button — and `DrawGuard` disarms one that a late change has
   // invalidated.
 
-  // Runs with coordinates already in the store's CRS, or not at all.
-  const landGeometry = useCallback(
-    (mode: DrawMode, geometry: Geometry) => {
-      if (mode === "calc-area") {
-        if (geometry.type === "Polygon") {
-          const area: CalcArea = {
-            geometry: {
-              type: "Polygon",
-              coordinates: geometry.coordinates as Position[][],
-            },
-          };
-          setCalcArea(area);
-        }
-        return;
-      }
-      setNewGeometry(geometry);
-    },
-    [setCalcArea],
-  );
-
   // The map's one `useDisplayModel` instance: `ModelLayers` draws this answer,
   // and the draw gate above refuses on it. A second call would reproject the
   // whole workspace a second time on every store change.
   const display = useDisplayModel();
-
-  const drawProjection = useDrawProjection(landGeometry);
-  const acceptDrawn = drawProjection.accept;
 
   // Three different reasons a finished shape could not be landed, and each one
   // has to close every way into a drawing mode rather than be discovered after
@@ -330,7 +314,7 @@ function MapWorkspace() {
   //    from the map, so a second one accepted now would make the first stale
   //    and drop it with nothing shown — the silent loss this whole path exists
   //    to avoid.
-  const drawProjectionPending = drawProjection.status.status === "projecting";
+  const drawProjectionPending = drawnShape !== null && drawnGeometry === null;
   const displayUnprojectable = display.status === "failed";
   const drawingDisabled =
     (crs !== DISPLAY_CRS && !backend.capabilities.canReprojectForDisplay) ||
@@ -350,7 +334,7 @@ function MapWorkspace() {
       if (drawingDisabled) return;
       acceptDrawn(mode, feature);
     },
-    [drawingDisabled, acceptDrawn],
+    [drawingDisabled],
   );
 
   /**
@@ -598,10 +582,7 @@ function MapWorkspace() {
               data-map-notices
               className="z-20 ml-13 flex min-h-11 flex-col gap-2 overflow-y-auto *:shrink-0"
             >
-              <DrawProjectionNotice
-                status={drawProjection.status}
-                onDismiss={drawProjection.dismiss}
-              />
+              <DrawProjectionNotice />
               <ReshapeFailureNotice />
             </div>
             <FeatureEditor
@@ -708,10 +689,11 @@ function MapWorkspace() {
           second exception to "a projection *of* the model, never a source
           *for* it". */}
       <NewFeatureDialog
-        open={newGeometry !== null || coordinateEntry}
-        geometry={newGeometry}
+        open={drawnGeometry !== null || coordinateEntry}
+        geometry={drawnGeometry}
         onClose={() => {
-          setNewGeometry(null);
+          // Not one that is still being projected while coordinates are typed.
+          if (drawnGeometry !== null) useDrawnShape.setState({ shape: null });
           setCoordinateEntry(false);
         }}
       />
@@ -891,20 +873,18 @@ function DrawShortcuts() {
  * Nothing at all while the store is in WGS84, which needs no transform and
  * stays synchronous. Over a metric model the round trip through the projection
  * is a visible step: `role="status"` announces it, and a failure stays up with
- * the reason until it is dismissed, because the alternative — the old
- * behaviour — was a completed shape vanishing without a word.
+ * the reason until it is closed, also while the next shape is drawn and after
+ * another page was visited, whose header says that a shape was lost. There is one
+ * however many were, because none of them can be named; its reason is the newest.
  *
  * It sits beside the draw toolbar rather than in a free corner: it is about the
  * shape just drawn, and the toolbar is where the user's attention already is.
  */
-function DrawProjectionNotice({
-  status,
-  onDismiss,
-}: {
-  status: DrawProjectionStatus;
-  onDismiss: () => void;
-}) {
-  if (status.status === "idle") return null;
+function DrawProjectionNotice() {
+  const { shape, failure } = useDrawnShape();
+  const crs = useModelStore((s) => s.crs);
+  const projecting = shape?.geometry === null;
+  if (!projecting && failure === null) return null;
 
   return (
     <MapPanel
@@ -912,29 +892,32 @@ function DrawProjectionNotice({
       inset="static"
       translucent
       role="status"
+      // What is added is read out, and not what stood there before.
+      aria-atomic={false}
       aria-label={m.label_draw_projection()}
       className="pointer-events-auto space-y-1 text-xs leading-relaxed wrap-anywhere"
     >
-      {status.status === "projecting" ? (
-        <p>{m.msg_draw_projecting({ crs: status.targetCRS })}</p>
-      ) : (
+      {projecting ? <p>{m.msg_draw_projecting({ crs })}</p> : null}
+      {failure !== null ? (
         <>
           <p>
             {m.msg_draw_projection_failed({
-              crs: status.targetCRS,
-              reason: projectionFailureReason(status.error),
+              crs,
+              reason: projectionFailureReason(failure),
             })}
           </p>
           <Button
             variant="outline"
             size="sm"
             className="h-7 text-xs"
-            onClick={onDismiss}
+            onClick={() => {
+              useDrawnShape.setState({ failure: null });
+            }}
           >
             {m.action_close()}
           </Button>
         </>
-      )}
+      ) : null}
     </MapPanel>
   );
 }

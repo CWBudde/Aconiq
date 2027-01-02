@@ -51,7 +51,7 @@ interface NewFeatureDialogProps {
   open: boolean;
   /**
    * The shape terra-draw finished, already moved into the store's CRS by
-   * `use-draw-projection.ts` — or `null`, which is the keyboard path: the
+   * `drawn-shape.ts` — or `null`, which is the keyboard path: the
    * dialog then asks for the coordinates instead of being handed them.
    */
   geometry: Geometry | null;
@@ -155,7 +155,7 @@ function parseVertices(vertices: VertexInput[]): Position[] | null {
  * and none may be added.** The fields are labelled with `useModelStore`'s own
  * `crs` and the numbers go into the store in that CRS, so this path writes no
  * coordinate the model was not already measured in — it is not a second
- * coordinate writer beside `use-draw-projection.ts`, which stays the single
+ * coordinate writer beside `drawn-shape.ts`, which stays the single
  * deliberate exception to "the map is a projection *of* the model, never a
  * source *for* it" (PLAN.md, Phase D). The drawn path needs that exception
  * because terra-draw emits WGS 84 whatever the model holds; typed numbers are
@@ -261,6 +261,13 @@ export function NewFeatureDialog({
   useEffect(() => {
     if (!open) abortPendingSave();
   }, [open, abortPendingSave]);
+  // Nor does it outlive the model, the CRS or the shape it was started for: it
+  // would add the source where its coordinates mean another place.
+  const replacements = useModelStore((s) => s.replacements);
+  useEffect(
+    () => abortPendingSave,
+    [replacements, crs, geometry, abortPendingSave],
+  );
   const close = useCallback(() => {
     abortPendingSave();
     onClose();
@@ -720,7 +727,7 @@ function VertexEditor({
 /**
  * Where the drawn shape ended up, in the CRS it was just moved into. Before
  * this the dialog took a geometry and never showed it, so the one visible
- * consequence of the projection in `use-draw-projection.ts` was the shape's
+ * consequence of the projection in `drawn-shape.ts` was the shape's
  * position on a basemap.
  */
 function CoordinateReadback({

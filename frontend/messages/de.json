@@ -1113,6 +1113,7 @@
   "msg_reshape_failed": "Die Änderung an {kind} {id} wurde nicht übernommen: {reason}",
   "status_reshape_on_its_way": "Eine Änderung auf der Karte wird noch übernommen.",
   "msg_reshape_lost": "Eine Änderung auf der Karte wurde nicht übernommen.",
+  "msg_drawn_shape_lost": "Eine neu gezeichnete Form wurde nicht übernommen.",
   "label_reshape_failures": "Nicht übernommene Änderungen",
   "error_server_unreachable": "Der Server ist nicht erreichbar.",
   "error_projection_cancelled": "Die abgebrochene Berechnung hat die Umrechnung mit beendet.",

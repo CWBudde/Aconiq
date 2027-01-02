@@ -3,7 +3,7 @@ import type { ReshapeFailure } from "@/model/reshapes-on-their-way";
 import { Button } from "@/ui/components/button";
 import { kindLabel } from "./kind-label";
 import { MapPanel } from "./map-panel";
-import { projectionFailureReason } from "./use-inverse-projection";
+import { projectionFailureReason } from "./inverse-projection";
 import { m } from "@/i18n/messages";
 
 /**
