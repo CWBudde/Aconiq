@@ -375,6 +375,16 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- In a model in a metric CRS, a save or a run no longer takes the model without the last drag on the
+  map. Such a drag is converted before it is written; until then a save sent the old shape, a run
+  computed it, and the header said that the model was saved. Now a save waits for the drag and shows
+  that it is saving, and the run dialog says that a change on the map is still being applied and
+  neither starts a run nor asks for an estimate until it is. If the drag cannot be converted, nothing
+  is saved, the map names it, and the next save goes without it. If the conversion is never answered,
+  save and run wait until the drag is taken back with Ctrl+Z on the map.
+- In browser mode, a calculation kernel that could not be loaded after a cancelled run is loaded again
+  when it is next needed. Until now every later calculation and every drag in a metric model failed
+  until the page was reloaded.
 - In a model in a metric CRS, a drag taken back with Ctrl+Z while it was still being converted no
   longer returns with the next one. It did when a later drag of the same feature had failed: the
   handles kept both, and the next drag wrote them into the model. Now the handles go back to the shape

@@ -52,6 +52,7 @@ import { isScaffoldTier } from "@/api/evidence-tier";
 import type { ParameterDefinition } from "@/api/client";
 import { sourcesCarryHeights } from "@/model/line-heights";
 import { useModelStore } from "@/model/model-store";
+import { useReshapesOnTheirWay } from "@/model/reshapes-on-their-way";
 import { useModelValidation } from "@/model/use-model-validation";
 import {
   projectHydrationStore,
@@ -287,7 +288,11 @@ function RunSetupForm({
   // silently compute the project's older copy. The same save the header
   // offers is offered here, so the user need not leave the dialog.
   const projectSync = useProjectSync();
-  const unsavedChanges = projectSync.enabled && projectSync.dirty;
+  // A drag on its way into the model is waited for first, in both modes: it is
+  // in neither the store nor the project. Where the run reads the project it is
+  // an unsaved change once it has landed, and only then is the save asked for.
+  const reshaping = useReshapesOnTheirWay((s) => s.any);
+  const unsavedChanges = projectSync.enabled && projectSync.dirty && !reshaping;
 
   // The gate on the model itself, by the same findings the workspace shows.
   //
@@ -502,6 +507,7 @@ function RunSetupForm({
     selectedProfile !== undefined &&
     !createRun.isPending &&
     !experimentalOptInMissing &&
+    !reshaping &&
     !unsavedChanges &&
     !startBlocked &&
     !customReceiversMissing &&
@@ -512,6 +518,7 @@ function RunSetupForm({
   function handleSubmit() {
     if (
       experimentalOptInMissing ||
+      reshaping ||
       unsavedChanges ||
       startBlocked ||
       facadeBlocked ||
@@ -982,6 +989,16 @@ function RunSetupForm({
             />
           ) : null}
 
+          {/* The run would not have the drag in it. Gates the run action, and
+                goes by itself. */}
+          {reshaping ? (
+            <LoadingLine
+              role="status"
+              text={m.status_reshape_on_its_way()}
+              className="text-xs"
+            />
+          ) : null}
+
           {/* The run reads the project's copy of the model, so unsaved
                 edits would not be in it. Gates the run action. */}
           {unsavedChanges ? (
@@ -1054,6 +1071,7 @@ function RunSetupForm({
               !selectedProfile ||
               createRun.isPending ||
               experimentalOptInMissing ||
+              reshaping ||
               unsavedChanges ||
               startBlocked ||
               customReceiversMissing ||

@@ -1,5 +1,5 @@
 // Every Worker that computes holds the terrain: the ones a pool adds, and the
-// one that replaces a cancelled kernel. A Worker without it would compute its
+// one that replaces a cancelled kernel, at the second try too. A Worker without it would compute its
 // receivers over flat ground, and nothing in its answer would show it.
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,18 +11,23 @@ interface Reply {
 }
 
 const workers: FakeWorker[] = [];
+/** What the next Workers fail at. */
+let failing: "start" | "loadTerrain" | null = null;
 
 /** Answers every call at once, and records what it was asked. */
 class FakeWorker {
   readonly calls: KernelCall[] = [];
+  terminated = false;
   private listener: (event: Reply) => void = () => undefined;
 
   constructor() {
     workers.push(this);
+    const data =
+      failing === "start"
+        ? { kind: "fatal", error: "no module" }
+        : { kind: "ready", standards: "[]", defaultConfig: "{}" };
     queueMicrotask(() => {
-      this.listener({
-        data: { kind: "ready", standards: "[]", defaultConfig: "{}" },
-      });
+      this.listener({ data });
     });
   }
 
@@ -32,13 +37,17 @@ class FakeWorker {
 
   postMessage(call: KernelCall): void {
     this.calls.push(call);
-    const value = call.method === "loadTerrain" ? "{}" : "[]";
+    const answer =
+      call.method === failing
+        ? { ok: false, error: "no room" }
+        : { ok: true, value: call.method === "loadTerrain" ? "{}" : "[]" };
     queueMicrotask(() => {
-      this.listener({ data: { kind: "result", id: call.id, ok: true, value } });
+      this.listener({ data: { kind: "result", id: call.id, ...answer } });
     });
   }
 
   terminate(): void {
+    this.terminated = true;
     this.listener = () => undefined;
   }
 
@@ -54,6 +63,7 @@ vi.mock("./spawn-worker", () => ({
 beforeEach(() => {
   vi.resetModules();
   workers.length = 0;
+  failing = null;
   vi.stubGlobal("Worker", FakeWorker);
   vi.spyOn(navigator, "hardwareConcurrency", "get").mockReturnValue(4);
 });
@@ -102,4 +112,34 @@ it("reaches the kernel that replaces a cancelled one, until it is cleared", asyn
   cancelKernel();
   await getKernel();
   expect(workers[2]?.methods).toEqual([]);
+});
+
+it("reaches the one that is tried after the replacement could not be loaded", async () => {
+  const { cancelKernel, getKernel } = await import("./kernel");
+  await (await getKernel()).loadTerrain(new Uint8Array([1, 2]), "EPSG:25832");
+
+  failing = "start";
+  cancelKernel();
+  await expect(getKernel()).rejects.toThrow("no module");
+
+  failing = null;
+  await getKernel();
+  expect(workers).toHaveLength(3);
+  expect(workers[2]?.methods).toEqual(["loadTerrain"]);
+  expect(workers[2]?.calls[0]).toMatchObject({ crs: "EPSG:25832" });
+});
+
+it("leaves no Worker running that did not take it", async () => {
+  const { cancelKernel, getKernel } = await import("./kernel");
+  await (await getKernel()).loadTerrain(new Uint8Array([1, 2]), "EPSG:25832");
+
+  failing = "loadTerrain";
+  cancelKernel();
+  await expect(getKernel()).rejects.toThrow("no room");
+  expect(workers[1]?.terminated).toBe(true);
+
+  failing = null;
+  await getKernel();
+  expect(workers[2]?.methods).toEqual(["loadTerrain"]);
+  expect(workers[2]?.terminated).toBe(false);
 });
