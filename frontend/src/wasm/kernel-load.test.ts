@@ -1,7 +1,8 @@
 // A kernel that could not be loaded is named as such, so that the map can say it
-// in plain words. Its message, and every other failure, stay as they were.
+// in plain words. Its message, and every other failure, stay as they were. And it
+// is not the answer to the next call, whatever it was loaded for.
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isKernelLoadFailure, isRunCancelled } from "@/api/backend";
 import { cancelKernel, getKernel } from "./kernel";
 import { WorkerLostErrorName } from "./kernel-client";
@@ -83,4 +84,44 @@ it("does not say so of one that a cancelled run took", async () => {
   expect(isKernelLoadFailure(error)).toBe(false);
   expect(isRunCancelled(error)).toBe(true);
   expect(error.message).toBe("the Aconiq kernel run was cancelled");
+});
+
+describe("the kernel that replaces a cancelled one", () => {
+  it("is tried again after it could not be loaded", async () => {
+    await getKernel();
+    FakeKernelWorker.loads = false;
+    cancelKernel();
+    expect(isKernelLoadFailure(await failureOf(getKernel()))).toBe(true);
+
+    FakeKernelWorker.loads = true;
+    await expect(getKernel()).resolves.toBeDefined();
+  });
+
+  it("is no unhandled rejection when it fails and nobody asked for it", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    await getKernel();
+    FakeKernelWorker.loads = false;
+    cancelKernel();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("stays when the one before it fails late", async () => {
+    await getKernel();
+    FakeKernelWorker.loads = null;
+    cancelKernel();
+    const late = FakeKernelWorker.latest;
+    cancelKernel();
+    const newer = FakeKernelWorker.latest;
+    expect(newer).not.toBe(late);
+    newer?.load();
+    const kernel = await getKernel();
+
+    late?.emit("error", {});
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(await getKernel()).toBe(kernel);
+    expect(FakeKernelWorker.latest).toBe(newer);
+  });
 });

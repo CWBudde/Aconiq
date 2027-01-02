@@ -375,6 +375,9 @@ EPSG:<project>`, or correct a wrong label with `gdal_edit.py -a_srs`. Codes with
 Entries marked **numeric** change computed levels. Results produced before them are not comparable
 with results produced after them.
 
+- In browser mode, a calculation kernel that could not be loaded after a cancelled run is loaded again
+  when it is next needed. Until now every later calculation and every drag in a metric model failed
+  until the page was reloaded.
 - In a model in a metric CRS, a drag taken back with Ctrl+Z while it was still being converted no
   longer returns with the next one. It did when a later drag of the same feature had failed: the
   handles kept both, and the next drag wrote them into the model. Now the handles go back to the shape

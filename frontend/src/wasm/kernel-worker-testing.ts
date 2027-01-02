@@ -4,10 +4,20 @@
 import type { KernelWorkerEvent, KernelWorkerPort } from "./kernel-client";
 import type { KernelCall, WorkerMessage } from "./protocol";
 
+/** What a Worker says whose kernel is there. */
+const READY: WorkerMessage = {
+  kind: "ready",
+  standards: "[]",
+  defaultConfig: "{}",
+};
+
 /** Loads or does not, as {@link loads} says, and answers no call. */
 export class FakeKernelWorker implements KernelWorkerPort {
-  /** False: its script cannot be fetched. Or what the script says instead. */
-  static loads: boolean | WorkerMessage = true;
+  /**
+   * False: its script cannot be fetched. Or what the script says instead. Null:
+   * nothing, until the test calls {@link load} or {@link emit}.
+   */
+  static loads: boolean | WorkerMessage | null = true;
   /** The methods asked since the latest of them was made, in order. */
   static readonly asked: string[] = [];
   static latest: FakeKernelWorker | null = null;
@@ -23,12 +33,13 @@ export class FakeKernelWorker implements KernelWorkerPort {
     const { loads } = FakeKernelWorker;
     queueMicrotask(() => {
       if (loads === false) this.emit("error", {});
-      else if (loads === true)
-        this.emit("message", {
-          data: { kind: "ready", standards: "[]", defaultConfig: "{}" },
-        });
-      else this.emit("message", { data: loads });
+      else if (loads === true) this.load();
+      else if (loads !== null) this.emit("message", { data: loads });
     });
+  }
+
+  load(): void {
+    this.emit("message", { data: READY });
   }
 
   emit(type: string, event: KernelWorkerEvent): void {

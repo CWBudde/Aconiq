@@ -413,12 +413,9 @@ export function cancelKernel(): void {
 
   if (!wasLoaded) return;
 
-  // Pre-warm. The `catch` is not error handling — whoever awaits `getKernel()`
-  // sees the rejection — it only keeps a respawn nobody has asked for yet from
-  // surfacing as an unhandled rejection.
-  const warm = loadKernel();
-  void warm.catch(() => undefined);
-  kernelPromise = warm;
+  // Pre-warm, by the call everybody else makes: one that fails is no answer to
+  // the next, and no unhandled rejection where nobody has asked for it yet.
+  void getKernel();
 }
 
 async function startWorker(): Promise<KernelClient> {
@@ -445,7 +442,12 @@ async function loadKernel(): Promise<AconiqKernel> {
   // Replay whatever terrain the previous worker held. Done before the kernel
   // is handed out so that no run can observe the gap.
   if (retainedTerrain !== null) {
-    await client.loadTerrain(retainedTerrain.data, retainedTerrain.crs);
+    const { data, crs } = retainedTerrain;
+    await client.loadTerrain(data, crs).catch((cause: unknown) => {
+      // Nobody gets this kernel, so its Worker would run on for nothing.
+      client.cancel();
+      throw cause;
+    });
   }
 
   return retainingTerrain(client);
