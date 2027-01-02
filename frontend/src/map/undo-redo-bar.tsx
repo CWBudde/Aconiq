@@ -8,9 +8,9 @@ import {
   TooltipTrigger,
 } from "@/ui/components/tooltip";
 import { useModelStore } from "@/model/model-store";
+import { useReshapesOnTheirWay } from "@/model/reshapes-on-their-way";
 import { useGlobalShortcut } from "@/ui/hooks/use-global-shortcut";
 import { MapPanel } from "./map-panel";
-import { useReshapesOnTheirWay } from "./reshape-queue";
 import { m } from "@/i18n/messages";
 
 export function UndoRedoBar() {

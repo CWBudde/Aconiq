@@ -15,6 +15,10 @@ import { asAPIRequestError } from "@/api/api-error";
 import { backend } from "@/api/backend";
 import { useIsSavingModel, useProjectStatus, useSaveModel } from "@/api/hooks";
 import { useModelStore } from "@/model/model-store";
+import {
+  reshapesLanded,
+  useReshapesOnTheirWay,
+} from "@/model/reshapes-on-their-way";
 import { modelToGeoJSON } from "@/model/to-geojson";
 import { writeDraft } from "@/model/use-autosave";
 
@@ -28,11 +32,20 @@ export interface ProjectSync {
    */
   enabled: boolean;
   status: ProjectSyncStatus;
-  /** The workspace differs from what the project holds. */
+  /**
+   * The workspace differs from what the project holds. A finished drag on its way
+   * into the model does too, although the store is not `dirty` by it yet.
+   */
   dirty: boolean;
   /** The last failed save; cleared by the next successful one. */
   error: Error | null;
-  /** Never rejects: a failure lands in `error` and `status === "error"`. */
+  /**
+   * Sends the model. With a drag on its way it waits for that first, and then
+   * sends nothing when nothing is unsaved any more, when a drag was lost, or when
+   * the model was replaced (`reshapesLanded`). That is no failed save.
+   *
+   * Never rejects: a failure lands in `error` and `status === "error"`.
+   */
   save: () => Promise<void>;
 }
 
@@ -43,7 +56,8 @@ interface ProjectSyncState {
    * Re-entrancy guard that does not wait for a render or for react-query's
    * mutation cache: a second `save()` in the same tick — Ctrl+S in the header
    * and the dialog's inline button are two surfaces over one model — must
-   * see the first one already running.
+   * see the first one already running. It is set while a save waits for a drag,
+   * too, before there is a request.
    */
   inFlight: boolean;
 }
@@ -69,13 +83,17 @@ export function resetProjectSyncStore(): void {
 }
 
 export function useProjectSync(): ProjectSync {
-  const dirty = useModelStore((s) => s.dirty);
+  const edited = useModelStore((s) => s.dirty);
+  const reshaping = useReshapesOnTheirWay((s) => s.any);
+  const dirty = edited || reshaping;
   const markClean = useModelStore((s) => s.markClean);
   const project = useProjectStatus();
   const { mutateAsync } = useSaveModel();
   // Derived from the mutation cache rather than this instance's mutation, so
-  // every surface shows "saving" for a save any surface started.
-  const saving = useIsSavingModel();
+  // every surface shows "saving" for a save any surface started. One that waits
+  // for a drag has no mutation yet.
+  const requesting = useIsSavingModel();
+  const saving = projectSyncStore((s) => s.inFlight) || requesting;
   const error = projectSyncStore((s) => s.error);
 
   const enabled =
@@ -84,11 +102,15 @@ export function useProjectSync(): ProjectSync {
   const save = useCallback(async () => {
     if (projectSyncStore.getState().inFlight) return;
     projectSyncStore.setState({ inFlight: true });
-    // Read the store directly rather than through selectors: the snapshot
-    // taken here is what gets sent, and it is what the flag is compared
-    // against afterwards.
-    const before = useModelStore.getState();
     try {
+      if (useReshapesOnTheirWay.getState().any) {
+        const meant = await reshapesLanded();
+        if (!meant || !useModelStore.getState().dirty) return;
+      }
+      // Read the store directly rather than through selectors: the snapshot
+      // taken here is what gets sent, and it is what the flag is compared
+      // against afterwards.
+      const before = useModelStore.getState();
       // The CRS the store says its coordinates are in, not a constant. The
       // server transforms from it into the project CRS, so declaring EPSG:4326
       // over a model held in metres would have it reproject an easting as a

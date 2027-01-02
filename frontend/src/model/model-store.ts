@@ -92,6 +92,12 @@ interface ModelState {
    */
   historyMoves: number;
   /**
+   * Counts the times another model took the place of this one: a load, the
+   * project's own, a reset. A merge is an edit and does not count. A save that
+   * waits for a drag compares it, and does not save a model nobody asked it to.
+   */
+  replacements: number;
+  /**
    * Ends the current coalescing run, so the next edit is a new undo step even
    * when it carries the same key. Called by whoever knows a gesture finished.
    */
@@ -341,6 +347,7 @@ export const useModelStore = create<ModelState>((set, get) => {
     canUndo: false,
     canRedo: false,
     historyMoves: 0,
+    replacements: 0,
 
     // Not an undoable command and not a `dirty` edit: it declares what the
     // stored coordinates already were, rather than changing them.
@@ -518,7 +525,7 @@ export const useModelStore = create<ModelState>((set, get) => {
 
     reset: () => {
       commandStack.clear();
-      set({
+      set((s) => ({
         features: [],
         receivers: [],
         calcArea: null,
@@ -526,7 +533,8 @@ export const useModelStore = create<ModelState>((set, get) => {
         dirty: false,
         canUndo: false,
         canRedo: false,
-      });
+        replacements: s.replacements + 1,
+      }));
     },
 
     markClean: () => {
@@ -661,7 +669,7 @@ export const useModelStore = create<ModelState>((set, get) => {
     // documented, so nothing can reach for it again.
     loadModel: ({ features, receivers, calcArea, crs }) => {
       commandStack.clear();
-      set({
+      set((s) => ({
         features,
         receivers,
         calcArea,
@@ -672,7 +680,8 @@ export const useModelStore = create<ModelState>((set, get) => {
         dirty: true,
         canUndo: false,
         canRedo: false,
-      });
+        replacements: s.replacements + 1,
+      }));
     },
 
     // Adds a model to the workspace instead of replacing it, as *one*
@@ -818,7 +827,7 @@ export const useModelStore = create<ModelState>((set, get) => {
     // the autosave idle, so a divergent draft survives to be offered.
     hydrateModel: ({ features, receivers, calcArea, crs }) => {
       commandStack.clear();
-      set({
+      set((s) => ({
         features,
         receivers,
         calcArea,
@@ -826,7 +835,8 @@ export const useModelStore = create<ModelState>((set, get) => {
         dirty: false,
         canUndo: false,
         canRedo: false,
-      });
+        replacements: s.replacements + 1,
+      }));
     },
 
     getReceiverById: (id) => {

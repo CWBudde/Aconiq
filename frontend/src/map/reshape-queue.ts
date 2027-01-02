@@ -16,6 +16,7 @@
 
 import { create } from "zustand";
 import { useModelStore } from "@/model/model-store";
+import { useReshapesOnTheirWay } from "@/model/reshapes-on-their-way";
 import type {
   FeatureKind,
   Geometry,
@@ -94,24 +95,19 @@ export const useReshapeFailures = create<{
 
 let queue: readonly Reshape[] = [];
 
-/**
- * Whether a drag is on its way. Ctrl+Z takes it back although it is no undo step
- * yet, so the undo button goes by this beside `canUndo`.
- */
-export const useReshapesOnTheirWay = create<{ any: boolean }>(() => ({
-  any: false,
-}));
-
 const warnOfLoss = (event: BeforeUnloadEvent) => {
   event.preventDefault();
 };
 
 /**
+ * Says whether a drag is on its way, after every change of the queue. Last of
+ * all, because a save goes ahead at the moment there is none: the drag that left
+ * the queue is then in the model, or has been counted as lost.
+ *
  * The model does not count as changed by a drag that is still on its way, so the
  * warning before the tab is closed (`use-autosave.ts`) would not come for it.
  */
-function setQueue(next: readonly Reshape[]): void {
-  queue = next;
+function publishQueue(): void {
   useReshapesOnTheirWay.setState({ any: queue.length > 0 });
   if (queue.length > 0) window.addEventListener("beforeunload", warnOfLoss);
   else window.removeEventListener("beforeunload", warnOfLoss);
@@ -176,7 +172,8 @@ export function queueReshape(
     projected: null,
     superseded: false,
   };
-  setQueue([...queue, reshape]);
+  queue = [...queue, reshape];
+  publishQueue();
   projectIntoModel(
     shape,
     crs,
@@ -190,7 +187,7 @@ export function queueReshape(
       if (at === -1) return;
       const ahead = queue.slice(0, at);
       const after = queue.slice(at + 1);
-      setQueue([...ahead, ...after]);
+      queue = [...ahead, ...after];
       // Not by the id: one made over a shape that was replaced since is no part
       // of this one, and is never written.
       const ofShape = (other: Reshape) => other.written === written;
@@ -221,6 +218,7 @@ function reportFailure(
       ...failures.filter((other) => other.id !== id || other.kind !== kind),
     ],
   }));
+  useReshapesOnTheirWay.setState(({ losses }) => ({ losses: losses + 1 }));
 }
 
 /** Takes out the failures that are none any more: {@link ReshapeFailure}. */
@@ -244,18 +242,23 @@ export function lastQueued(id: string, receiver: boolean): Reshape | undefined {
 }
 
 function writeAnswered(): void {
-  for (let first = queue[0]; first !== undefined; first = queue[0]) {
-    // One the model takes no more is not waited for.
-    if (first.projected === null && isCurrent(first)) return;
-    setQueue(queue.slice(1));
-    if (first.projected === null) continue;
-    writeReshape(first, first.projected);
-    for (const failure of useReshapeFailures.getState().failures) {
-      if (failure.ahead.includes(first)) {
-        failure.geometry = first.written.geometry;
+  try {
+    for (let first = queue[0]; first !== undefined; first = queue[0]) {
+      // One the model takes no more is not waited for.
+      if (first.projected === null && isCurrent(first)) break;
+      queue = queue.slice(1);
+      if (first.projected === null) continue;
+      writeReshape(first, first.projected);
+      for (const failure of useReshapeFailures.getState().failures) {
+        if (failure.ahead.includes(first)) {
+          failure.geometry = first.written.geometry;
+        }
       }
+      useModelStore.getState().sealHistory();
     }
-    useModelStore.getState().sealHistory();
+  } finally {
+    // Also after a write that threw: a save and a run wait for this.
+    publishQueue();
   }
 }
 
@@ -270,7 +273,8 @@ useModelStore.subscribe((now, before) => {
   // What is projected for a CRS the model has left must not be written either.
   if (now.historyMoves !== before.historyMoves || now.crs !== before.crs) {
     for (const { written } of queue) written.dropped = true;
-    setQueue([]);
+    queue = [];
+    publishQueue();
     return;
   }
   // Another edit may have replaced or removed the shape the others wait for. They

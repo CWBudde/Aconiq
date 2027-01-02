@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -35,12 +36,14 @@ import {
   resetProjectHydration,
 } from "@/model/use-project-hydration";
 import type { CalcArea, ModelFeature } from "@/model/types";
+import { grab, held, holdProjection } from "@/map/reshape-testing";
 import { getStandardLabel } from "@/run/standards-meta";
 import { m } from "@/i18n/messages";
 import type {
   ReviewSourcesRequest,
   ReviewSourcesResponse,
   SourceExtentRequest,
+  TransformRequest,
 } from "@/wasm/types";
 
 /**
@@ -159,10 +162,9 @@ vi.mock("@/api/backend", () => ({
     },
     // The grid preview's projection: the coordinates as they came, said to be
     // metric, which is all a count of round trips needs.
-    transformCoordinates: (req: {
-      source_crs: string;
-      coordinates: number[];
-    }) => {
+    transformCoordinates: (req: TransformRequest) => {
+      // A drag on its way into the model, which a test answers.
+      if (req.target_crs !== "auto") return holdProjection(req);
       state.transformRequests.push(req);
       return Promise.resolve({
         source_crs: req.source_crs,
@@ -926,6 +928,118 @@ describe("RunPage unsaved changes", () => {
     expect(state.savedModels[0]).toMatchObject({ crs: "EPSG:4326" });
     expect(useModelStore.getState().dirty).toBe(false);
     expect(unsavedCallout()).toBeNull();
+  });
+});
+
+describe("RunPage with a drag on its way into the model", () => {
+  const note = () => screen.queryByText(m.status_reshape_on_its_way());
+  const callout = () => screen.queryByTestId("unsaved-changes-callout");
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+
+  /** The dialog over a saved model in metres, one drag of which is out. */
+  function openWithDrag(runsAgainstSavedModel: boolean) {
+    state.runsAgainstSavedModel = runsAgainstSavedModel;
+    held.length = 0;
+    useModelStore.getState().hydrateModel({
+      features: [
+        {
+          ...sampleFeature,
+          geometry: { type: "Point", coordinates: [500, 500] },
+        },
+      ],
+      receivers: [],
+      calcArea: null,
+      crs: "EPSG:25832",
+    });
+    grab(sampleFeature.id)([1, 1]);
+    openRunDialog([standard("rls19-road", "normative")]);
+  }
+
+  const ends: [string, () => void][] = [
+    ["has failed", () => held[0]?.fail()],
+    [
+      "was taken back",
+      () => {
+        useModelStore.getState().undo();
+      },
+    ],
+  ];
+
+  describe.each([
+    ["where runs read the saved model", true],
+    ["in browser mode", false],
+  ])("%s", (_, runsAgainstSavedModel) => {
+    it("holds the run and its estimate, and says why", () => {
+      openWithDrag(runsAgainstSavedModel);
+
+      expect(note()).toBeVisible();
+      expect(note()).toHaveAttribute("role", "status");
+      expect(callout()).toBeNull();
+      expect(startRunButton()).toBeDisabled();
+      fireEvent.click(startRunButton());
+      expect(state.runSpecs).toEqual([]);
+      expect(state.estimateSpecs.length).toBeGreaterThan(0);
+      expect(state.estimateSpecs.filter((spec) => spec !== null)).toEqual([]);
+    });
+
+    it.each(ends)("lets both follow once the drag %s", async (__, end) => {
+      openWithDrag(runsAgainstSavedModel);
+      end();
+      await settle();
+
+      expect(note()).toBeNull();
+      expect(callout()).toBeNull();
+      expect(startRunButton()).toBeEnabled();
+      expect(state.estimateSpecs.at(-1)).not.toBeNull();
+    });
+  });
+
+  it("runs over the new shape in browser mode, once it has landed and was checked", async () => {
+    openWithDrag(false);
+    held[0]?.answer();
+    await settle();
+    expect(note()).toBeNull();
+    act(() => {
+      settleModelCheckAsValid();
+    });
+    expect(startRunButton()).toBeEnabled();
+    expect(state.estimateSpecs.at(-1)).not.toBeNull();
+  });
+
+  it("asks for the save of the landed drag where runs read the saved model", async () => {
+    openWithDrag(true);
+    held[0]?.answer();
+    await settle();
+    expect(note()).toBeNull();
+    expect(callout()).toBeVisible();
+    expect(startRunButton()).toBeDisabled();
+
+    act(() => {
+      settleModelCheckAsValid();
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: m.action_save_to_project() }),
+    );
+    await settle();
+    expect(state.savedModels).toHaveLength(1);
+    expect(startRunButton()).toBeEnabled();
+  });
+
+  it("names the drag and not the save when there are other unsaved changes", async () => {
+    openWithDrag(true);
+    act(() => {
+      useModelStore.getState().addFeature({ ...sampleFeature, id: "s2" });
+    });
+    expect(note()).toBeVisible();
+    expect(callout()).toBeNull();
+
+    held[0]?.fail();
+    await settle();
+    expect(note()).toBeNull();
+    expect(callout()).toBeVisible();
   });
 });
 
